@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
 import sys
 import tempfile
@@ -1844,9 +1846,172 @@ for _taal in ("nl", "en"):
     bn.gereedschap = None
 bugos_base.TAAL = "nl"
 
+# B723: a network drive that is off. The window never came with a PDF of it, not even with one that you had opened some other time; and when the
+# drive went off while you were reading, closing the window never ended.
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+NAS = TMP / "nas"
+NAS.mkdir()
+ONE, TWO, FORM = (NAS / n for n in ("one.pdf", "two.pdf", "form.pdf"))
+maak_pdf(ONE, TEKST)
+maak_pdf(TWO, TEKST[:4])
+FORM.write_bytes(F.read_bytes())
+drive = SilentDrive(NAS, TMP / "proc723")
+drive.start()
+drive.mount()
+
+
+def until(ready, seconds: float = 5) -> bool:
+    end = time.monotonic() + seconds
+    while not ready() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)   # (the threads go on: QTest.qWait keeps them waiting)
+    return bool(ready())
+
+
+def says(window) -> str:
+    return "" if window.banner_rand.isHidden() else window.banner.tekst.text()
+
+
+def silent_words(name: str) -> str:
+    return f"'{name}' staat op een schijf die niet reageert."
+
+
+def pages(blad) -> str:
+    """What is on its pages, drawn or not yet: 'Pagina 1 Pagina 2'."""
+    return " ".join(blad.doc.getAllText(i).text().split(" ")[1][:1] for i in range(blad.doc.pageCount()))
+
+
+rk.PLEKKEN.write_text(json.dumps({str(ONE): {"pagina": 3, "zoom": "breedte", "tijd": 9e9}, str(TWO): {"pagina": 2, "zoom": "breedte", "tijd": 8e9}}))
+silent.SLEEPS, _sleeps, pe.WRITING, _writing = 0.8, silent.SLEEPS, 0.4, pe.WRITING
+_began = time.monotonic()
+wd = rk.PdfLezer([])
+wd.resize(1000, 700)
+wd.show()
+_took, _names = time.monotonic() - _began, wd.recent_lijst.count()
+klopt(_took < 2 and not _names and not drive.questions, f"B723: the window comes, with a recent PDF on a drive that does not answer ({_took:.1f} s, {_names}, "
+      f"asked {drive.questions})")
+drive.on.set()
+klopt(until(lambda: wd.recent_lijst.count() == 2), "B723: and that PDF is in the list as soon as its drive answers")
+drive.on.clear()
+_began = time.monotonic()
+wd.open_pad(str(ONE))
+_took, _first = time.monotonic() - _began, says(wd)
+klopt(_took < 0.5 and _first == "Wachten op de schijf…" and until(lambda: says(wd) == silent_words("one.pdf")) and wd.cannot_stop(),
+      f"B723: a PDF on such a drive: the window goes on, and then says that the drive does not respond ({_took:.1f} s, {_first!r}, {says(wd)!r})")
+drive.on.set()
+klopt(until(lambda: wd.blad() is not None and wd.blad().pagina() == 3) and says(wd) == "" and not wd.cannot_stop(),
+      f"B723: it opens when the drive answers, on the page where you were ({says(wd)!r})")
+bd = wd.blad()
+
+# You go on with another one while its drive is slow: it comes in a tab behind yours, and is on its own page when you go there.
+drive.on.clear()
+wd.open_pad(str(TWO))
+wd.open_pad(str(A))
+_here = wd.blad()
+drive.on.set()
+klopt(until(lambda: wd.tabs.count() == 3) and wd.blad() is _here and _here.pad == A, "B723: a PDF of a slow drive does not take the place of the one that you went on with")
+wd.tabs.setCurrentIndex(2)
+klopt(until(lambda: wd.blad().pagina() == 2) and wd.blad().pad == TWO, f"B723: and it is on the page where you were when you go there ({wd.blad().pagina()})")
+wd.sluit_blad(wd.blad())
+wd.sluit_blad(_here)
+
+# Its drive goes off while you read it. (And the file is somewhere else, so nothing finds it without being noticed.)
+drive.on.clear()
+drive.questions.clear()
+os.rename(ONE, NAS / "away.pdf")
+_all, _paper = pages(bd), bd.second_document().pageCount()
+klopt(_all == "1 2 3 4 5" and _paper == 5, f"B723: its drive goes off: all pages are still there, also to print ({_all}, {_paper})")
+os.rename(NAS / "away.pdf", ONE)
+QApplication.sendEvent(wd, QEvent(QEvent.Type.ActivationChange))
+drive.on.set()
+until(lambda: False, 0.3)
+klopt(not drive.questions and pages(bd) == "1 2 3 4 5" and says(wd) == "", f"B723: coming back to the window asks such a drive nothing itself ({drive.questions}, {says(wd)!r})")
+
+# Another computer writes a new version.
+maak_pdf(ONE, TEKST[:4])
+os.utime(ONE, (5, 5))
+wd.activateWindow()
+QApplication.sendEvent(wd, QEvent(QEvent.Type.ActivationChange))
+klopt(until(lambda: bd.doc.pageCount() == 4) and until(lambda: bd.pagina() == 3) and "opnieuw geladen" in says(wd),
+      f"B723: another computer writes a new version: it is there when you come back to the window, on the same page ({bd.doc.pageCount()}, {bd.pagina()}, {says(wd)!r})")
+wd.open_pad(str(FORM))
+until(lambda: wd.blad().pad == FORM)
+bf = wd.blad()
+wd.start_bewerken(bf)
+_field = next(f for f in bf.velden if f.kind == "text")
+bf.zet_waarde(_field, "van mij")
+maak_pdf(FORM, TEKST[:2], formulier=True)
+QApplication.sendEvent(wd, QEvent(QEvent.Type.ActivationChange))
+_told = until(lambda: bf.outdated)
+_reads = []
+_fetch, wd.fetch = wd.fetch, lambda *a: _reads.append(a[0]) or _fetch(*a)
+QApplication.sendEvent(wd, QEvent(QEvent.Type.ActivationChange))
+until(lambda: False, 0.2)
+klopt(_told and bf.waarde(_field) == "van mij" and bf.doc.pageCount() == 1 and not _reads,
+      f"B723: with answers in it you choose yourself, and that new version is read once ({_told}, {bf.waarde(_field)}, {bf.doc.pageCount()}, {_reads})")
+
+# Saving on it.
+drive.on.clear()
+_began = time.monotonic()
+try:
+    pe.save(bf.bron, NAS / "saved.pdf", values=bf.waarden, fields=bf.velden)
+    _said = "saved"
+except pe.SaveError as e:
+    _said = str(e)
+klopt(_said == "'saved.pdf' kon niet bewaard worden: de schijf reageert niet." and time.monotonic() - _began < 3 and not drive.questions,
+      f"B723: saving on a drive that does not answer says so ({_said!r}, asked {drive.questions})")
+drive.on.set()
+rk.vraag_ja, _vraag_ja = (lambda *_a, **_k: True), rk.vraag_ja
+bf._melding_knop_geklikt()   # "Reload"
+klopt(until(lambda: bf.doc.pageCount() == 2) and not bf.outdated, "B723: Reload shows the new version")
+until(lambda: (NAS / "saved.pdf").exists())
+
+# Closing.
+drive.on.clear()
+drive.questions.clear()
+_began = time.monotonic()
+wd.close()
+_took = time.monotonic() - _began
+klopt(_took < 1 and not drive.questions and pd.Plekken(rk.PLEKKEN).data[str(ONE)]["pagina"] == 3, f"B723: closing does not wait for the drive ({_took:.1f} s, asked {drive.questions})")
+drive.on.set()
+
+# What cannot be read says why, and a copy that breaks off halfway does not stay.
+(NAS / "folder.pdf").mkdir()
+drive.error = 5   # EIO
+_said = []
+for _name in ("two.pdf", "folder.pdf", "nothing.pdf"):
+    wd.open_pad(str(NAS / _name))
+    until(lambda: not wd._fetches)
+    _said.append(says(wd))
+    drive.error = 0
+klopt(_said == [silent_words("two.pdf"), "'folder.pdf' is er niet (meer).", "'nothing.pdf' is er niet (meer)."], f"B723: what cannot be read says why ({_said})")
+_halfway = []
+
+
+class _Breaks(io.BytesIO):
+    def read(self, n=-1):
+        _halfway.append(n)
+        if len(_halfway) > 2:
+            raise OSError(5, "Input/output error")
+        return super().read(min(n, 9))
+
+
+_src = pe.Source(A)
+try:
+    _src._copied(_Breaks(A.read_bytes()), lambda _p: None)
+    _broke = "no"
+except OSError as e:
+    _broke = e.errno
+klopt(_broke == 5, f"B723: a drive that goes away halfway is no PDF that is not complete ({_broke})")
+_src.close()
+drive.stop()
+silent.SLEEPS, pe.WRITING, rk.vraag_ja = _sleeps, _writing, _vraag_ja
+
 # Put everything away before Python does it, the tabs first. A window that is deleted with a PDF in it closes that PDF when its
 # tab is half gone already, and the signal for the page number then stops the program (exit code 134, on Fedora).
-for _w in (w, w2, wf, *_narrow):
+for _w in (w, w2, wf, wd, *_narrow):
     for _b in list(_w.bladen()):
         _w.sluit_blad(_b)
     _w.close()

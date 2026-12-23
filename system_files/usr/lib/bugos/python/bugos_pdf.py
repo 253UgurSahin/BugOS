@@ -14,6 +14,7 @@ import time
 import zlib
 from pathlib import Path
 
+import bugos_files_silent as silent
 from bugos_base import t
 from bugos_recent import with_own_changes
 
@@ -258,7 +259,7 @@ class Plekken:
 
     @staticmethod
     def sleutel(pad: str | os.PathLike) -> str:
-        return os.path.realpath(pad)
+        return str(silent.real(pad))
 
     def plek(self, pad: str | os.PathLike) -> dict | None:
         return self.data.get(self.sleutel(pad))
@@ -277,10 +278,10 @@ class Plekken:
         self.changed.add(k)
 
     def recent(self, n: int = 8) -> list[Path]:
-        """De laatst geopende PDF's die er nog zijn, nieuwste eerst."""
+        """De laatst geopende PDF's die er nog zijn, nieuwste eerst. (Not those on a drive that does not answer, B723.)"""
         uit = []
         for k, _v in sorted(self.data.items(), key=lambda kv: -kv[1]["tijd"]):
-            if os.path.isfile(k):
+            if silent.is_file(k):
                 uit.append(Path(k))
                 if len(uit) >= n:
                     break

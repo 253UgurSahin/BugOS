@@ -20,14 +20,17 @@ in. That is why the reader paints the fields itself with paint_field().
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import math
 import os
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+import bugos_files_silent as silent
 from bugos_base import fit_name, t
 
 # Field flags (PDF 32000, 12.7.3.1 and the tables for each field type), counted from bit 1.
@@ -50,6 +53,7 @@ INK_FIELD = (17, 17, 17)  # the letters in a field, unless the form has a colour
 CHOSEN = (153, 193, 218)  # the chosen line in a list, as in other PDF readers
 FIELD_BG = (221, 230, 255, 150)   # where you can type, as in other PDF readers (only on the screen)
 NOTE_WIDTH = 170.0
+WRITING = 10.0            # seconds that a drive gets to take what you save
 
 
 class SaveError(Exception):
@@ -72,11 +76,34 @@ class Source:
 
     IN_MEMORY = 100 * 1024 * 1024   # up to this size keep() holds the whole PDF; of a bigger one only the open file
 
-    def __init__(self, path):
+    def __init__(self, path, copy: Callable[[int], None] | None = None):
+        """copy: the drive of this file can stop answering (bugos_files_silent), so everything is read from a copy on the disk of this
+        computer (B723). It hears how much is there, in percent."""
         self._file = open(path, "rb")   # noqa: SIM115 - open as long as the PDF is
         self._mark = self._mark_of(os.fstat(self._file.fileno()))
+        self._later: set[tuple[int, int]] = set()   # versions of after this one that were seen
         self._data: bytes | None = None
         self._ends = b""
+        if copy is not None:
+            self._file = self._copied(self._file, copy)
+
+    def _copied(self, there, tell: Callable[[int], None]):
+        try:
+            here = tempfile.TemporaryFile(dir="/var/tmp")   # noqa: SIM115
+        except OSError:
+            return there
+        count = 0
+        while piece := there.read(1 << 20):   # (when this goes wrong whoever opens it has to say so)
+            count += len(piece)
+            try:
+                here.write(piece)
+                here.flush()
+            except OSError:                    # no room for it: then from where it is
+                here.close()
+                return there
+            tell(min(99, 100 * count // max(1, self.size())))
+        there.close()
+        return here
 
     @staticmethod
     def _mark_of(st: os.stat_result) -> tuple[int, int, int, int]:
@@ -122,6 +149,16 @@ class Source:
             return io.BytesIO(self._data)
         self._file.seek(0)
         return self._file
+
+    def size(self) -> int:
+        return self._mark[2]
+
+    def newer(self, path) -> bool:
+        """Is there another version at this path than the ones that were seen? For a network drive, where also another computer writes."""
+        return (mark := self._mark_of(os.stat(path))[2:]) != self._mark[2:] and mark not in self._later
+
+    def seen(self, other: Source) -> None:
+        self._later.add(other._mark[2:])
 
     def unchanged(self, path) -> bool:
         """Is this path still the same file with the same date? (Its rights or its labels can have changed.)"""
@@ -1113,9 +1150,18 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
             writer.encrypt(password or "")
 
     dst = Path(dst)
-    real = Path(os.path.realpath(dst))   # a link stays a link
+    done = silent.ask(silent.real(dst), lambda real: _write(writer, real) or True, patience=WRITING)   # a link stays a link
+    if silent.no_answer(done):
+        raise SaveError(t("'{name}' kon niet bewaard worden: de schijf reageert niet.",
+                          "'{name}' could not be saved: the drive is not responding.").format(name=dst.name))
+    if isinstance(done, OSError):
+        raise SaveError(t(f"'{dst.name}' kon niet bewaard worden: {done.strerror or done}.",
+                          f"'{dst.name}' could not be saved: {done.strerror or done}.")) from done
+
+
+def _write(writer, real: Path) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=".bugos-pdf-", suffix=".pdf", dir=str(real.parent))
     try:
-        fd, tmp = tempfile.mkstemp(prefix=".bugos-pdf-", suffix=".pdf", dir=str(real.parent))
         with os.fdopen(fd, "wb") as fh:
             writer.write(fh)
         try:
@@ -1129,13 +1175,10 @@ def save(src, dst, *, values: dict | None = None, marks: list[Mark] | None = Non
         except OSError:                  # a disk without rights (a USB stick)
             pass
         os.replace(tmp, real)
-    except OSError as e:
-        try:
+    except OSError:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except (OSError, UnboundLocalError):
-            pass
-        raise SaveError(t(f"'{dst.name}' kon niet bewaard worden: {e.strerror or e}.",
-                          f"'{dst.name}' could not be saved: {e.strerror or e}.")) from e
+        raise
 
 
 def edited_name(path, signed: bool = False) -> str:

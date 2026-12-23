@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 from bugos_drives import koppelingen
 from bugos_network_mounts import is_network_fs
@@ -101,6 +102,11 @@ def real(path: str | Path) -> Path:
     return Path(follow(path)[0] if places() else os.path.realpath(path))
 
 
+class _Failed(NamedTuple):
+    """A mistake of the program itself, in the thread: for whoever asked."""
+    error: Exception
+
+
 def answer_of(work: Callable, path):
     """work(path), or the error."""
     try:
@@ -124,7 +130,10 @@ def ask(path: str | Path, work: Callable | None = None, patience: float | None =
     answer, ready = [], threading.Event()
 
     def read() -> None:
-        found = answer_of(work, path)
+        try:
+            found = answer_of(work, path)
+        except Exception as e:   # noqa: BLE001
+            found = _Failed(e)
         with _changed:
             answer.append(found)
             _heard[drive] = time.monotonic()
@@ -143,6 +152,8 @@ def ask(path: str | Path, work: Callable | None = None, patience: float | None =
         if not answer:
             _open.setdefault(drive, time.monotonic())
             return None
+    if isinstance(answer[0], _Failed):
+        raise answer[0].error
     return answer[0]
 
 

@@ -19,16 +19,21 @@ import copy
 import itertools
 import json
 import os
+import stat
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_files_silent as silent  # noqa: E402
 import bugos_pdf as pd  # noqa: E402
 import bugos_pdf_edit as pe  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_base import platte_tip  # noqa: E402
+from bugos_files_links import silent_text, waiting_text  # noqa: E402
+from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
@@ -1513,10 +1518,43 @@ class Blad(QWidget):
         self.pagina_veranderd.emit()
 
     # --------------------------------------------------------------------------------------------- laden
-    def laad(self, vraag_wachtwoord: bool = True) -> bool:
-        """De PDF openen. Met een wachtwoord: dat wordt gevraagd. False als het niet lukt (melding in de lezer)."""
+    def laad(self, vraag_wachtwoord: bool = True, bron: pe.Source | None = None) -> bool:
+        """De PDF openen. Met een wachtwoord: dat wordt gevraagd. False als het niet lukt (melding in de lezer).
+        bron: it is read already (PdfLezer.fetch)."""
+        try:
+            bron = bron or pe.Source(self.pad)
+        except OSError as e:
+            self.lezer.melding(self.lezer.why_not(self.pad, e), "fout")
+            return False
+        if not self._load(bron, vraag_wachtwoord):
+            bron.close()
+            return False
+        self.sluit_bron()
+        self.bron, self._kept = bron, None
+        if self.bewerken:
+            self.bron.keep()
+        self.set_outdated(False)
+        self._look_for_notes()
+        form = pd.heeft_formulier(self.bron.path())
+        self.formulier = pe.has_form(self.bron, self.wachtwoord) if form is None and pe.available() else bool(form)
+        fields = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
+        self.velden = [f for f in fields if not f.signed]
+        self.signatures = [f for f in fields if f.signed]
+        if self.signatures and not self.velden:
+            self.formulier = False           # signed, and nothing (more) to fill in
+        self.wis_bewerkingen()
+        self.paneel.bouw()
+        self.beeld.vergeet()
+        self.wis_zoeken()
+        self._vul_paginas()
+        self.inhoud.expandToDepth(0)
+        self.toon_zijbalk_deel("inhoud" if self.heeft_inhoud() else "paginas")
+        self.formkant.bij()
+        return True
+
+    def _load(self, bron: pe.Source, vraag_wachtwoord: bool) -> bool:
         self.doc.setPassword(self.wachtwoord)
-        fout = self.doc.load(str(self.pad))
+        fout = self.doc.load(bron.path())
         eerste = True
         while fout == QPdfDocument.Error.IncorrectPassword:
             if not vraag_wachtwoord:
@@ -1534,49 +1572,20 @@ class Blad(QWidget):
                 return False
             self.wachtwoord = antwoord
             self.doc.setPassword(antwoord)
-            fout = self.doc.load(str(self.pad))
+            fout = self.doc.load(bron.path())
         if fout != QPdfDocument.Error.None_ or self.doc.pageCount() <= 0:
-            self.lezer.melding(self.foutuitleg(fout), "fout")
+            self.lezer.melding(self.foutuitleg(fout, bron), "fout")
             self.show_kept()
             return False
-        try:
-            bron = pe.Source(self.pad)
-        except OSError:
-            self.lezer.melding(self.foutuitleg(QPdfDocument.Error.FileNotFound), "fout")
-            self.show_kept()
-            return False
-        self.sluit_bron()
-        self.bron, self._kept = bron, None
-        if self.bewerken:
-            self.bron.keep()
-        self.set_outdated(False)
-        self._look_for_notes()
-        form = pd.heeft_formulier(self.pad)
-        self.formulier = pe.has_form(self.bron, self.wachtwoord) if form is None and pe.available() else bool(form)
-        fields = pe.read_fields(self.bron, self.wachtwoord) if self.formulier and pe.available() else []
-        self.velden = [f for f in fields if not f.signed]
-        self.signatures = [f for f in fields if f.signed]
-        if self.signatures and not self.velden:
-            self.formulier = False           # signed, and nothing (more) to fill in
-        self.wis_bewerkingen()
-        self.paneel.bouw()
-        self.beeld.vergeet()
-        self.wis_zoeken()
-        self._vul_paginas()
-        self.inhoud.expandToDepth(0)
-        self.toon_zijbalk_deel("inhoud" if self.heeft_inhoud() else "paginas")
-        self.formkant.bij()
         return True
 
-    def foutuitleg(self, fout) -> str:
+    def foutuitleg(self, fout, bron: pe.Source) -> str:
         naam = self.pad.name
-        if fout == QPdfDocument.Error.FileNotFound:
-            return t(f"'{naam}' is er niet (meer).", f"'{naam}' is not there (any more).")
         if fout == QPdfDocument.Error.UnsupportedSecurityScheme:
             return t(f"'{naam}' is beveiligd op een manier die deze lezer niet kent. Vraag wie hem maakte om een "
                      f"PDF zonder deze beveiliging.", f"'{naam}' is protected in a way this reader does not know. Ask "
                      f"whoever made it for a PDF without this protection.")
-        if not pd.is_pdf(self.pad):
+        if not pd.is_pdf(bron.path()):
             return t(f"'{naam}' is geen PDF-bestand.", f"'{naam}' is not a PDF file.")
         return t(f"'{naam}' kan niet geopend worden: het bestand is misschien kapot of niet helemaal gedownload.",
                  f"'{naam}' cannot be opened: the file may be damaged or not fully downloaded.")
@@ -1586,16 +1595,19 @@ class Blad(QWidget):
         again."""
         self.notes = {}
         self._look = look = object()
-        pad, wachtwoord = self.pad, self.wachtwoord
+        wachtwoord = self.wachtwoord
+        try:
+            bron = pe.Source(self.bron.path())       # its own: the other one is read in the window
+        except OSError:
+            return
 
         def work() -> dict | None:
             try:
-                bron = pe.Source(pad)       # its own: the other one is read in the window
-                found = pe.others_notes(bron, wachtwoord)
-                bron.close()
+                return pe.others_notes(bron, wachtwoord)
             except OSError:
-                found = {}
-            return found
+                return {}
+            finally:
+                bron.close()
 
         in_own_thread(self, work, lambda found: self._notes_in(look, found))
 
@@ -1647,7 +1659,7 @@ class Blad(QWidget):
             return
         self.zet_melding(t("Deze PDF is veranderd op de schijf.", "This PDF has changed on disk."), "let_op",
                          t("Opnieuw laden", "Reload"), lambda: self.lezer.reload(self))
-        if self._kept is None and self.bron.written_over(self.pad):
+        if self._kept is None and not silent.drive_of(self.pad) and self.bron.written_over(self.pad):
             self.show_kept()
 
     def wis_zoeken(self) -> None:
@@ -2023,7 +2035,36 @@ class OnPaper:
         return self._answers[f.name]
 
 
+class Fetch:
+    """A PDF on a drive that can stop answering, on its way to this computer. You read a copy, so the window never waits for that
+    drive: not for a page further on either, and not when it closes (B723)."""
+
+    def __init__(self, pad: Path, then):
+        self.pad, self.then = pad, then
+        self.percent: int | None = None    # None: nothing is there yet
+        self.last = time.monotonic()       # when something came
+        self.given_up = False              # you know that the drive does not respond; it is opened when it does after all
+
+    def read(self) -> pe.Source | OSError:   # (in a thread)
+        try:
+            if not stat.S_ISREG(os.stat(self.pad).st_mode):
+                return FileNotFoundError()
+            return pe.Source(self.pad, self._came)
+        except OSError as e:
+            return e
+
+    def _came(self, percent: int) -> None:
+        self.percent, self.last = percent, time.monotonic()
+
+    def text(self) -> str:
+        if self.percent is None:
+            return waiting_text()
+        return t("'{name}' openen… {percent}%", "Opening '{name}'… {percent}%").format(name=self.pad.name, percent=self.percent)
+
+
 class PdfLezer(QWidget):
+    _drive_answers = Signal()
+
     def __init__(self, args: list[str]):
         super().__init__()
         self.setObjectName("pdflezer")
@@ -2039,6 +2080,12 @@ class PdfLezer(QWidget):
         self._te_herladen: set[str] = set()
         self._onthoud_klok = QTimer(self, singleShot=True, interval=1500, timeout=self.onthoud_alles)
         self._melding_klok = QTimer(self, singleShot=True, interval=7000, timeout=lambda: self.melding(""))
+        self.reader = Reader(self)
+        self._fetches: list[Fetch] = []
+        self._says_fetch = False     # the message is about one of these
+        self._fetch_klok = QTimer(self, interval=500, timeout=self._fetch_says)
+        self._drive_answers.connect(self._drive_is_back, Qt.ConnectionType.QueuedConnection)
+        silent.listen(self._drive_answers.emit)
         self._zoek_wacht = False     # nieuw gezocht: nog naar de eerste plek vanaf deze pagina gaan
         self._zoek_terug = QTimer(self, singleShot=True, interval=400, timeout=self._zoek_val_terug)
         self.handtekening_store = pe.SignatureStore(HANDTEKENING)
@@ -2354,14 +2401,27 @@ class PdfLezer(QWidget):
         pad = Path(os.path.abspath(os.path.expanduser(a)))
         # Al open? Dan naar dat tabblad.
         for i, b in enumerate(self.bladen()):
-            if os.path.realpath(b.pad) == os.path.realpath(pad):
+            if silent.real(b.pad) == silent.real(pad):
                 self.tabs.setCurrentIndex(i)
                 return True
+        if silent.drive_of(pad):
+            now = self.blad()
+            self.fetch(pad, lambda bron: self._open(pad, bron, front=self.blad() is now))
+            return True
         if not pad.is_file():
-            self.melding(t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more)."), "let_op")
+            self.melding(self.why_not(pad), "let_op")
             return False
+        return self._open(pad)
+
+    def why_not(self, pad: Path, error: OSError | None = None) -> str:
+        if isinstance(error, PermissionError):
+            return t("Je hebt geen toestemming om '{name}' te openen.", "You don't have permission to open '{name}'.").format(name=pad.name)
+        return t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more).")
+
+    def _open(self, pad: Path, bron: pe.Source | None = None, front: bool = True) -> bool:
+        """front: go to it. (Not when you went on with another one while its drive was slow.)"""
         blad = Blad(self, pad)
-        if not blad.laad():
+        if not blad.laad(bron=bron):
             blad.deleteLater()
             if not self.bladen():
                 self._toon_leeg()
@@ -2373,12 +2433,68 @@ class PdfLezer(QWidget):
         i = self.tabs.addTab(blad.naam())
         self.tabs.setTabData(i, blad)
         self.tabs.setTabToolTip(i, platte_tip(str(pad)))
-        self.tabs.setCurrentIndex(i)
-        self._tab_gekozen(i)
-        self.wachter.addPath(str(pad))
+        if front:
+            self.tabs.setCurrentIndex(i)
+            self._tab_gekozen(i)
+        if not silent.drive_of(pad):   # (for those, see _look_outside)
+            self.wachter.addPath(str(pad))
         self._begin_plek(blad)
-        blad.beeld.setFocus()
+        if front:
+            blad.beeld.setFocus()
         return True
+
+    # --------------------------------------------------------------------------------- a drive that can stop answering
+    def fetch(self, pad: Path, then) -> None:
+        """then(the PDF at this path), when it is there. The window says what it waits for."""
+        if any(f.pad == pad for f in self._fetches):
+            return
+        f = Fetch(pad, then)
+        self._fetches.append(f)
+        self.reader.ask(f.read, lambda found: self._fetched(f, found), PATIENCE)
+        if f in self._fetches:
+            self._fetch_klok.start()
+            self.melding(f.text(), "bezig", of_fetch=True)
+
+    def _fetch_says(self) -> None:
+        if not (self._says_fetch or self.banner_rand.isHidden()):
+            return   # (you are reading something else there)
+        f = self._fetches[-1]
+        if time.monotonic() - f.last < silent.SLEEPS:
+            f.given_up = False
+            self.melding(f.text(), "bezig", of_fetch=True)
+        elif not f.given_up or not self.bladen():   # (it does not stay over the pages of another PDF)
+            f.given_up = True
+            self.melding(silent_text([f.pad]), "let_op", of_fetch=True)
+
+    def _fetched(self, f: Fetch, found: pe.Source | OSError | None) -> None:
+        self._fetches.remove(f)
+        if not self._fetches:
+            self._fetch_klok.stop()
+        if self._says_fetch:
+            self.melding("")
+        if isinstance(found, pe.Source):
+            f.then(found)
+        else:
+            self.melding(silent_text([f.pad]) if silent.no_answer(found) else self.why_not(f.pad, found), "let_op")
+
+    def cannot_stop(self) -> bool:
+        return bool(self._fetches)
+
+    def _drive_is_back(self) -> None:
+        if not self.bladen():
+            self._vul_recent()
+
+    def _look_outside(self) -> None:
+        """You are back in this window: is there a new version of a PDF on such a drive? Nothing tells when another computer writes it."""
+        for b in self.bladen():
+            if silent.drive_of(b.pad) and silent.ask(b.pad, b.bron.newer) is True:
+                self.fetch(b.pad, lambda bron, b=b: self._new_version(b, bron))
+
+    def _new_version(self, b: Blad, bron: pe.Source | None = None) -> None:
+        if b not in self.bladen():
+            bron.close()
+        elif self.changed_on_disk(b, bron) and b is self.blad():
+            self.melding(t(f"'{b.naam()}' is veranderd en opnieuw geladen.", f"'{b.naam()}' changed and was reloaded."), "info")
 
     def _begin_plek(self, blad: Blad) -> None:
         """Verder waar je was (pagina en zoom), met een melding en 'Naar het begin'."""
@@ -2708,7 +2824,8 @@ class PdfLezer(QWidget):
             self.blad().beeld.wis_keuze()
 
     # --------------------------------------------------------------------------------------------- overige
-    def melding(self, tekst: str, soort: str = "info") -> None:
+    def melding(self, tekst: str, soort: str = "info", of_fetch: bool = False) -> None:
+        self._says_fetch = of_fetch
         self.banner.zet(tekst, soort)
         self.banner_rand.setVisible(bool(tekst))
         if tekst:
@@ -2794,10 +2911,6 @@ class PdfLezer(QWidget):
             except (AttributeError, TypeError):
                 return ""
 
-        try:
-            grootte = pd.grootte_tekst(b.pad.stat().st_size)
-        except OSError:
-            grootte = ""
         pt = b.doc.pagePointSize(b.pagina())
         rijen = [(t("Titel", "Title"), b.doc.metaData(veld.Title) or ""),
                  (t("Schrijver", "Author"), b.doc.metaData(veld.Author) or ""),
@@ -2807,10 +2920,10 @@ class PdfLezer(QWidget):
                  (t("Gemaakt op", "Created"), datum(b.doc.metaData(veld.CreationDate))),
                  (t("Gewijzigd op", "Modified"), datum(b.doc.metaData(veld.ModificationDate))),
                  (t("Gemaakt met", "Made with"), b.doc.metaData(veld.Creator) or b.doc.metaData(veld.Producer) or ""),
-                 (t("PDF-versie", "PDF version"), pd.pdf_versie(b.pad)),
+                 (t("PDF-versie", "PDF version"), pd.pdf_versie(b.bron.path())),
                  (t("Formulier", "Form"), t("ja", "yes") if b.formulier else ""),
                  (t("Beveiligd", "Protected"), t("met een wachtwoord", "with a password") if b.wachtwoord else ""),
-                 (t("Grootte", "Size"), grootte),
+                 (t("Grootte", "Size"), pd.grootte_tekst(b.bron.size())),
                  (t("Map", "Folder"), str(b.pad.parent))]
         r = 0
         for naam, waarde in rijen:
@@ -3081,7 +3194,7 @@ class PdfLezer(QWidget):
         b.wis_bewerkingen()
         b.zijbalk.setVisible(self.inst["zijbalk"] and not self.isFullScreen())
         for ander in self.bladen():
-            if os.path.realpath(ander.pad) == os.path.realpath(doel):
+            if silent.real(ander.pad) == silent.real(doel):
                 self.changed_on_disk(ander)
         if b.outdated:
             self.reload(b)
@@ -3116,25 +3229,35 @@ class PdfLezer(QWidget):
                     continue   # nog bezig met schrijven of weg: laat zien wat er was
                 if b.bron.unchanged(pad):
                     continue   # what you see already: we saved it ourselves, or only its rights changed
-                if self.changed_on_disk(b) and b is self.blad():
-                    self.melding(t(f"'{b.naam()}' is veranderd en opnieuw geladen.",
-                                   f"'{b.naam()}' changed and was reloaded."), "info")
+                self._new_version(b)
         self._balk_bij()
 
-    def changed_on_disk(self, b: Blad) -> bool:
+    def changed_on_disk(self, b: Blad, bron: pe.Source | None = None) -> bool:
         """The file of this tab was written again: show what is in it now. True: done. With answers in it that are not
-        saved yet nothing is loaded; the tab says that there is another PDF on the disk, and you choose."""
-        if b.veranderd:
-            b.set_outdated(not b.bron.same_contents(b.pad))
+        saved yet nothing is loaded; the tab says that there is another PDF on the disk, and you choose.
+        bron: it is read already (fetch)."""
+        if bron is None and silent.drive_of(b.pad):
+            self.fetch(b.pad, lambda bron: self._new_version(b, bron))
             return False
-        return self.reload(b)
+        if b.veranderd:
+            b.set_outdated(not b.bron.same_contents(bron.path() if bron else b.pad))
+            if bron:
+                b.bron.seen(bron)
+                bron.close()
+            return False
+        return self.reload(b, bron)
 
-    def reload(self, b: Blad) -> bool:
+    def reload(self, b: Blad, bron: pe.Source | None = None) -> bool:
         """Show the file as it is on the disk now, on the same page."""
+        if bron is None and silent.drive_of(b.pad):
+            self.fetch(b.pad, lambda bron: self.reload(b, bron) if b in self.bladen() else bron.close())
+            return False
         if not self.may_discard(b):
+            if bron:
+                bron.close()
             return False
         pagina = b.pagina()
-        gelukt = b.laad(vraag_wachtwoord=False)
+        gelukt = b.laad(vraag_wachtwoord=False, bron=bron)
         # Pas als de pagina's opnieuw gelegd zijn: anders springt QPdfView daarna nog naar boven.
         QTimer.singleShot(0, b.beeld, lambda: b.beeld.ga_naar(max(0, min(pagina, b.doc.pageCount() - 1))))
         return gelukt
@@ -3165,6 +3288,8 @@ class PdfLezer(QWidget):
         super().changeEvent(e)
         if e.type() == QEvent.Type.WindowStateChange:
             self._balk_bij()
+        elif e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._look_outside()
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
         if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
