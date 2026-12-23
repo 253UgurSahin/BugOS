@@ -292,7 +292,6 @@ def maak_tabel(model: NummerModel) -> QTreeView:
     v.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     v.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     v.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    v.setAllColumnsShowFocus(True)
     v.setIconSize(QSize(16, 16))
     kop = v.header()
     kop.setStretchLastSection(False)

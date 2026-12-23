@@ -5,7 +5,7 @@ from collections import Counter
 
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QAbstractItemView, QWidget
 
 
 def luminance(colour: str) -> float:
@@ -48,6 +48,33 @@ def mark_on(picture: QImage, colour: str, box: QRect | None = None) -> float:
         return 0.0
     dx, dy = r.width() // 5, r.height() // 5
     return max(ratio(c, colour) for c in pixels(picture, r.adjusted(dx, dy, -dx, -dy)))
+
+
+def on_screen(widget: QWidget) -> QImage:
+    """What stands on the screen in the place of this widget. grab() paints it all again, so it hides a part that was not updated."""
+    window = widget.window()
+    picture = window.screen().grabWindow(window.winId()).toImage()
+    picture.setDevicePixelRatio(1)
+    return picture.copy(QRect(widget.mapTo(window, QPoint(0, 0)) * widget.devicePixelRatio(), widget.size() * widget.devicePixelRatio()))
+
+
+def is_red(colour: QColor) -> bool:
+    return colour.red() > max(colour.green(), colour.blue()) + 25
+
+
+def ringed_rows(view: QAbstractItemView) -> list[int]:
+    """The rows of a list that have a red line along their upper edge: the focus ring, or the frame that Qt draws itself."""
+    picture, model, root = on_screen(view.viewport()), view.model(), view.rootIndex()
+    found = []
+    for row in range(model.rowCount(root)):
+        box = QRect()
+        for column in range(model.columnCount(root)):
+            box = box.united(view.visualRect(model.index(row, column, root)))
+        across = range(max(0, box.left() + 12), min(picture.width(), box.right() - 11))
+        if any(across and sum(is_red(picture.pixelColor(x, y)) for x in across) > 0.8 * len(across)
+               for y in range(max(0, box.top()), min(picture.height(), box.top() + 9))):
+            found.append(row)
+    return found
 
 
 def is_pill(window: QWidget, button: QWidget) -> bool:

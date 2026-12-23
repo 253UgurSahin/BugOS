@@ -16,10 +16,10 @@ from bugos_files_kolommen import teken_blaadje
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, folder_look, item_kind
 from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_map, teken_slot
-from bugos_ui import K, px, schaal_css, t
+from bugos_ui import K, paint_item_ring, px, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTreeView
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView
 
 # QFileSystemModel's columns (logical), and the order Windows shows them in: Name, Date modified, Type, Size.
 NAAM, GROOTTE, SOORT, DATUM = 0, 1, 2, 3
@@ -160,7 +160,6 @@ class Details(QTreeView):
         self.setItemsExpandable(False)
         self.setExpandsOnDoubleClick(False)
         self.setUniformRowHeights(True)
-        self.setAllColumnsShowFocus(True)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -182,6 +181,27 @@ class Details(QTreeView):
         kop.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         kop.sectionClicked.connect(self._kop_geklikt)
         kop.sectionResized.connect(lambda section, _old, _new: section != NAAM and self.fit_name_column())
+
+    def drawRow(self, p: QPainter, option, index: QModelIndex) -> None:  # noqa: N802
+        """The ring of the keyboard is around the whole row. (Qt's own for that, setAllColumnsShowFocus, is always there: also after a click,
+        and around the first row when nothing is chosen.)"""
+        super().drawRow(p, option, index)
+        if not self.hasFocus() or index.siblingAtColumn(NAAM) != self.currentIndex().siblingAtColumn(NAAM):
+            return
+        here = QStyleOptionViewItem(option)
+        here.state |= QStyle.StateFlag.State_HasFocus
+        kop = self.header()
+        left = min((kop.sectionViewportPosition(k) for k in range(kop.count()) if not kop.isSectionHidden(k)), default=0)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint_item_ring(p, here, QRectF(left + 2, option.rect.top() + 1, kop.length() - 4, option.rect.height() - 2), 8)
+        p.restore()
+
+    def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:  # noqa: N802
+        super().currentChanged(current, previous)
+        for index in (current, previous):      # the ring is around the whole row, and Qt paints one cell again
+            at = self.visualRect(index)
+            self.viewport().update(0, at.top(), self.viewport().width(), at.height())
 
     def setModel(self, model) -> None:  # noqa: N802
         super().setModel(model)

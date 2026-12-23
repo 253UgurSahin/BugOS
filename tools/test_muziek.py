@@ -462,7 +462,7 @@ v.album_tekenaar.speel.emit(0)
 klopt(v.wachtrij.huidig == _eerst, "the play button on a cover plays that album")
 # With the mouse on a cover: the sign on that button is clear in every theme.
 import bugos_ui  # noqa: E402
-from painted import mark_on  # noqa: E402
+from painted import mark_on, ringed_rows  # noqa: E402
 from PySide6.QtCore import QRect  # noqa: E402
 from PySide6.QtGui import QImage, QPainter  # noqa: E402
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem  # noqa: E402
@@ -587,6 +587,14 @@ v.speler.play()
 wacht(lambda: v.speler.playbackState() == SPEELT)
 QTest.keyClick(v.v_nummers, Qt.Key.Key_Space)
 klopt(wacht(lambda: v.speler.playbackState() != SPEELT), "spatie: pauze")
+# B683: Qt drew a red frame around the first song when nothing was chosen, and around a song that you clicked.
+wacht(lambda: False, 60)
+_framed = [ringed_rows(v.v_nummers)]
+QTest.mouseClick(v.v_nummers.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                 v.v_nummers.visualRect(v.m_nummers.index(1, 0)).center())
+wacht(lambda: False, 60)
+_framed.append(ringed_rows(v.v_nummers))
+klopt(_framed == [[], []] and v.v_nummers.currentIndex().row() == 1, f"B683: no frame around a song without the keyboard ({_framed})")
 
 
 # B555: a list with a chosen row (after a double-click on a song) and a button you clicked kept the space bar for themselves.

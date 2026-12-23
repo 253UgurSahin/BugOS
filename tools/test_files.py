@@ -3987,11 +3987,12 @@ klopt(not _mv_drv.isAccepted() and not _dr_drv.isAccepted() and _drv_file.exists
 venster.lijst.setCurrentIndex(venster.drive_model.index(2, 0))
 venster.lijst.setFocus()
 _QTdrv.keyClick(venster.lijst, Qt.Key.Key_Return)
-_settle(80)
-_shown = set()
-_ri = venster.weergave().rootIndex()
-for _i in range(venster.sorteer.rowCount(_ri)):
-    _shown.add(Path(venster.sorteer.index(_i, 0, _ri).data(b.PAD_ROL)).name)
+_shown, _end_root = set(), time.monotonic() + 10
+while not {"usr", "etc"} <= _shown and time.monotonic() < _end_root:
+    _settle(20)
+    time.sleep(0.01)
+    _ri = venster.weergave().rootIndex()
+    _shown = {Path(venster.sorteer.index(_i, 0, _ri).data(b.PAD_ROL)).name for _i in range(venster.sorteer.rowCount(_ri))}
 klopt(venster.huidig == Path("/") and venster.in_folder and {"usr", "etc"} <= _shown
       and _crumbs() == ["Systeemschijf", "Systeem"] and venster.windowTitle() == "Systeem" and not _beta_visible(),
       f"System drive: Enter on System opens the real root ({sorted(_shown)[:6]}, {_crumbs()}, {venster.windowTitle()!r})")
@@ -4925,6 +4926,62 @@ _own630.SLEEPS, _mute630.AT_WORK = _slept630
 venster.melding.toon = _show630
 _open630(_all630, 4)
 klopt(venster.model.files is venster.model.qt and _looks630() == _by_qt630, "B630: without such a drive Qt reads the folders again")
+
+# B683: in the list Qt drew a red frame around the first row when nothing was chosen, and around a row that you clicked. The ring is there
+# with the keyboard only, around the item that you are on, and it is the same in every view.
+from painted import is_red, on_screen, ringed_rows  # noqa: E402
+
+_d683 = TMP / "B683"
+(_d683 / "a folder").mkdir(parents=True)
+for _n683 in ("b.txt", "c.txt"):
+    (_d683 / _n683).write_text("x")
+
+
+def _walk683(mode: str) -> tuple[list, list]:
+    """The rows with a ring and the rows that are chosen, step by step; and what of the ring you see at the ends of a row."""
+    w = b.Bestanden(_d683, None)
+    w.resize(1000, 460)
+    w.show()
+    w.activateWindow()
+    w.zet_weergave(mode)
+    view, on, seen = w.weergave(), Qt.Key.Key_Right if mode == "tegels" else Qt.Key.Key_Down, []
+
+    def look() -> None:
+        _until479(lambda: w.sorteer.rowCount(view.rootIndex()) == 3)
+        _settle(20)
+        seen.append((ringed_rows(view), sorted({x.row() for x in view.selectionModel().selectedIndexes()})))
+
+    look()
+    view.clearFocus()
+    view.setFocus()
+    look()
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     view.visualRect(view.model().index(1, 0, view.rootIndex())).center())
+    look()
+    w.ga_naar(_d683 / "a folder")
+    w.ga_naar(_d683)
+    look()
+    w.zoek.setFocus()
+    for _ in range(40):
+        if QApplication.focusWidget() is view:
+            break
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+    look()
+    picture, at = on_screen(view.viewport()), view.visualRect(view.model().index(0, 0, view.rootIndex()))
+    end = picture.width() if mode == "details" else at.right() + 1
+    ends = [is_red(picture.pixelColor(x, y)) for x in (at.left(), end - 1) for y in (at.center().y(), at.top())]
+    near = [any(is_red(picture.pixelColor(x + d, at.center().y())) for d in range(-7, 8) if 0 <= x + d < picture.width()) for x in (at.left(), end - 1)]
+    QTest.keyClick(view, on)
+    look()
+    QTest.keyClick(view, on, Qt.KeyboardModifier.ControlModifier)
+    look()
+    w.close()
+    return seen, near + ends
+
+
+_walks683 = {mode: _walk683(mode) for mode in ("tegels", "details")}
+klopt(_walks683 == {mode: ([([], []), ([], []), ([], [1]), ([], []), ([0], []), ([1], [1]), ([2], [1])], [True, True, False, False, False, False])
+                    for mode in ("tegels", "details")}, f"B683: the ring is only there with the keyboard, the same in tiles and list ({_walks683})")
 
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):

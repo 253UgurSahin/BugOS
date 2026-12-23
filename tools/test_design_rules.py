@@ -325,6 +325,9 @@ def statisch() -> None:
               (f" (not: line {', '.join(map(str, white))})" if white else ""))
     for naam in BEWUST:
         klopt(any(f.name == naam for f in bronnen()), f"palette: {naam} in the exceptions still exists")
+    # B683: with this Qt draws a red frame of its own around the current row, always: also after a click and when nothing is chosen.
+    framed = [f.name for f in bronnen() if "setAllColumnsShowFocus(True)" in f.read_text(encoding="utf-8")]
+    klopt(not framed, "focus ring: no list has Qt's own frame around a row" + (f" ({', '.join(framed)})" if framed else ""))
 
 
 def vensters() -> None:
