@@ -27,25 +27,30 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_code as bc  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_teksteditor as te  # noqa: E402
 import bugos_teksteditor_code as tc  # noqa: E402
 import bugos_teksteditor_session as ts  # noqa: E402
 import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_files_links import silent_text, waiting_text  # noqa: E402
 from bugos_recent import remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       platte_tip, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from bugos_titlebar import TitleBar, TitleTabBar, fitted_font  # noqa: E402
-from PySide6.QtCore import (QDateTime, QEvent, QFileInfo, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
+from PySide6.QtCore import (QDateTime, QEvent, QEventLoop, QFileSystemWatcher, QLocale, QObject, QPoint, QPointF,  # noqa: E402
                             QRect, QRectF, QSize, Qt, QTimer, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontDatabase, QFontMetricsF, QGuiApplication,  # noqa: E402
                            QInputMethodEvent, QKeyEvent, QKeySequence, QPainter, QShortcut, QTextCharFormat,
@@ -132,6 +137,27 @@ def mono_letter() -> QFont:
     return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
 
 
+class Question:
+    """Something that a tab asks the drive with its file. The window does not wait for it: the answer can come much later, or never (B684)."""
+
+    def __init__(self, path: Path, work: Callable, yours: bool = False, since: float | None = None):
+        self.path, self.work, self.yours = path, work, yours      # yours: you asked for it yourself, just now
+        self.since = time.monotonic() if since is None else since
+        self.answer: list = []
+
+    def ask(self, patience: float | None = None) -> bool:
+        """Is there an answer? (What work() gives, or the error.)"""
+        if not self.answer:
+            silent.ask(self.path, lambda path: self.answer.append(te.tried(self.work, path)), patience)
+        return bool(self.answer)
+
+
+def may_be_file(path: Path) -> bool:
+    """Is this a file? Yes as well when its drive does not respond: what you do with it then says that."""
+    found = silent.ask(path)
+    return silent.no_answer(found) or isinstance(found, os.stat_result) and stat.S_ISREG(found.st_mode)
+
+
 PAREN_TOETS = bc.PAREN
 ALFABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"   # the letters the current-line band centres
 
@@ -172,6 +198,9 @@ class Blad(QPlainTextEdit):
         self.session_id = ts.new_tab_id()
         self.session_dirty = True
         self.session_has_buffer = False
+        self.question: Question | None = None  # what the drive with its file did not answer yet, see Teksteditor.drive_answers
+        self.waits = False                     # that is about its text: there is nothing to see yet, and nothing to type in
+        self.last_time: dict | None = None     # (how such a tab was in the last session)
         self._stand_ins: dict[str, str] = {}   # (see to_sheet)
         self._wheel = bugos_ui.WheelSteps()
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -212,8 +241,27 @@ class Blad(QPlainTextEdit):
             self.setPlainText(self.to_sheet(gelezen.tekst))
         self.zet_taal(self.taal)
         self.document().setModified(False)
-        self.eigen_stempel = gelezen.stamp if gelezen else self.stempel_nu()
+        self.eigen_stempel = gelezen.stamp if gelezen else None
         self._marge_bij()
+
+    def wait_for(self, question: Question | None) -> None:
+        """The drive does not answer this question about its text. None: it did."""
+        self.question, self.waits = question, question is not None
+        self.setReadOnly(self.waits)
+        self.setPlaceholderText("" if self.waits else t("Begin met typen…", "Start typing…"))
+
+    def knows(self, stamp: tuple[int, int] | None, digest: str) -> None:
+        """This is in the file now, as this tab read or wrote it."""
+        self.eigen_stempel, self.digest, self.question = stamp, digest, None
+
+    def fill(self, gelezen: te.Gelezen) -> None:
+        """The text of the file, in a tab that waited for it."""
+        self.codering, self.regeleinde = gelezen.codering, gelezen.regeleinde
+        self.stap = bc.stap_van(gelezen.tekst)
+        self.setPlainText(self.to_sheet(gelezen.tekst))
+        self.zet_taal(bc.taal_van(self.pad, gelezen.tekst.split("\n", 1)[0]))
+        self.document().setModified(False)
+        self.knows(gelezen.stamp, gelezen.digest)
 
     # ---------------------------------------------------------------- taal en kleurtjes
     def zet_taal(self, taal: bc.Taal) -> None:
@@ -810,6 +858,8 @@ class Blad(QPlainTextEdit):
 
     def session_entry(self, folder: Path) -> dict:
         """This tab for session.json; writes its text first when that changed since the last time."""
+        if self.last_time is not None:
+            return self.last_time                  # (nothing of it is here yet: as it was)
         buffer = self.needs_buffer()
         if buffer and (self.session_dirty or not self.session_has_buffer):
             ts.write_buffer(folder, self.session_id, self.tekst())
@@ -823,29 +873,10 @@ class Blad(QPlainTextEdit):
                 "stamp": list(self.eigen_stempel) if self.eigen_stempel else None, "digest": self.digest or None,
                 "language": self.taal.sleutel, "indent": self.stap}
 
-    def onthoud_stempel(self) -> None:
-        try:
-            s = os.stat(self.pad) if self.pad else None
-            self.eigen_stempel = (s.st_mtime_ns, s.st_size) if s else None
-        except OSError:
-            self.eigen_stempel = None
-
-    def stempel_nu(self) -> tuple[int, int] | None:
-        try:
-            s = os.stat(self.pad) if self.pad else None
-            return (s.st_mtime_ns, s.st_size) if s else None
-        except OSError:
-            return None
-
-    def changed_on_disk(self) -> bool:
-        """Is there something else in the file than this tab last read or wrote? (Only a new time is no change.)"""
-        now = self.stempel_nu()
-        if now is None or now == self.eigen_stempel:
-            return False
-        if self.digest and te.file_digest(self.pad) == self.digest:
-            self.eigen_stempel = now
-            return False
-        return True
+    def look(self, read: bool = False) -> Callable:
+        """What to ask the drive: did another program change or remove the file of this tab? (See te.look.)"""
+        stamp, digest = self.eigen_stempel, self.digest
+        return lambda path: te.look(path, stamp, digest, read)
 
     def contextMenuEvent(self, e) -> None:  # noqa: N802
         """Ons eigen menu, in gewone woorden (het menu van Qt is Engels en noemt 'Insert Unicode control character')."""
@@ -884,7 +915,7 @@ class Blad(QPlainTextEdit):
         if data is None or not data.hasUrls():
             return []
         paden = [Path(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
-        return [p for p in paden if p.is_file()]
+        return [p for p in paden if may_be_file(p)]
 
     def dragEnterEvent(self, e) -> None:  # noqa: N802
         if self._bestanden(e.mimeData()):
@@ -950,7 +981,8 @@ class OverwriteQuestion(VraagDialoog):
 
 class FileProgress(VraagDialoog):
     """Work on many files without freezing the window: call step() after every file. After half a second this small window
-    says how far it is, with Cancel; the editor behind it is drawn, but takes no keys and clicks."""
+    says how far it is, with Cancel; the editor behind it is drawn, but takes no keys and clicks. wait() does the same for
+    one thing that is on a network drive: that can take some seconds, and for good when the drive is off (B684)."""
 
     def __init__(self, parent: QWidget, title: str):
         super().__init__(parent, title, " ", "")
@@ -962,6 +994,10 @@ class FileProgress(VraagDialoog):
         self.layout().insertWidget(2, self.bar)
         self.cancelled = False
         self.rejected.connect(lambda: setattr(self, "cancelled", True))
+        self._loop = QEventLoop(self)
+        self.rejected.connect(self._loop.quit)
+        keeper().answered.connect(self._loop.quit, Qt.ConnectionType.QueuedConnection)
+        self._long = QTimer(self, singleShot=True, interval=2000, timeout=self._waits)
         self._next = time.monotonic() + 0.5
 
     def step(self, done: int, total: int = 0) -> bool:
@@ -980,6 +1016,42 @@ class FileProgress(VraagDialoog):
         QApplication.processEvents()
         self._next = time.monotonic() + 0.05
         return not self.cancelled
+
+    def go_on(self) -> bool:
+        return not self.cancelled
+
+    def wait(self, path: Path, work: Callable):
+        """work(path), or its error. te.Cancelled when you did not want to wait for that drive any longer."""
+        if not silent.drive_of(path):
+            return work(path)
+        answer, there = [], threading.Event()
+
+        def ask(ready=keeper().answered) -> None:
+            answer.append(te.tried(work, path))
+            there.set()
+            with contextlib.suppress(RuntimeError):      # (the program is closing)
+                ready.emit()
+
+        threading.Thread(target=ask, daemon=True, name="bugos-wait-for-drive").start()
+        if self.isVisible():
+            self._long.start()                           # (it counts files: that stays as long as the drive is only slow)
+        else:
+            there.wait(max(0.0, self._next - time.monotonic()))
+            if not answer:
+                self._waits()
+        while not answer and not self.cancelled:
+            self._loop.exec()
+        self._long.stop()
+        if not answer:
+            raise te.Cancelled
+        if isinstance(answer[0], Exception):
+            raise answer[0]
+        return answer[0]
+
+    def _waits(self) -> None:
+        self.uitleg.setText(waiting_text())
+        self.bar.setRange(0, 0)
+        self.show()
 
     def finish(self) -> None:
         self.hide()
@@ -1153,10 +1225,15 @@ class SessionKeeper(QObject):
     A second after you stop typing, every few seconds while you type on (and when a window closes) it writes the text of
     each tab that is not simply a file on disk, then session.json with the order of the tabs, the active one, the cursor
     and so on. The real files are never touched: they only change when you save. One keeper per program, for all its
-    windows."""
+    windows. It never goes away, so it also brings the windows what the threads that ask a drive have to tell."""
+
+    answered = Signal()            # what you wait for is there, see FileProgress.wait
+    drive_back = Signal()          # a drive that did not answer does so again
 
     def __init__(self):
         super().__init__()
+        self.drive_back.connect(self._ask_again, Qt.ConnectionType.QueuedConnection)
+        silent.listen(self.drive_back.emit)
         self.folder = ts.session_dir()
         self.windows: list[Teksteditor] = []
         self.frozen = False        # File > Exit, or the last window closed: the session on disk is final
@@ -1176,6 +1253,10 @@ class SessionKeeper(QObject):
     def drop(self, window: "Teksteditor") -> None:
         if window in self.windows:
             self.windows.remove(window)
+
+    def _ask_again(self) -> None:
+        for window in list(self.windows):
+            window.drive_answers()
 
     def others(self, window: "Teksteditor") -> list["Teksteditor"]:
         """The other windows that are still open."""
@@ -1261,6 +1342,7 @@ class Teksteditor(QWidget):
         self.setAcceptDrops(True)
         self.wachter = QFileSystemWatcher(self)
         self.wachter.fileChanged.connect(self._buiten_veranderd)
+        self._bar_clock = QTimer(self, singleShot=True, timeout=self._banner_bij)   # (see _waiting_bar)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1535,6 +1617,8 @@ class Teksteditor(QWidget):
         w = self.stapel.currentWidget()
         if not isinstance(w, Blad):
             return
+        for a in self._needs_text:
+            a.setEnabled(not w.waits)
         self.a_ongedaan.setEnabled(w.document().isUndoAvailable() and not w.isReadOnly())
         self.a_opnieuw.setEnabled(w.document().isRedoAvailable() and not w.isReadOnly())
 
@@ -1617,7 +1701,7 @@ class Teksteditor(QWidget):
         self._actie(bestand, "zoek", t("Ga naar bestand…", "Go to file…"), self.toon_bestanden, ("Ctrl+E",))
         bestand.addSeparator()
         self.a_opslaan = self._actie(bestand, "opslaan", t("Opslaan", "Save"), self.opslaan, ("Ctrl+S",))
-        self._actie(bestand, None, t("Opslaan als…", "Save as…"), self.opslaan_als, ("Ctrl+Shift+S",))
+        self.a_opslaan_als = self._actie(bestand, None, t("Opslaan als…", "Save as…"), self.opslaan_als, ("Ctrl+Shift+S",))
         self._actie(bestand, None, t("Alles opslaan", "Save all"), self.alles_opslaan, ("Ctrl+Alt+S",))
         bestand.addSeparator()
         self.codering_menu = bestand.addMenu(t("Codering", "Encoding"))
@@ -1762,6 +1846,9 @@ class Teksteditor(QWidget):
         self.a_klaar.setIcon(lijn_icoon("kruis", "tekst", 18))
         self.a_klaar.triggered.connect(lambda _c=False: self.stop_vergelijken())
         self.a_klaar.setVisible(False)
+        # What cannot be done with a tab that still waits for its text.
+        self._needs_text = [a for a in (self.a_opslaan, self.a_opslaan_als, self.a_afdrukken, self.a_vervangen, self.a_vergelijk,
+                                        self.codering_menu.menuAction(), self.einde_menu.menuAction()) if a is not None]
         # The ≡ menu (design step 3b): the things you use most, then File, Edit and View with everything else.
         m = self.app_menu
         m.addActions([self.a_klaar, self.a_nieuw, self.a_openen, self.a_opslaan])
@@ -1990,6 +2077,7 @@ class Teksteditor(QWidget):
         self._status_bij(blad)
         self._banner_bij()
         self._knoppen_bij()
+        self._edit_actions_bij()
         self._knoppen_rechts_bij()
         self.zoek_bijwerken(verplaats=False)
         self.verkenner.toon_bestand(blad.pad)
@@ -2017,6 +2105,10 @@ class Teksteditor(QWidget):
         self.stap_knop.setText(t("Tabs", "Tabs") if blad.stap == "\t" else
                                t("Spaties: {n}", "Spaces: {n}").format(n=len(blad.stap)))
         self._status_gewenst[self.stap_knop] = uit
+        for w in (self.plek, self.tekens, self.codering_knop, self.einde_knop):
+            self._status_gewenst[w] = not blad.waits              # (nothing is known about it yet)
+        if blad.waits:
+            self._status_gewenst[self.taal_knop] = self._status_gewenst[self.stap_knop] = False
         for a in self.stap_menu.actions():
             a.setChecked(a.data() == blad.stap)
         self.zoom_knop.setText(t("{n} %", "{n}%").format(n=self.inst["zoom"]))
@@ -2052,16 +2144,16 @@ class Teksteditor(QWidget):
                 from PySide6.QtCore import QUrl
                 a = QUrl(a).toLocalFile()
             pad = Path(os.path.abspath(os.path.expanduser(a)))
-            if os.path.isdir(pad):
+            if silent.is_folder(pad):
                 continue
             if self.open_bestand(pad, melden):
                 aantal += 1
         return aantal
 
     def _al_open(self, pad: Path) -> Blad | None:
-        echt = os.path.realpath(pad)
+        echt = silent.real(pad)
         for b in self.bladen():
-            if b.pad is not None and os.path.realpath(b.pad) == echt:
+            if b.pad is not None and silent.real(b.pad) == echt:
                 return b
         return None
 
@@ -2069,20 +2161,91 @@ class Teksteditor(QWidget):
         al = self._al_open(pad)
         if al is not None:
             self.show_tab(al)
+            if al.waits:
+                self._not_opened([self._read_again(al, yours=True)])
             return al
-        try:
-            gelezen = te.lees(pad)
-        except (OSError, ValueError) as e:
-            if isinstance(e, FileNotFoundError) and pad.parent.is_dir():
-                return self._vervang_leeg(Blad(pad))       # a new file, with this name
+        question = Question(pad, te.open_or_new, yours=True)
+        found = question.answer[0] if question.ask() else None
+        if silent.no_answer(found):
+            blad = Blad(pad)
+            blad.wait_for(question)
+            self._vervang_leeg(blad)
+            if found is not None:
+                self._heard(blad)
+            return blad
+        if isinstance(found, Exception):
             if melden:
-                self._could_not_open(pad, e)
+                self._could_not_open(pad, found)
             return None
-        self._onthoud_recent(pad)
-        return self._vervang_leeg(Blad(pad, gelezen))
+        if found.stamp is not None:              # (else a new file, with this name)
+            self._onthoud_recent(pad)
+        return self._vervang_leeg(Blad(pad, found))
 
-    def _could_not_open(self, path: Path, e: OSError | ValueError) -> None:
+    def _could_not_open(self, path: Path, e: Exception) -> None:
         self._fout(t("'{name}' openen lukte niet", "Could not open '{name}'").format(name=path.name), te.fout_uitleg(e))
+
+    # ------------------------------------------------------------------ files on a drive that does not answer (B684)
+    def drive_answers(self) -> None:
+        """A drive answers again: what the tabs wanted to know from it, one after the other. (That tells again when it took a while.)"""
+        self._not_opened([self._heard(blad) for blad in self.bladen() if blad.question is not None and blad.question.ask(patience=0)])
+
+    def _not_opened(self, problems: list) -> None:
+        for problem in filter(None, problems):
+            self._could_not_open(*problem)
+
+    def _heard(self, blad: Blad) -> tuple[Path, Exception] | None:
+        """The drive answered the question of this tab. Gives the file and the reason when it cannot be opened."""
+        question, blad.question = blad.question, None
+        found = question.answer[0]
+        if not blad.waits:
+            self._compare(blad, found)
+            return None
+        if silent.no_answer(found):              # it says itself that it is gone: only Reload, or coming back here, asks it again
+            self._banner_bij()
+            return None
+        tab, blad.last_time = blad.last_time, None
+        blad.wait_for(None)
+        if isinstance(found, Exception):
+            self._weg(blad)
+            if self.tabs.count() == 0:
+                self.nieuw()
+            return (blad.pad, found) if question.yours else None   # (a tab of the last session: you had no changes in it)
+        blad.fill(found)
+        if tab is not None:
+            self._as_last_time(blad, tab)
+        elif found.stamp is not None:
+            self._onthoud_recent(blad.pad)
+        self._stijl_blad(blad)
+        self._naam_bij(blad)
+        if blad is self.stapel.currentWidget():
+            self._status_bij(blad)
+            self._banner_bij()
+            self._knoppen_bij()
+            self._edit_actions_bij()
+            self._knoppen_rechts_bij()
+            self.zoek_bijwerken(verplaats=False)
+        keeper().schedule()
+        return None
+
+    def _read_again(self, blad: Blad, yours: bool = False) -> tuple[Path, Exception] | None:
+        """Ask once more for the text of a tab that waits: you came back to the window, or you asked for it (yours). Gives what _heard gives."""
+        if blad.question is None:
+            blad.wait_for(Question(blad.pad, te.open_or_new if blad.last_time is None else te.lees, since=0))
+        if yours:
+            blad.question.since, blad.question.yours = time.monotonic() - 1, True      # (the bar says at once that it waits)
+        problem = self._heard(blad) if blad.question.ask(None if yours else silent.PATIENCE) else None
+        self._banner_bij()
+        return problem
+
+    def _wait_for(self, title: str, path: Path, work: Callable):
+        """work(path), for something that you asked for (see FileProgress.wait)."""
+        if not silent.drive_of(path):
+            return work(path)
+        progress = FileProgress(self, title)
+        try:
+            return progress.wait(path, work)
+        finally:
+            progress.finish()
 
     def _vervang_leeg(self, blad: Blad) -> Blad:
         """Een leeg, ongebruikt naamloos blad (net gestart) maakt plaats voor het bestand dat je opent."""
@@ -2158,10 +2321,16 @@ class Teksteditor(QWidget):
                     return None            # the text is gone (cleaned up by hand): nothing to show
                 blad = Blad(None)          # an empty Untitled tab
             else:
-                try:
-                    blad = Blad(pad, te.lees(pad))
-                except (OSError, ValueError):
+                question = Question(pad, te.lees)
+                found = question.answer[0] if question.ask(silent.PATIENCE) else None
+                if silent.no_answer(found):
+                    blad = Blad(pad)
+                    blad.last_time = tab
+                    blad.wait_for(question)
+                elif isinstance(found, Exception):
                     return None            # moved or removed, and you had no changes in it: nothing is lost
+                else:
+                    blad = Blad(pad, found)
         else:
             blad = Blad(pad, te.Gelezen(tekst, tab.get("encoding", "utf-8"), tab.get("eol", "\n")))
             blad.eigen_stempel = tuple(tab["stamp"]) if tab.get("stamp") else None
@@ -2169,19 +2338,28 @@ class Teksteditor(QWidget):
             blad.document().setModified(bool(tab.get("modified")) or pad is None)
             blad.session_dirty = False
             blad.session_has_buffer = True
-            if pad is not None:
-                # Removed since: you keep your text, and see why. Changed by another program since: reload or keep yours.
-                blad.buiten_weg = blad.eigen_stempel is not None and blad.stempel_nu() is None
-                blad.buiten_veranderd = blad.changed_on_disk()
         blad.session_id = tab["id"]
+        if not blad.waits:
+            self._as_last_time(blad, tab)
+        was = blad.document().isModified()
+        self._voeg_toe(blad)
+        blad.document().setModified(was)
+        if blad.waits:
+            if blad.question.answer:
+                self._heard(blad)          # (the drive says itself that it is gone)
+        elif tekst is not None and pad is not None:
+            # Removed since: you keep your text, and see why. Changed by another program since: reload or keep yours.
+            self._look_outside(blad)
+        return blad
+
+    @staticmethod
+    def _as_last_time(blad: Blad, tab: dict) -> None:
+        """The language, the indentation, the cursor and the place in the text, as they were in the last session."""
         taal = bc.TALEN.get(tab.get("language") or "")
         if taal is not None and taal is not blad.taal:
             blad.zet_taal(taal)
         if tab.get("indent"):
             blad.stap = tab["indent"]
-        was = blad.document().isModified()
-        self._voeg_toe(blad)
-        blad.document().setModified(was)
         n = max(0, blad.document().characterCount() - 1)
         c = blad.textCursor()
         c.setPosition(min(tab.get("anchor", 0), n))
@@ -2196,14 +2374,21 @@ class Teksteditor(QWidget):
             except RuntimeError:
                 pass   # (the tab was closed already)
         QTimer.singleShot(0, schuif)
-        return blad
 
     # --------------------------------------------------------------------------------------------- bewaren
     def opslaan(self, blad: Blad | None = None) -> bool:
         blad = blad or self.blad()
+        if blad.waits:
+            return False                         # (there is no text yet: nothing would come over your file)
         if blad.pad is None:
             return self.opslaan_als(blad)
-        if blad.changed_on_disk():
+        try:
+            changed = self._wait_for(t("Opslaan", "Save"), blad.pad, blad.look())[0]
+        except te.Cancelled:
+            return False
+        except OSError:
+            changed = False                      # (its drive is gone: saving says that)
+        if changed:
             blad.buiten_veranderd = True
             self.tabs.setCurrentIndex(self.bladen().index(blad))
             self._banner_bij()
@@ -2216,6 +2401,8 @@ class Teksteditor(QWidget):
 
     def opslaan_als(self, blad: Blad | None = None) -> bool:
         blad = blad or self.blad()
+        if blad.waits:
+            return False
         if blad.pad is not None:
             voorstel = str(blad.pad)
         else:
@@ -2251,17 +2438,25 @@ class Teksteditor(QWidget):
             codering = "utf-8"
         oud_pad = blad.pad
         self._vergeet(oud_pad)
+        progress = FileProgress(self, t("Opslaan", "Save"))
+
+        def write(path: Path) -> tuple[Path, tuple[int, int] | None]:
+            real = te.bewaar(path, tekst, codering, blad.regeleinde, progress.go_on)
+            return path if path.is_symlink() else real, te.stamp(real)
+
         try:
-            echt = te.bewaar(pad, tekst, codering, blad.regeleinde)
-        except (OSError, UnicodeEncodeError) as e:
+            new_path, stamp = progress.wait(pad, write)
+        except (OSError, UnicodeEncodeError, te.Cancelled) as e:
             if oud_pad is not None:
                 self._volg(oud_pad)
-            self._fout(t("Opslaan lukte niet", "Could not save"), te.fout_uitleg(e, saving=True))
+            progress.finish()
+            if not isinstance(e, te.Cancelled):
+                self._fout(t("Opslaan lukte niet", "Could not save"), te.fout_uitleg(e, saving=True))
             return False
-        blad.pad = pad if pad.is_symlink() else echt
+        progress.finish()
+        blad.pad = new_path
         blad.codering = codering
-        blad.onthoud_stempel()
-        blad.digest = te.digest(te.als_bytes(tekst, codering, blad.regeleinde))
+        blad.knows(stamp, te.digest(te.als_bytes(tekst, codering, blad.regeleinde)))
         blad.buiten_veranderd = False
         blad.document().setModified(False)
         self._volg(blad.pad)
@@ -2284,14 +2479,14 @@ class Teksteditor(QWidget):
 
     def zet_codering(self, codering: str) -> None:
         blad = self.blad()
-        if blad.codering != codering:
+        if not blad.waits and blad.codering != codering:
             blad.codering = codering
             blad.document().setModified(True)
         self._status_bij(blad)
 
     def zet_regeleinde(self, regeleinde: str) -> None:
         blad = self.blad()
-        if blad.regeleinde != regeleinde:
+        if not blad.waits and blad.regeleinde != regeleinde:
             blad.regeleinde = regeleinde
             blad.document().setModified(True)
         self._status_bij(blad)
@@ -2429,7 +2624,9 @@ class Teksteditor(QWidget):
 
     # --------------------------------------------------------------------------------------------- van buiten
     def _volg(self, pad: Path) -> None:
-        if pad.exists() and str(pad) not in self.wachter.files():
+        """Hear it when another program changes this file. Not on a drive that can be silent: Qt asks that in the thread of the window.
+        A change there is seen when you come back to the window."""
+        if not silent.drive_of(pad) and pad.exists() and str(pad) not in self.wachter.files():
             self.wachter.addPath(str(pad))
 
     def _buiten_veranderd(self, pad_tekst: str) -> None:
@@ -2438,31 +2635,38 @@ class Teksteditor(QWidget):
 
     def _bekijk_buiten(self, pad_tekst: str) -> None:
         for blad in self.bladen():
-            if blad.pad is None or str(blad.pad) != pad_tekst:
-                continue
-            self._volg(blad.pad)   # een vervangen bestand (bewaren door een ander) valt uit de wachter
-            nu = blad.stempel_nu()
-            if nu is None:
-                if blad.eigen_stempel is not None and not blad.buiten_weg:
-                    # Removed (or moved) by another program: keep your text, as unsaved changes, and say so.
-                    blad.buiten_weg = True
-                    blad.buiten_veranderd = False
-                    blad.document().setModified(True)
-                continue
-            if blad.buiten_weg:
-                blad.buiten_weg = False    # it is back
-            if not blad.changed_on_disk():
+            if str(blad.pad) == pad_tekst and not blad.waits:
+                self._volg(blad.pad)   # een vervangen bestand (bewaren door een ander) valt uit de wachter
+                self._look_outside(blad)
+
+    def _look_outside(self, blad: Blad) -> None:
+        """Did another program change or remove the file of this tab? A drive that does not answer now can do that later."""
+        blad.question = blad.question or Question(blad.pad, blad.look(read=not blad.document().isModified()))
+        if blad.question.ask(silent.PATIENCE):
+            self._heard(blad)
+
+    def _compare(self, blad: Blad, found) -> None:
+        """What te.look says about the file of this tab: the tab follows it, or says what happened."""
+        if isinstance(found, Exception):       # (its drive is gone: nobody knows)
+            return
+        changed, now, gelezen = found
+        if now is None:
+            if blad.eigen_stempel is not None and not blad.buiten_weg:
+                # Removed (or moved) by another program: keep your text, as unsaved changes, and say so.
+                blad.buiten_weg = True
                 blad.buiten_veranderd = False
-                continue           # het was onze eigen opslag
-            blad.buiten_veranderd = True
-            if not blad.document().isModified():
-                with contextlib.suppress(OSError, ValueError):      # (the bar stays: what you see is not in the file any more)
-                    self._herlaad(blad)
+                blad.document().setModified(True)
+        else:
+            blad.buiten_weg = False            # (or it is back)
+            blad.buiten_veranderd = changed
+            if not changed:
+                blad.eigen_stempel = now       # het was onze eigen opslag
+            elif isinstance(gelezen, te.Gelezen) and not blad.document().isModified():
+                self._herlaad(blad, gelezen)   # (else the bar stays: what you see is not in the file any more)
         self._banner_bij()
 
-    def _herlaad(self, blad: Blad) -> None:
-        """Put the text of the file in the tab. OSError or ValueError, and nothing changes, when it cannot be read."""
-        gelezen = te.lees(blad.pad)
+    def _herlaad(self, blad: Blad, gelezen: te.Gelezen) -> None:
+        """Put this text of its file in the tab."""
         plek = blad.textCursor().position()
         schuif = blad.verticalScrollBar().value()
         c = blad.textCursor()
@@ -2472,7 +2676,7 @@ class Teksteditor(QWidget):
         blad.setTextCursor(c)
         blad.verticalScrollBar().setValue(schuif)
         blad.codering, blad.regeleinde = gelezen.codering, gelezen.regeleinde
-        blad.eigen_stempel, blad.digest = gelezen.stamp, gelezen.digest
+        blad.knows(gelezen.stamp, gelezen.digest)
         blad.buiten_veranderd = False
         blad.buiten_weg = False
         blad.document().setModified(False)
@@ -2495,7 +2699,11 @@ class Teksteditor(QWidget):
         blad = self.stapel.currentWidget()
         weg = isinstance(blad, Blad) and blad.buiten_weg
         self.herlaad.setText(t("Opslaan", "Save") if weg else t("Opnieuw laden", "Reload"))
+        self.negeer.show()
         self.banner_knoppen.setVisible(isinstance(blad, Blad) and (weg or blad.buiten_veranderd))
+        if isinstance(blad, Blad) and blad.waits:
+            self._waiting_bar(blad)
+            return
         if weg:
             self.banner.zet(t("'{naam}' staat niet meer op de schijf. Je tekst staat nog hier: sla hem op om hem te "
                               "bewaren.", "'{naam}' is no longer on the disk. Your text is still here: save it to "
@@ -2515,13 +2723,29 @@ class Teksteditor(QWidget):
             self.banner.zet("", "let_op")
             self.banner_rand.hide()
 
+    def _waiting_bar(self, blad: Blad) -> None:
+        """The bar of a tab that waits for its drive: nothing in the first second, then that it waits, and at last that the drive does not
+        respond, with Reload."""
+        waited = silent.SLEEPS if blad.question is None else time.monotonic() - blad.question.since
+        over = waited >= silent.SLEEPS
+        if not over:
+            self._bar_clock.start(round(1000 * ((1 if waited < 1 else silent.SLEEPS) - waited)) + 20)
+        self.negeer.hide()
+        self.banner_knoppen.setVisible(over)
+        self.banner.zet(silent_text([blad.pad]) if over else waiting_text(), "let_op" if over else "bezig")
+        self.banner_rand.setVisible(waited >= 1)
+
     def herlaad_buiten(self) -> None:
         blad = self.blad()
-        if blad.buiten_weg:
+        if blad.waits:
+            self._not_opened([self._read_again(blad, yours=True)])
+        elif blad.buiten_weg:
             self.opslaan(blad)     # the file is gone: the button says Save
         else:
             try:
-                self._herlaad(blad)
+                self._herlaad(blad, self._wait_for(t("Opnieuw laden", "Reload"), blad.pad, te.lees))
+            except te.Cancelled:
+                pass
             except (OSError, ValueError) as e:
                 self._could_not_open(blad.pad, e)
         self._banner_bij()
@@ -2531,8 +2755,9 @@ class Teksteditor(QWidget):
         blad.document().setModified(True)
         blad.buiten_veranderd = False
         blad.buiten_weg = False
-        blad.onthoud_stempel()
-        blad.digest = te.file_digest(blad.pad) if blad.pad else ""
+        # What is there now is what you do not want. (No answer: then you hear about it once more when you save.)
+        found = silent.ask(blad.pad, lambda path: (te.stamp(path), te.file_digest(path))) if blad.pad else None
+        blad.knows(*(found if isinstance(found, tuple) else (blad.eigen_stempel, "")))
         self._banner_bij()
 
     # --------------------------------------------------------------------------------------------- zoeken
@@ -2787,27 +3012,39 @@ class Teksteditor(QWidget):
             self._teller_bij(0, 0, fout)
             return 0
         door, patroon = self.zoekbalk.door.text(), self.zoekbalk.patroon.isChecked()
-        open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
+        title, near = t("Vervangen in map", "Replace in folder"), silent.drive_of(kaart)
+
+        def open_files() -> dict[Path, Blad]:
+            """The tabs, by the real name of their file. (A network drive that this folder is not on is not asked.)"""
+            return {progress.wait(b.pad, Path.resolve) if silent.drive_of(b.pad) == near else silent.real(b.pad): b
+                    for b in self.bladen() if b.pad is not None and not b.waits}
+
         lijst: list[tuple[Path, int]] = []
-        progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
-        slow = False
-        for done, (pad, real) in enumerate(tc.each_real_file(kaart)):
-            if not progress.step(done):
-                break
-            blad = open_bladen.get(real)
-            try:
+        progress = FileProgress(self, title)
+        slow, done, files = False, 0, tc.each_real_file(kaart)
+        try:
+            found = progress.wait(kaart, lambda path: te.tried(os.stat, path))
+            open_bladen = open_files()
+            while progress.step(done) and (item := progress.wait(kaart, lambda _p: next(files, None))):
+                pad, blad = item[0], open_bladen.get(item[1])
                 if blad is None:
-                    n = te.count_in_file(pad, pat, patroon)
+                    n = te.count_in_file(pad, pat, patroon, progress.wait)
                 else:
                     tekst = blad.tekst()
                     with te.time_limit(tekst, patroon):
                         n = len(te.treffers(pat, tekst))
-            except te.TooSlow:
-                slow = True
-                break
-            if n:
-                lijst.append((pad, n))
-        progress.finish()
+                if n:
+                    lijst.append((pad, n))
+                done += 1
+        except te.TooSlow:
+            slow = True
+        except te.Cancelled:
+            return 0
+        finally:
+            progress.finish()
+        if silent.no_answer(found):
+            self._fout(title, te.fout_uitleg(found))
+            return 0
         if slow:
             self._too_slow(self.blad(), pat)
         if slow or progress.cancelled:
@@ -2830,14 +3067,15 @@ class Teksteditor(QWidget):
         if not vraag_ja(self, vraag, "\n".join(regels), t("Alles vervangen", "Replace all")):
             return 0
         gedaan, bestanden, mislukt = 0, 0, []
-        open_bladen = {b.pad.resolve(): b for b in self.bladen() if b.pad is not None}
+        open_bladen = None
         written: set[tuple[int, int]] = set()       # (two names of one file on the disk: once is enough)
-        progress = FileProgress(self, t("Vervangen in map", "Replace in folder"))
+        progress = FileProgress(self, title)
         for done, (pad, _n) in enumerate(lijst):
             if not progress.step(done, len(lijst)):
                 break
-            blad = open_bladen.get(pad.resolve())
             try:
+                open_bladen = open_files() if open_bladen is None else open_bladen
+                blad = open_bladen.get(progress.wait(pad, Path.resolve))
                 if blad is not None:
                     if blad.isReadOnly():
                         continue
@@ -2850,11 +3088,13 @@ class Teksteditor(QWidget):
                         c.select(QTextCursor.SelectionType.Document)
                         c.insertText(blad.to_sheet(nieuw))
                         c.endEditBlock()
-                elif te.file_id(pad) in written:
+                elif progress.wait(pad, te.file_id) in written:
                     continue
                 else:
-                    n = te.vervang_in_bestand(pad, pat, door, patroon)
-                    written.add(te.file_id(pad))
+                    n = te.vervang_in_bestand(pad, pat, door, patroon, progress.wait, progress.go_on)
+                    written.add(progress.wait(pad, te.file_id))
+            except te.Cancelled:
+                break
             except (OSError, ValueError, re.error, IndexError, te.TooSlow):
                 mislukt.append(pad.name)
                 continue
@@ -2899,7 +3139,8 @@ class Teksteditor(QWidget):
 
     def tijd_datum(self) -> None:
         nu = QLocale().toString(QDateTime.currentDateTime(), QLocale.FormatType.ShortFormat)
-        self.blad().insertPlainText(nu)
+        if not self.blad().isReadOnly():
+            self.blad().insertPlainText(nu)
 
     # --------------------------------------------------------------------------------------------- beeld
     def zet_zoom(self, zoom: int) -> None:
@@ -2955,8 +3196,12 @@ class Teksteditor(QWidget):
     def vergelijk(self, pad: Path) -> bool:
         """Show the file at pad (left, the old one) beside this tab (right, the new one)."""
         blad = self.blad()
+        if blad.waits:
+            return False
         try:
-            oud = te.lees(pad)
+            oud = self._wait_for(t("Vergelijken", "Compare"), pad, te.lees)
+        except te.Cancelled:
+            return False
         except (OSError, ValueError) as e:
             self._fout(t("Vergelijken lukt niet", "Comparing does not work"), te.fout_uitleg(e))
             return False
@@ -3054,17 +3299,18 @@ class Teksteditor(QWidget):
                 keuzes.append((b.naam(), t("open", "open"), lijn_icoon("document", "tekst2", 16, gekozen=None), b))
                 continue
             gezien.add(b.pad)
-            keuzes.append((b.pad.name, tc.plek_tekst(b.pad, kaart), icoontjes.icon(QFileInfo(str(b.pad))), b))
+            keuzes.append((b.pad.name, tc.plek_tekst(b.pad, kaart), icoontjes.of(b.pad.name), b))
         if kaart is not None:
-            for pad in tc.bestanden_in(kaart):
+            for pad in self._wait_for(t("Ga naar bestand", "Go to file"), kaart, tc.bestanden_in):
                 if pad not in gezien:
-                    keuzes.append((pad.name, tc.plek_tekst(pad, kaart), icoontjes.icon(QFileInfo(str(pad))), pad))
+                    keuzes.append((pad.name, tc.plek_tekst(pad, kaart), icoontjes.of(pad.name), pad))
         return keuzes
 
     def toon_bestanden(self) -> None:
         hint = t("Typ een deel van de naam…", "Type part of the name…") if self.verkenner.map is not None else \
             t("Typ een naam (open een map voor al je bestanden)…", "Type a name (open a folder for all your files)…")
-        self._open_palet(self.snel_bestanden(), hint)
+        with contextlib.suppress(te.Cancelled):
+            self._open_palet(self.snel_bestanden(), hint)
 
     def _open_palet(self, keuzes: list, hint: str) -> None:
         if not self.palet.isVisible():
@@ -3123,7 +3369,7 @@ class Teksteditor(QWidget):
 
     def open_recent(self, tekst: str) -> Blad | None:
         pad = Path(tekst)
-        if not pad.is_file():
+        if not may_be_file(pad):
             self._deel("recent", [p for p in self.inst["recent"] if p != tekst])
             self._fout(t("Openen lukte niet", "Could not open"),
                        t("'{naam}' is er niet meer. Hij is uit de lijst gehaald.",
@@ -3133,8 +3379,9 @@ class Teksteditor(QWidget):
 
     def _edit_actions_bij(self) -> None:
         """While comparing, the text itself is out of sight: only Undo, Redo and the arrows change it."""
+        w = self.stapel.currentWidget()
         for a in self._edit_actions:
-            a.setEnabled(self.inhoud.currentWidget() is not self.vergelijker)
+            a.setEnabled(self.inhoud.currentWidget() is not self.vergelijker and not (isinstance(w, Blad) and w.waits))
 
     def _bewerk_menu_bij(self) -> None:
         """Edit: only what can be done now (Cut and Copy with something selected, Paste with something to paste)."""
@@ -3271,11 +3518,13 @@ class Teksteditor(QWidget):
         super().changeEvent(e)
         if e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             # Terug in het venster: was het bestand intussen veranderd? (Een wachter mist soms iets op een stick.)
+            problems = []
             for blad in self.bladen():
-                nu = blad.stempel_nu()
-                known = blad.buiten_weg if nu is None else blad.buiten_veranderd
-                if nu != blad.eigen_stempel and not known:
-                    self._bekijk_buiten(str(blad.pad))
+                if blad.waits:
+                    problems.append(self._read_again(blad))
+                elif blad.pad is not None:
+                    self._look_outside(blad)
+            self._not_opened(problems)
 
 
 def open_windows(args: list[str]) -> list[Teksteditor]:

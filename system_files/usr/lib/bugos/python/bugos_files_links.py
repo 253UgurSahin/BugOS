@@ -110,3 +110,7 @@ def silent_text(paths: Collection[str | Path]) -> str:
         return t("'{name}' staat op een schijf die niet reageert.", "'{name}' is on a drive that is not responding.").format(
             name=os.path.basename(next(iter(paths))))
     return t("{n} items staan op een schijf die niet reageert.", "{n} items are on a drive that is not responding.").format(n=len(paths))
+
+
+def waiting_text() -> str:
+    return t("Wachten op de schijf…", "Waiting for the drive…")

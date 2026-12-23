@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import bisect
 import functools
+import os
 from collections.abc import Callable
 from pathlib import Path
 
 import bugos_accessible
+import bugos_files_silent as silent
 import bugos_teksteditor as te
 import bugos_ui
 from bugos_ui import K, label, lijn_icoon, t
@@ -28,13 +30,10 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QTextEdit, QVBoxLayout, QWidg
 
 def tijd_tekst(pad: Path | None) -> str:
     """'today 10:41', 'yesterday 16:02' or a date: when a file was last saved."""
-    if pad is None:
+    info = silent.ask(pad) if pad is not None else None
+    if not isinstance(info, os.stat_result):
         return ""
-    try:
-        mtime = pad.stat().st_mtime
-    except OSError:
-        return ""
-    moment = QDateTime.fromSecsSinceEpoch(int(mtime))
+    moment = QDateTime.fromSecsSinceEpoch(int(info.st_mtime))
     dagen = moment.date().daysTo(QDateTime.currentDateTime().date())
     uur = QLocale().toString(moment.time(), QLocale.FormatType.ShortFormat)
     if dagen == 0:

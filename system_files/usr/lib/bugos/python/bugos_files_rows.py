@@ -21,20 +21,18 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from bugos_base import is_damaged
-from bugos_files_links import ASKED, FILE, FOLDER, NOWHERE, SILENT, folder_filter, silent_text
+from bugos_files_links import ASKED, FILE, FOLDER, NOWHERE, SILENT, folder_filter, silent_text, waiting_text
 from bugos_files_plekken import PAD_ROL
 from bugos_files_silent import (
-    PATIENCE, answer_of, answers_within, ask, drive_of, follow, is_there, listen, no_answer, places, silent, silent_for,
+    PATIENCE, SLEEPS, answer_of, answers_within, ask, drive_of, follow, is_there, listen, no_answer, places, silent, silent_for,
 )
 from bugos_speler import Reader
-from bugos_ui import t
 from PySide6.QtCore import (
     QDateTime, QDir, QMimeData, QMimeDatabase, QMimeType, QModelIndex, QObject, QSocketNotifier, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QFileSystemModel
 
-SLEEPS = 10.0   # a drive can be asleep: as long as you wait for it to wake up, in seconds
 _ROW_ROL = int(Qt.ItemDataRole.UserRole) + 61
 
 
@@ -448,10 +446,6 @@ class Folders(QObject):
 
 
 # ================================================================ the window ===
-
-def waiting_text() -> str:
-    return t("Wachten op de schijf…", "Waiting for the drive…")
-
 
 class WaitsForDrives:
     """For a window that shows files: what to do with something on a drive that does not answer. The window never stands still for it."""

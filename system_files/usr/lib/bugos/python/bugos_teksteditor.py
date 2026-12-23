@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from bugos_base import t, temp_beside
+from bugos_base import log_error, t, temp_beside
+from bugos_files_silent import GONE
 
 MAX_GROOTTE = 64 * 1024 * 1024     # groter: geen gewoon tekstbestand meer (de Teksteditor zou heel traag worden)
 MAX_COUNT = 20_000                 # the find bar counts no further ("20,000+"); find and replace themselves have no maximum
@@ -215,6 +216,45 @@ def file_digest(path: Path) -> str:
     return digest(data) if len(data) <= MAX_GROOTTE else ""
 
 
+def look(path: Path, known: tuple[int, int] | None, text: str, read: bool = False) -> tuple:
+    """Did another program change this file, since it had this stamp and this digest of its text? (Only another time is no change.) Its
+    stamp now; None: it is gone. And with read what is in it now, when it changed. OSError when its drive does not respond: then nobody
+    knows."""
+    try:
+        info = os.stat(path)
+    except OSError as e:
+        if e.errno in GONE:
+            raise
+        return False, None, None
+    now = info.st_mtime_ns, info.st_size
+    changed = now != known and not (text and file_digest(path) == text)
+    return changed, now, tried(lees, path) if changed and read else None
+
+
+class Cancelled(Exception):
+    """You did not want to wait any longer."""
+
+
+def tried(work: Callable, path: Path):
+    """work(path), or the error that it gives: for a thread that asks a drive something for the window."""
+    try:
+        return work(path)
+    except (OSError, ValueError, Cancelled) as e:
+        return e
+    except Exception as e:   # noqa: BLE001  (our own mistake: whoever waits has to hear that it is over)
+        log_error("the text editor could not do something with a file")
+        return e
+
+
+def stamp(path: Path) -> tuple[int, int] | None:
+    """The time and the size of a file, to see later if another program changed it."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
+
+
 def lees(pad: Path) -> Gelezen:
     """Lees een tekstbestand. OSError als het niet kan (weg, geen rechten), TeGroot of GeenTekst."""
     info = pad.stat()
@@ -231,6 +271,16 @@ def lees(pad: Path) -> Gelezen:
         raise TeGroot(str(len(data)))
     codering, tekst = herken(data)
     return Gelezen(naar_lf(tekst), codering, regeleinde_van(tekst), digest(data), (info.st_mtime_ns, info.st_size))
+
+
+def open_or_new(path: Path) -> Gelezen:
+    """lees(), or an empty text without a stamp for a file that is not there yet, in a folder that is."""
+    try:
+        return lees(path)
+    except FileNotFoundError:
+        if not path.parent.is_dir():
+            raise
+        return Gelezen("", "utf-8", "\n")
 
 
 def _encode(tekst: str, codering: str) -> bytes:
@@ -257,13 +307,18 @@ def als_bytes(tekst: str, codering: str, regeleinde: str) -> bytes:
     return bom + data
 
 
-def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n") -> Path:
+def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n", go_on: Callable[[], bool] = lambda: True) -> Path:
     """Bewaar veilig: eerst een tijdelijk bestand in dezelfde map, dan in één keer op zijn plek (os.replace). De
     rechten van het oude bestand blijven. Een snelkoppeling (symlink) blijft een snelkoppeling: het bestand waar hij
     naar wijst, krijgt de nieuwe tekst. Mag je in de map niets nieuws maken (maar wel dit bestand veranderen), dan
     schrijft hij het bestand zelf over. (The same for a file that would get another owner or group that way, B448.)
     Geeft het echte pad terug.
-    OSError (geen rechten, schijf vol) of UnicodeEncodeError (zie als_bytes): je oude bestand is dan nog heel."""
+    OSError (geen rechten, schijf vol) of UnicodeEncodeError (zie als_bytes): je oude bestand is dan nog heel.
+    go_on: says at the last moment if you still want this. A drive can answer long after you stopped waiting for it."""
+    def last_moment() -> None:
+        if not go_on():
+            raise Cancelled
+
     data = als_bytes(tekst, codering, regeleinde)
     echt = Path(os.path.realpath(pad))
     map_ = echt.parent
@@ -278,6 +333,7 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
         if oud is None or not os.access(echt, os.W_OK):
             raise
         # Een map waar je niets nieuws mag maken (een gedeelde map), maar dit bestand mag je veranderen.
+        last_moment()
         _write_into(echt, data)
         return echt
     try:
@@ -288,12 +344,14 @@ def bewaar(pad: Path, tekst: str, codering: str = "utf-8", regeleinde: str = "\n
         elif not _same_access(echt, tijdelijk):     # a file of somebody else, or of a group that you are not in
             os.close(fd)
             os.unlink(tijdelijk)
+            last_moment()
             _write_into(echt, data)
             return echt
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        last_moment()
         os.replace(tijdelijk, echt)
     except BaseException:
         try:
@@ -397,6 +455,8 @@ def fout_uitleg(e: BaseException, saving: bool = False) -> str:
     if isinstance(e, OSError) and e.errno == errno.EROFS:
         return t("Op deze schijf kan niets bewaard worden (alleen lezen).",
                  "Nothing can be saved on this drive (read-only).")
+    if isinstance(e, OSError) and e.errno in GONE:
+        return t("De schijf reageert niet.", "The drive is not responding.")
     return str(e) or t("Er ging iets mis.", "Something went wrong.")
 
 
@@ -579,11 +639,19 @@ def utf16_plek(tekst: str):
     return lambda i: i + bisect.bisect_left(lang, i)
 
 
-def count_in_file(path: Path, pat: re.Pattern, patroon: bool = False) -> int:
+def _text_of_file(path: Path) -> str:
+    return lees(path).tekst if path.is_file() else ""
+
+
+def _directly(path: Path, work: Callable):
+    return work(path)
+
+
+def count_in_file(path: Path, pat: re.Pattern, patroon: bool = False, ask: Callable = _directly) -> int:
     """Replace in a folder, step one: how many matches a file has. 0 for one that is not text (a photo, a pipe), is too
-    large or cannot be read. TooSlow for a pattern that takes too long."""
+    large or cannot be read. TooSlow for a pattern that takes too long. ask(path, work): how the drive is asked something."""
     try:
-        tekst = lees(path).tekst if path.is_file() else ""
+        tekst = ask(path, _text_of_file)
     except (OSError, ValueError):
         return 0
     with time_limit(tekst, patroon):
@@ -596,13 +664,14 @@ def file_id(path: Path) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool) -> int:
+def vervang_in_bestand(pad: Path, pat: re.Pattern, door: str, patroon: bool, ask: Callable = _directly,
+                       go_on: Callable[[], bool] = lambda: True) -> int:
     """Replace in one file on disk, kept in its own encoding and line endings (and saved safely). How many."""
-    gelezen = lees(pad)
+    gelezen = ask(pad, lees)
     with time_limit(gelezen.tekst, patroon):
         nieuw, n = vervang_in_tekst(pat, gelezen.tekst, door, patroon)
     if n:
-        bewaar(pad, nieuw, gelezen.codering, gelezen.regeleinde)
+        ask(pad, lambda path: bewaar(path, nieuw, gelezen.codering, gelezen.regeleinde, go_on))
     return n
 
 

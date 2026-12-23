@@ -26,6 +26,7 @@ from bugos_network_mounts import is_network_fs
 
 PATIENCE = 0.15   # as long as the window waits, in seconds; a drive that works has its answer within a few milliseconds
 AT_WORK = 1.0     # ... and for a drive that gave an answer in the last two seconds: that one is only slow
+SLEEPS = 10.0     # a drive can be asleep: as long as you wait for it to wake up, before a program says that it does not respond
 _OF_THE_SYSTEM = ("/proc/", "/sys/", "/boot", "/efi")   # (autofs of the system itself, which always answers)
 # How a drive says itself that it is gone: no connection, no answer in time, another drive now.
 GONE = {errno.ENOTCONN, errno.EIO, errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ESTALE, errno.ENODEV}

@@ -1071,7 +1071,7 @@ def _read_and_more(path):
 te.lees = _read_and_more
 _te = s1.open_bestand(_team / "log.txt")
 te.lees = _real_read
-klopt(_te.changed_on_disk(), "a line that comes in while the file is opened counts as a change")
+klopt(_te.look()(_te.pad)[0], "a line that comes in while the file is opened counts as a change")
 s1._bekijk_buiten(str(_team / "log.txt"))
 klopt(_te.tekst() == "eerste regel\nlaatste regel\n", f"and is read ({_te.tekst()!r})")
 
@@ -2604,6 +2604,212 @@ for _ in range(300):                             # (only the part that changed i
 klopt(not _wrong, f"compare: after each change exactly the new lines, all with the same height ({_wrong[:1]})")
 _vak.close()
 _em.close()
+
+# ---------------------------------------------------------------- a file on a network drive that does not answer (B684)
+import bugos_files_silent as _mute684  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+from PySide6.QtCore import QEventLoop  # noqa: E402
+
+_nas684 = TMP / "nas"
+_nas684.mkdir()
+_drive684 = SilentDrive(_nas684, TMP / "proc684")
+_on684, _asked684, _said684 = _drive684.on, _drive684.questions, []
+_fout684, ed.Teksteditor._fout = ed.Teksteditor._fout, lambda self, kop, tekst: _said684.append((kop, tekst))
+_sleeps684, _mute684.SLEEPS, _mute684.AT_WORK = (_mute684.SLEEPS, _mute684.AT_WORK), 1.6, 0.3
+_text684 = "".join(f"line {i}\n" for i in range(300))
+
+
+def _until684(true, seconds: float = 6) -> bool:
+    """Wait until this is true, with a window that goes on. (QTest.qWait would hold up every other thread.)"""
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        loop = QEventLoop()
+        QTimer.singleShot(10, loop.quit)
+        loop.exec()
+    return bool(true())
+
+
+def _files684(**texts: str) -> list[Path]:
+    """New files on the drive, that is on."""
+    _on684.set()
+    for name, text in texts.items():
+        (_nas684 / f"{name}.txt").write_text(text)
+    return [_nas684 / f"{name}.txt" for name in texts]
+
+
+def _off684() -> None:
+    _on684.clear()
+    _asked684.clear()
+    _said684.clear()
+    _mute684._heard.clear()
+
+
+def _bar684(w) -> tuple[str, str]:
+    """The bar above the text, and its buttons."""
+    if w.banner_rand.isHidden():
+        return "", ""
+    return w.banner.tekst.text(), ", ".join(k.text() for k in (w.herlaad, w.negeer) if k.isVisibleTo(w))
+
+
+_waits684, _away684 = "Wachten op de schijf…", "'{}' staat op een schijf die niet reageert."
+_drive684.start()
+_drive684.mount()
+try:
+    _one684, _two684 = _files684(one=_text684, two="two\n")
+    _here684 = TMP / "here.txt"
+    _here684.write_text("here\n")
+    # The last session comes back: a tab whose drive is off does not hold up the window, and is not lost.
+    _was684 = {"id": "a" * 16, "path": str(_one684), "encoding": "utf-8", "eol": "\n", "modified": False, "buffer": False, "cursor": 1200,
+               "anchor": 1190, "scroll": 100, "hscroll": 0, "stamp": None, "digest": None, "language": "python", "indent": "  "}
+    _off684()
+    _began684 = time.monotonic()
+    _w684 = ed.Teksteditor([str(_here684)], {"tabs": [_was684, {**_was684, "id": "b" * 16, "path": str(_two684)}], "active": 0, "size": [900, 600]})
+    _w684.show()
+    _took684 = time.monotonic() - _began684
+    _tabs684 = _w684.bladen()
+    klopt([b.pad for b in _tabs684] == [_one684, _two684, _here684] and _tabs684[-1].tekst() == "here\n" and _took684 < 1.5 and not _asked684,
+          f"B684: with its drive off the session comes back at once ({_took684:.1f} s, {[b.pad.name for b in _tabs684]}, {_asked684})")
+    _w684.show_tab(_tabs684[0])
+    _w684.resize(900, 600)
+    _first684 = _bar684(_w684)
+    _until684(lambda: _bar684(_w684)[0] == _waits684)
+    _then684 = _bar684(_w684)
+    _until684(lambda: _bar684(_w684)[0] not in ("", _waits684))
+    klopt([_first684, _then684, _bar684(_w684)] == [("", ""), (_waits684, ""), (_away684.format("one.txt"), "Opnieuw laden")],
+          f"B684: the bar says that it waits, and later that the drive does not respond ({_first684}, {_then684}, {_bar684(_w684)})")
+    QTest.keyClicks(_tabs684[0], "x")
+    _w684.tijd_datum()
+    _w684.zet_codering("utf-16-le")
+    _w684.zet_regeleinde("\r\n")
+    _dead684 = [_w684.opslaan(), _w684.opslaan_als(), _w684.vergelijk(_here684)]
+    _grey684 = [a.isEnabled() for a in (_w684.a_opslaan, _w684.a_opslaan_als, _w684.a_vervangen, _w684.a_vergelijk, *_w684._edit_actions)]
+    klopt(_tabs684[0].tekst() == "" and not _tabs684[0].document().isModified() and _dead684 == [False] * 3 and not any(_grey684)
+          and not _asked684, f"B684: until its text is there, nothing can be typed or saved ({_dead684}, {_grey684}, {_asked684})")
+    klopt(all(w.isHidden() for w in (_w684.plek, _w684.tekens, _w684.taal_knop, _w684.stap_knop, _w684.codering_knop, _w684.einde_knop)),
+          "B684: and the status bar tells nothing that is not known")
+    klopt(_w684.session_state()["tabs"][0] == _was684, f"B684: the session keeps the tab as it was ({_w684.session_state()['tabs'][0]})")
+    _on684.set()
+    _until684(lambda: not any(b.waits for b in _w684.bladen()))
+    _until684(lambda: _tabs684[0].verticalScrollBar().value() == 100)
+    _b684 = _tabs684[0]
+    klopt(_b684.tekst() == _text684 and _tabs684[1].tekst() == "two\n" and not _b684.isReadOnly() and not _b684.document().isModified()
+          and (_b684.textCursor().anchor(), _b684.textCursor().position(), _b684.verticalScrollBar().value()) == (1190, 1200, 100)
+          and (_b684.taal.sleutel, _b684.stap) == ("python", "  ") and _bar684(_w684) == ("", "") and not _said684,
+          f"B684: the drive is back: the text comes by itself, with the cursor, the place and the language of last time "
+          f"({len(_b684.tekst())}, {_b684.textCursor().position()}, {_b684.verticalScrollBar().value()}, {_b684.taal.sleutel}, {_bar684(_w684)})")
+    klopt(_w684.a_opslaan.isEnabled() and all(a.isEnabled() for a in _w684._edit_actions) and not _w684.codering_knop.isHidden()
+          and _w684.session_state()["tabs"][0]["cursor"] == 1200, "B684: and then everything can be done with it")
+
+    # Changed by another program while the drive was off: you hear it later, and the window does not wait for it.
+    _files684(one="new\n")
+    _off684()
+    _w684._look_outside(_b684)
+    _silent684 = (_b684.tekst() == _text684, _bar684(_w684), list(_asked684))
+    _on684.set()
+    _until684(lambda: _b684.tekst() == "new\n")
+    klopt(_silent684 == (True, ("", ""), []) and _b684.tekst() == "new\n" and not _b684.document().isModified(),
+          f"B684: a change of another program is seen when the drive is back ({_silent684}, {_b684.tekst()!r})")
+
+    # Saving: the window says that it waits. Cancel means that nothing comes on the drive any more, also not later.
+    def _asleep684(work, answer) -> tuple:
+        """What work() gives on a drive that is asleep, and what the small window says; then answer(that window)."""
+        seen: list[str] = []
+
+        def look() -> None:
+            window = next((x for x in QApplication.topLevelWidgets() if isinstance(x, ed.FileProgress) and x.isVisible()), None)
+            if window is None:
+                QTimer.singleShot(20, look)
+                return
+            seen.append(window.uitleg.text())
+            answer(window)
+
+        QTimer.singleShot(0, look)
+        return work(), seen
+
+    _w684.show_tab(_b684)
+    _b684.setPlainText("mine\n")
+    _b684.document().setModified(True)
+    _off684()
+    _saved684 = _asleep684(_w684.opslaan, lambda window: window.reject())
+    _still684 = _b684.document().isModified()
+    _on684.set()
+    _until684(lambda: not _mute684._open, 2)
+    _until684(lambda: False, 0.3)
+    klopt(_saved684 == (False, [_waits684]) and _still684 and _one684.read_text() == "new\n" and not _asked684 and not _said684,
+          f"B684: save on a drive that is off, and Cancel ({_saved684}, {_one684.read_text()!r}, {_asked684}, {_said684})")
+    _off684()
+    _saved684 = _asleep684(_w684.opslaan, lambda window: _on684.set())
+    klopt(_saved684 == (True, [_waits684]) and not _b684.document().isModified() and _one684.read_text() == "mine\n" and not _asked684,
+          f"B684: save on a drive that wakes up ({_saved684}, {_one684.read_text()!r}, {_asked684})")
+    _w684._look_outside(_b684)
+    klopt(_bar684(_w684) == ("", ""), f"B684: and that is no change of another program ({_bar684(_w684)})")
+
+    # Compare, Go to file and Replace in folder: they wait for the drive, and Cancel stops them.
+    _others684 = _files684(old="old\n", more="old\n")
+    _w684.verkenner.map = _nas684
+    _w684.zoekbalk.veld.setText("old")
+    _w684.zoekbalk.door.setText("new")
+    _yes684, ed.vraag_ja = ed.vraag_ja, lambda *_a, **_k: True
+    _came684 = {}
+    for _what684, _work684 in (("compare", lambda: _w684.vergelijk(_others684[0])), ("go to file", lambda: _w684.toon_bestanden() or _w684.palet.isVisible()),
+                               ("replace", _w684.vervang_in_map)):
+        for _how684, _answer684 in (("cancel", lambda window: window.reject()), ("wakes up", lambda window: _on684.set())):
+            _off684()
+            _did684 = _asleep684(_work684, _answer684)
+            _on684.set()
+            _until684(lambda: not _mute684._open, 2)
+            _came684[_what684, _how684] = (*_did684, [_drive684._me.__setattr__("busy", True) or f.read_text() for f in _others684], list(_asked684))
+            _drive684._me.busy = False
+            _w684.stop_vergelijken()
+            _w684.palet.hide()
+    ed.vraag_ja = _yes684
+    _old684, _new684 = ["old\n"] * 2, ["new\n"] * 2
+    klopt(_came684 == {("compare", "cancel"): (False, [_waits684], _old684, []), ("compare", "wakes up"): (True, [_waits684], _old684, []),
+                       ("go to file", "cancel"): (False, [_waits684], _old684, []), ("go to file", "wakes up"): (True, [_waits684], _old684, []),
+                       ("replace", "cancel"): (0, [_waits684], _old684, []), ("replace", "wakes up"): (2, [_waits684], _new684, [])},
+          f"B684: compare, go to a file and replace in a folder wait for the drive, or stop ({_came684})")
+
+    # A file that you open yourself: the same, and only then a message when it cannot be opened.
+    _files684(three="three\n")
+    _off684()
+    _new684 = _w684.open_bestand(_nas684 / "three.txt")
+    _gone684 = _w684.open_bestand(_nas684 / "photo.txt")
+    _wait684 = [(b.waits, b.naam()) for b in (_new684, _gone684)]
+    (_nas684 / "photo.txt").write_bytes(b"\0" * 90)
+    _on684.set()
+    _until684(lambda: not any(b.waits for b in _w684.bladen()))
+    klopt(_wait684 == [(True, "three.txt"), (True, "photo.txt")] and _new684.tekst() == "three\n" and _gone684 not in _w684.bladen()
+          and [kop for kop, _tekst in _said684] == ["'photo.txt' openen lukte niet"] and not _asked684,
+          f"B684: files that you open while the drive is off ({_wait684}, {_new684.tekst()!r}, {_said684}, {_asked684})")
+
+    # A drive that says itself that it is gone: that is no file that is gone.
+    _gone684 = OSError(errno.ENOTCONN, "gone")
+    _lees684, _n684 = te.lees, []
+
+    def _no_connection684(path):
+        _n684.append(path)
+        raise _gone684
+
+    _said684.clear()
+    te.lees = _no_connection684
+    _new684 = _w684.open_bestand(_two684.with_name("four.txt"))
+    _until684(lambda: False, 0.2)
+    klopt((_new684.waits, _bar684(_w684), len(_n684), _said684) == (True, (_away684.format("four.txt"), "Opnieuw laden"), 1, []),
+          f"B684: no connection: the bar says so at once ({_new684.waits}, {_bar684(_w684)}, asked {len(_n684)} times, {_said684})")
+    _w684.herlaad.click()
+    klopt((_new684.waits, _bar684(_w684)[1], len(_n684)) == (True, "Opnieuw laden", 2), f"B684: Reload asks it again ({len(_n684)})")
+    te.lees = _lees684
+    _files684(four="four\n")
+    _w684.herlaad.click()
+    _until684(lambda: not _new684.waits)
+    klopt(_new684.tekst() == "four\n" and _bar684(_w684) == ("", ""), f"B684: and then the text is there ({_new684.tekst()!r}, {_bar684(_w684)})")
+    klopt(te.fout_uitleg(_gone684) == te.fout_uitleg(_gone684, saving=True) == "De schijf reageert niet.",
+          f"B684: the words for it ({te.fout_uitleg(_gone684)})")
+finally:
+    _drive684.stop()
+    ed.Teksteditor._fout = _fout684
+    _mute684.SLEEPS, _mute684.AT_WORK = _sleeps684
+_w684.close()
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

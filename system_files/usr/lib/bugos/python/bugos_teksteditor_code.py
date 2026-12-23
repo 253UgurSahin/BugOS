@@ -209,12 +209,12 @@ class Icoontjes(QAbstractFileIconProvider):
         super().__init__()
         self._cache: dict[str, object] = {}
 
-    def icon(self, info) -> object:  # noqa: D401
-        if not isinstance(info, QFileInfo):
-            return QIcon()
-        if info.isDir():
-            return QIcon()
-        taal = bc.taal_van(info.fileName())
+    def icon(self, info) -> QIcon:
+        return self.of(info.fileName()) if isinstance(info, QFileInfo) and not info.isDir() else QIcon()
+
+    def of(self, name: str) -> QIcon:
+        """The icon of a file with this name."""
+        taal = bc.taal_van(name)
         tint = self.SOORTEN.get(taal.sleutel, "blauw" if taal.is_code else "grijs")
         sleutel = f"{tint}-{bugos_ui.DONKER}"
         if sleutel not in self._cache:
