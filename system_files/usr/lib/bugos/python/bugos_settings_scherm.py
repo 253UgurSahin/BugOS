@@ -1094,6 +1094,7 @@ class EnergiePagina(Blad):
                    "screen off power mode efficiency battery health charge limit")
     # Extra words for single settings in Settings search (tools/build-settings-index.py), by anchor.
     setting_keywords = {"charge-limit": "battery charge threshold 80% accu laaddrempel",
+                        "keep-awake": "prevent sleep caffeine stay on no lock slaapstand tegenhouden aan blijven",
                         "battery-health": "battery wear capacity accu slijtage capaciteit",
                         "sleep-after": "sleep when you do nothing suspend timeout slaapstand als je niets doet",
                         "turn-off-the-screen-after": "screen off when you do nothing display timeout "
@@ -1136,6 +1137,12 @@ class EnergiePagina(Blad):
         self.slaap.gekozen.connect(lambda s: self.save_setting(lambda: bi.zet_slaap_na(s)))
         self.slaap_rij = Rij("maan", t("Slaapstand na", "Sleep after"), "", self.slaap)
         g.voeg(self.slaap_rij)
+        # The same switch as in the quick menu, and what the lines about Keep awake lead to (B717).
+        self.awake = schuifje(False, lambda on: self.follow.change(lambda: bi.set_keep_awake(on), self.awake_saved))
+        self.awake_row = Rij("oog", t("Wakker houden", "Keep awake"),
+                             t("Het scherm blijft aan en deze pc gaat niet slapen", "The screen stays on and this PC doesn't sleep"),
+                             self.awake)
+        g.voeg(self.awake_row)
         for key in ("power-screen-off-game-mode", "power-screen-off-keep-awake", "power-screen-off-sleep"):
             self.deps.attach(key, self.scherm_rij)
         for key in ("power-sleep-game-mode", "power-sleep-keep-awake"):
@@ -1161,6 +1168,7 @@ class EnergiePagina(Blad):
         self.usage_row.geklikt.connect(lambda: self.venster.ga_naar("battery-usage"))
         self.batterij_kaart.voeg(self.usage_row)
         self.set_laptop(bu.has_battery())
+        deps.hub().changed.connect(lambda: self.awake.zet_stil(deps.read_keep_awake()))
         # The quick menu, game mode, the charger. The times are other ones on the battery (U454).
         self.follow = Follow(self, self.read_all, self.toon, wake=Outside(signals=BATTERY + POWER_MODE))
 
@@ -1182,7 +1190,7 @@ class EnergiePagina(Blad):
     @staticmethod
     def read_all() -> tuple:
         return tegelijk(bi.batterij, bi.energieprofiel, bi.scherm_uit_na, bi.slaap_na, bi.aanuit_knop, bi.deksel,
-                        bi.tijden_profiel, bi.batterij_tijd, bsp.read, bi.can_sleep)
+                        bi.tijden_profiel, bi.batterij_tijd, bsp.read, bi.can_sleep, bi.keep_awake)
 
     def ververs(self) -> None:
         self.follow.now()
@@ -1199,6 +1207,7 @@ class EnergiePagina(Blad):
         power = rest[2] if len(rest) > 2 else None
         can_sleep = rest[3] if len(rest) > 3 else True
         self.show_sleep(can_sleep)
+        self.show_awake(rest[4] if len(rest) > 4 else None)
         if power is not None:
             self.power.show(bat, power)
         show_choice(self.aanuit_rij, self.aanuit, aanuit, action_text(aanuit))
@@ -1240,6 +1249,18 @@ class EnergiePagina(Blad):
             choices.knoppen[bi.KNOP_SLAPEN].setVisible(can_sleep)
         if not can_sleep:
             log_hidden("Power > Sleep", "this PC cannot sleep (CanSuspend of logind)")
+
+    def show_awake(self, on: bool | None) -> None:
+        self.awake_row.setVisible(on is not None)
+        if on is None:
+            log_hidden("Power > Keep awake", "no user systemd, kde-inhibit or systemd-inhibit")
+            return
+        self.awake.zet_stil(on)
+
+    def awake_saved(self, ok) -> None:
+        self.saved(ok)
+        if bi.VOORBEELD:
+            deps.shared_changed()   # the preview has no file to watch
 
     def zet_profiel(self, profiel: str) -> None:
         # Daarna leest hij opnieuw: lukte het niet, dan staat de keuze weer op wat echt aan staat (U156).

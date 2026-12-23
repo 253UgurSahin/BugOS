@@ -17,7 +17,7 @@ import os
 import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_ui import K, Kaart, Rij, Segment, draai, label, platte_tip, px, ring_around, sectie, t
-from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, op_achtergrond
+from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, log_hidden, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -72,11 +72,6 @@ OPTIES = [
     ("schermen", ("Meerdere schermen", "Several screens"),
      ("Een balk op elk scherm, of alleen op je hoofdscherm.", "A bar on every screen, or only on your main screen."),
      [("elk", "Elk scherm", "Every screen"), ("hoofd", "Hoofdscherm", "Main screen")]),
-    ("vastzetten", ("Apps vastzetten", "Pin apps"),
-     ("Rechtsklik op een app in de balk of in Start.", "Right-click an app in the bar or in Start."), []),
-    ("snelmenu", ("Snelmenu", "Quick menu"),
-     ("Kies het potlood in het snelmenu.", "Choose the pencil in the quick menu."),
-     []),   # chosen in the quick menu itself (edit mode, like Windows 11): an information card, like Pin apps
 ]
 # The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
 # of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.
@@ -97,12 +92,9 @@ ALL_APPS_VIEW_TEXT = START_OPTIONS[1][2]
 ALLEEN_SCHIL = {"uitlijning", "tray"}
 VAN_PLASMA = {"plek", "verbergen", "namen", "zoeken", "achtergrond", "klok", "groeperen"}
 # What the classic desktop (Plasma) cannot do: a bar on every screen. And what bugos-shell cannot: a bar on the left.
-# Those values are left out of the card there.
+# Those values are left out of the card there, and a card with one value left is not there at all (B717).
 NIET_OP_PLASMA = {"schermen": {"elk"}}
 NIET_IN_SCHIL = {"plek": {"left"}}
-# The explanation of 'Several screens' on Plasma, where there is no choice.
-SCHERMEN_PLASMA = ("De balk staat op je hoofdscherm. Een balk op elk scherm kun je hier niet kiezen.",
-                   "The bar is on your main screen. A bar on every screen is not a choice here.")
 # The explanation of 'Place on the screen' on the new desktop, which has no left-hand bar.
 PLEK_SCHIL = ("Onderaan of bovenaan je scherm.", "At the bottom or at the top of your screen.")
 # The style pictures, in the order of OPTIES (the default first).
@@ -114,7 +106,9 @@ STIJLEN = [(waarde, (nl, en), _STIJL_UITLEG[waarde]) for waarde, nl, en in OPTIE
 
 def opties_hier(sleutel: str, opties: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
     """The values of a choice that this desktop has (bugos-shell has no left-hand bar, Plasma no bar on every
-    screen)."""
+    screen). The example mode has them all: Settings search is made from it."""
+    if bi.VOORBEELD:
+        return opties
     weg = NIET_IN_SCHIL.get(sleutel, set()) if schil() else NIET_OP_PLASMA.get(sleutel, set())
     return [o for o in opties if o[0] not in weg]
 
@@ -240,10 +234,7 @@ class StijlPlaatje(QPushButton):
 
 
 class OptieKaart(Kaart):
-    """One choice of the taskbar as a small card: a title, a grey line, and a segmented choice under it.
-
-    With fewer than two values there is nothing to choose: the card only explains (no one-button selector that looks
-    like a setting but changes nothing)."""
+    """One choice of the taskbar as a small card: a title, a grey line, and a segmented choice under it."""
 
     def __init__(self, titel: str, uitleg: str, opties: list[tuple[str, str, str]]):
         super().__init__(marge=18, ruimte=8)
@@ -252,13 +243,12 @@ class OptieKaart(Kaart):
         self.uitleg = label(uitleg, "klein")
         self.lay.addWidget(self.uitleg)
         self.waarden = [o[0] for o in opties]
-        self.segment = Segment([t(o[1], o[2]) for o in opties], 0, titel) if len(opties) > 1 else None
-        if self.segment is not None:
-            self.lay.addWidget(self.segment, 0, Qt.AlignmentFlag.AlignLeft)
+        self.segment = Segment([t(o[1], o[2]) for o in opties], 0, titel)
+        self.lay.addWidget(self.segment, 0, Qt.AlignmentFlag.AlignLeft)
         self.lay.addStretch(1)
 
     def zet(self, waarde: str | None) -> None:
-        if self.segment is not None and waarde in self.waarden:
+        if waarde in self.waarden:
             self.segment.zet(self.waarden.index(waarde))
 
 
@@ -306,13 +296,13 @@ class TaakbalkPagina(Schakelaars, Blad):
             if sleutel in ALLEEN_SCHIL and not (eigen or bi.VOORBEELD):
                 continue
             opties = opties_hier(sleutel, opties)
-            if sleutel == "schermen" and not eigen:
-                uitleg = SCHERMEN_PLASMA
-            elif sleutel == "plek" and eigen:
+            if len(opties) < 2:
+                log_hidden(f"Taskbar: {titel[1]}", f"this desktop only has {opties[0][2]!r}")
+                continue
+            if sleutel == "plek" and eigen:
                 uitleg = PLEK_SCHIL
             kaart = OptieKaart(t(*titel), t(*uitleg), opties)
-            if kaart.segment is not None:
-                kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
+            kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
             self.kaarten[sleutel] = kaart
             self.raster.voeg(kaart)
             if sleutel == "tray":
@@ -342,7 +332,7 @@ class TaakbalkPagina(Schakelaars, Blad):
                           ("taskbar-all-apps-view", "all_apps_view"), ("taskbar-recently-used-privacy", "below_pinned"),
                           ("taskbar-tray-dock", "tray")):
             kaart = self.kaarten.get(card)
-            if kaart is not None and kaart.segment is not None:
+            if kaart is not None:
                 self.deps.attach(key, layout=kaart.lay, index=2, blocks=[kaart.segment])
         # What is set now. The new desktop: its own file (quick, and complete). The classic desktop: only what is ours
         # (size and alignment, and Start); Plasma's own state, the style among it, comes from bugos-panel when the page

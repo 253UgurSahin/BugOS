@@ -1312,11 +1312,13 @@ try:
     _sch = _ui_tb.kaarten.get("schermen")
     klopt(_sch is not None and _sch.waarden == ["elk", "hoofd"],
           f"taskbar screens: Every screen (default) or Main screen ({_sch and _sch.waarden})")
-    # No dead choices: a card with nothing to choose (Quick menu, Pin apps) only explains, it has no selector.
-    _een = [k for k, kaart in _ui_tb.kaarten.items() if kaart.segment is not None and len(kaart.waarden) < 2]
-    klopt(not _een and _ui_tb.kaarten["snelmenu"].segment is None and _ui_tb.kaarten["vastzetten"].segment is None
-          and len(_sch.segment.knoppen) == 2,
-          f"taskbar: no one-button selector that changes nothing; Quick menu and Pin apps only explain ({_een})")
+    # B717: a card is a choice. Cards that only said where to click, or that something is "not a choice here", are gone.
+    _een = [k for k, kaart in _ui_tb.kaarten.items() if kaart.segment is None or len(kaart.segment.knoppen) < 2]
+    klopt(not _een, f"taskbar: every card has something to choose ({_een})")
+    _found = {s["title"]["en"] for s in json.loads((ROOT / "system_files/usr/share/bugos/settings-index.json").read_text())["settings"]
+              if s["page"] == "taakbalk"}
+    _lost = [o[1][1] for o in _tbmod.OPTIES + _tbmod.START_OPTIONS if o[0] in _ui_tb.kaarten and o[1][1] not in _found]
+    klopt("schermen" in _ui_tb.kaarten and not _lost, f"taskbar: Settings search finds every card of the new desktop ({_lost})")
     os.environ["BUGOS_SCHIL"] = "0"
     klopt([o[0] for o in _tbmod.opties_hier("plek", _tbmod.OPTIES[1][3])] == ["bottom", "top", "left"]
           and [o[0] for o in _tbmod.opties_hier("schermen", dict((o[0], o[3]) for o in _tbmod.OPTIES)["schermen"])]
@@ -1334,11 +1336,10 @@ try:
         _ui_pl.zorg_gebouwd()
         _klaar_werk()
         _geen = not any(pl.isChecked() for pl in _ui_pl.stijlen.values())
-        _pl_sch = _ui_pl.kaarten.get("schermen")
-        klopt(_pl_sch is not None and _pl_sch.segment is None and _ui_pl.kaarten["snelmenu"].segment is None
-              and _pl_sch.uitleg.text() == _tbmod.t(*_tbmod.SCHERMEN_PLASMA),
-              "taskbar on Plasma: Several screens has only one possibility there, so it only explains (no "
-              "'Main screen' button that does nothing)")
+        _een = [k for k, kaart in _ui_pl.kaarten.items() if kaart.segment is None or len(kaart.segment.knoppen) < 2]
+        klopt("schermen" not in _ui_pl.kaarten and "plek" in _ui_pl.kaarten and not _een
+              and any("Several screens" in line for line in sys.modules["bugos_settings_onderdelen"]._hidden_logged),
+              f"taskbar on Plasma: there is one bar there, so no card for Several screens; the journal says why ({_een})")
         _ui_pl.toon_stand({"stijl": "vast"})
         _vast = _ui_pl.stijlen["vast"].isChecked()
         _ui_pl.toon_stand({})

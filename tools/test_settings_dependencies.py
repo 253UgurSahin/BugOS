@@ -197,7 +197,7 @@ def lock(on: bool) -> str:
 
 
 def keep_awake(on: bool) -> None:
-    """Keep awake: a button of the quick menu, so nothing in Settings switches it."""
+    """Keep awake, from the quick menu."""
     bi._VB["keep_awake"] = on
     deps.shared_changed()
     settle()
@@ -781,7 +781,7 @@ page("energie").scherm_uit.knoppen[1800].click()
 power.slaap.knoppen[600].click()
 page("inloggen").slot.knoppen[15].click()
 for game, awake, text in ((True, False, "Paused while Game mode is on."), (True, True, "Paused while Game mode is on."),
-                          (False, True, "Paused while Keep awake is on in the quick menu.")):
+                          (False, True, "Paused while Keep awake is on.")):
     set_game_mode(game)
     keep_awake(awake)
     page("inloggen")

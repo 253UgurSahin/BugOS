@@ -1022,6 +1022,20 @@
   },
   {
    "page": "energie",
+   "anchor": "keep-awake",
+   "kind": "row",
+   "title": {
+    "en": "Keep awake",
+    "nl": "Wakker houden"
+   },
+   "section": {
+    "en": "Screen off and sleep",
+    "nl": "Scherm uit en slapen"
+   },
+   "keywords": "prevent sleep caffeine stay on no lock slaapstand tegenhouden aan blijven"
+  },
+  {
+   "page": "energie",
    "anchor": "when-you-press-the-power-button",
    "kind": "row",
    "title": {
@@ -1227,24 +1241,6 @@
    "title": {
     "en": "Several screens",
     "nl": "Meerdere schermen"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-pin-apps",
-   "kind": "section",
-   "title": {
-    "en": "Pin apps",
-    "nl": "Apps vastzetten"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-quick-menu",
-   "kind": "section",
-   "title": {
-    "en": "Quick menu",
-    "nl": "Snelmenu"
    }
   },
   {

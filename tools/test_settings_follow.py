@@ -53,7 +53,7 @@ put(SYS / "rfkill" / "rfkill1", type="bluetooth", name="hci0", soft=0, hard=0)
 put(SYS / "bluetooth" / "hci0")
 put(SYS / "net" / "wlp2s0" / "wireless")
 put(TMP / "resolve", **{"stub-resolv.conf": ""})
-for _folder in ("home", "config/bugos", "data", "state", "run/systemd", "bin", "desktop"):
+for _folder in ("home", "config/bugos", "data", "state", "run/systemd/private", "bin", "desktop"):
     (TMP / _folder).mkdir(parents=True)
 (TMP / "run").chmod(0o700)
 for _name in ("BUGOS_THEMA", "BUGOS_INSTELLINGEN_VOORBEELD", "LANGUAGE", "WAYLAND_DISPLAY", "DISPLAY"):
@@ -209,7 +209,8 @@ SHOWN = {
     "niet_storen": (("aan", "uit"), {"meldingen": (on("storen"), (True, False))}),
     "power_mode": (("performance", "balanced"), {"energie": (power_mode, ("performance", "balanced"))}),
     "energy_saver": (("aan", "uit"), {"energie": (power_mode, ("power-saver", "balanced"))}),
-    "keep_awake": (("aan", "uit"), {"energie": (line("power-screen-off-keep-awake"), (True, False)),
+    "keep_awake": (("aan", "uit"), {"energie": (lambda page: (page.awake.isChecked(), line("power-screen-off-keep-awake")(page)),
+                                                ((True, True), (False, False))),
                                     "inloggen": (line("signin-lock-keep-awake"), (True, False))}),
     "hotspot": (("aan", "uit"), {"firewall": (networks, ({"Hotspot"}, set()))}),
     "vpn": ((fake_desktop.VPN, fake_desktop.VPN), {"firewall": (networks, ({"Work"}, set())),
@@ -354,6 +355,17 @@ def shows_other(change, page, look) -> object:
             return look(page)
     return None
 
+
+if "energie" in PAGES:   # B717: the switch that a line about Keep awake leads to does the same as the button of the quick menu
+    window.ga_naar("energie")
+    settle()
+    _power, _said = window.paginas["energie"], []
+    for _on in (True, False):
+        _power.awake.click()
+        _line = until(lambda: line("power-sleep-keep-awake")(_power), _on)
+        _said.append((fake_desktop.KEEP_AWAKE.exists(), _line, _power.awake.isChecked()))
+    check(_power.awake_row.isVisible() and _said == [(True, True, True), (False, False, False)],
+          f"B717: Keep awake on the Power page starts and stops the service, and the rows that it stops say so ({_said})")
 
 if "scherm" in PAGES:
     fake_desktop.change(**fake_desktop.START)

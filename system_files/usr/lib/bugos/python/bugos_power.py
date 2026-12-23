@@ -1,12 +1,13 @@
-"""Power and battery backend: power mode, battery health and charge limit. No Qt; tested in tools/test_power.py.
+"""Power and battery backend: power mode, Keep awake, battery health and charge limit. No Qt; tested in tools/test_power.py.
 
 One backend for every place that shows these: Settings > Power (bugos_settings_scherm.EnergiePagina with
-bugos_settings_power), the quick menu's Power mode and Energy saver buttons (bugos-start-data through
+bugos_settings_power), the quick menu's Power mode, Energy saver and Keep awake buttons (bugos-start-data through
 bugos_quick_tiles) and the sleep hook (bugos_sleep, battery health notice).
 
 | What          | Read                                                     | Write                                     |
 |---------------|----------------------------------------------------------|-------------------------------------------|
 | Power mode    | net.hadess.PowerProfiles ActiveProfile (tuned-ppd)       | the same property (busctl set-property)   |
+| Keep awake    | a user service, bugos-keep-awake.service (systemctl)     | started with systemd-run, stopped         |
 | Battery health| /sys/class/power_supply/<bat>/{energy,charge}_full[_design], cycle_count | -                           |
 | Charge limit  | charge_control_end_threshold or charge_types in sysfs; UPower Device ChargeThreshold* properties | UPower Device EnableChargeThreshold(b) |
 
@@ -108,6 +109,44 @@ def set_power_mode(profile: str, runner=None) -> tuple[bool, str]:
     else:
         cmd = ("busctl", "--system", "set-property", *POWER_PROFILES, "s", profile)
     code, _out, err = _runner(runner)(*cmd, timeout=8)
+    return (True, "") if code == 0 else (False, _fail(cmd, code, err))
+
+
+# -------------------------------------------------------------------------------------------- keep awake ---
+
+# A service of the user that holds the computer awake: no sleep, no screen off and no lock by itself. It outlives the menu or
+# the page that started it, and ends when you sign out.
+KEEP_AWAKE_UNIT = "bugos-keep-awake"
+
+
+def can_keep_awake() -> bool:
+    """Is there a systemd of this user, and a program that holds the computer awake?"""
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    return bool(runtime) and os.path.exists(os.path.join(runtime, "systemd", "private")) \
+        and all(shutil.which(name) for name in ("systemd-run", "systemctl")) \
+        and any(shutil.which(name) for name in ("kde-inhibit", "systemd-inhibit"))
+
+
+def keeps_awake(runner=None) -> bool:
+    _code, out, _err = _runner(runner)("systemctl", "--user", "is-active", KEEP_AWAKE_UNIT + ".service", timeout=5)
+    return out.strip() == "active"
+
+
+def set_keep_awake(on: bool, runner=None) -> tuple[bool, str]:
+    """Turn Keep awake on or off. (True, '') when it is so now, else (False, a line for the journal)."""
+    # A second click before the menu has the new state sends the same again: already on (or off) is fine.
+    if keeps_awake(runner) == on:
+        return True, ""
+    if not on:
+        cmd = ("systemctl", "--user", "stop", KEEP_AWAKE_UNIT + ".service")
+    else:
+        # kde-inhibit asks PowerDevil and the screen locker; without it logind, for idle only: a block on 'sleep' also
+        # refuses closing the laptop (B268).
+        hold = ("kde-inhibit", "--power", "--screenSaver") if shutil.which("kde-inhibit") else \
+            ("systemd-inhibit", "--what=idle", "--who=BugOS", "--why=Keep awake", "--mode=block")
+        cmd = ("systemd-run", "--user", "--collect", "--quiet", f"--unit={KEEP_AWAKE_UNIT}", "--description=Keep awake", "--",
+               *hold, "sleep", "infinity")
+    code, _out, err = _runner(runner)(*cmd, timeout=10)
     return (True, "") if code == 0 else (False, _fail(cmd, code, err))
 
 

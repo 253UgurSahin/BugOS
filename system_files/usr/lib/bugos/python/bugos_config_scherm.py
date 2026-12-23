@@ -1240,6 +1240,23 @@ def zet_energieprofiel(profiel: str) -> bool:
     return ok
 
 
+def keep_awake() -> bool | None:
+    """Is Keep awake on? None on a PC without the programs for it."""
+    if _c.VOORBEELD:
+        return _c._VB.get("keep_awake", False)
+    return _power.keeps_awake(_power_runner) if _power.can_keep_awake() else None
+
+
+def set_keep_awake(on: bool) -> bool:
+    if _c.VOORBEELD:
+        _c._VB["keep_awake"] = on
+        return True
+    ok, detail = _power.set_keep_awake(on, _power_runner)
+    if not ok:
+        _power.log(f"keep awake: {detail}", warning=True)
+    return ok
+
+
 @dataclass
 class Batterij:
     procent: int

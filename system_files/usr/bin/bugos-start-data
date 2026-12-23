@@ -1590,42 +1590,17 @@ def set_power_mode(profile: str) -> bool:
     return ok
 
 
-# Keep awake: a user service that holds an inhibitor until you turn it off (it survives the menu closing).
-# kde-inhibit asks PowerDevil and the screen locker (no sleep, no screen off, no lock); without it, logind.
-KEEP_AWAKE_UNIT = qt.KEEP_AWAKE_UNIT
-
-
-def _user_systemd() -> bool:
-    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
-    return bool(runtime) and os.path.exists(os.path.join(runtime, "systemd", "private")) \
-        and shutil.which("systemd-run") is not None and shutil.which("systemctl") is not None
-
-
-def _keep_awake_active() -> bool:
-    return draai("systemctl", "--user", "is-active", KEEP_AWAKE_UNIT + ".service").strip() == "active"
-
-
 def _quick_keep_awake() -> bool | None:
-    if not _user_systemd() or not (shutil.which("kde-inhibit") or shutil.which("systemd-inhibit")):
+    if not qt.can_keep_awake():
         return None
-    return _keep_awake_active()
+    return draai("systemctl", "--user", "is-active", qt.KEEP_AWAKE_UNIT + ".service").strip() == "active"
 
 
 def set_keep_awake(on: bool) -> bool:
-    # A second click before the menu has the new state sends the same again: already on (or off) is fine.
-    active = _keep_awake_active()
-    if not on:
-        return run_logged("keep awake", ["systemctl", "--user", "stop", KEEP_AWAKE_UNIT + ".service"]) \
-            if active else True
-    if active:
-        return True
-    if shutil.which("kde-inhibit"):
-        hold = ["kde-inhibit", "--power", "--screenSaver", "sleep", "infinity"]
-    else:
-        hold = ["systemd-inhibit", "--what=idle", "--who=BugOS", "--why=Keep awake", "--mode=block",
-                "sleep", "infinity"]
-    return run_logged("keep awake", ["systemd-run", "--user", "--collect", "--quiet", f"--unit={KEEP_AWAKE_UNIT}",
-                                     "--description=Keep awake (quick menu)", "--", *hold])
+    ok, detail = qt.set_keep_awake(on)
+    if not ok:
+        journal(f"keep awake: {detail}")
+    return ok
 
 
 def _quick_connections() -> dict:

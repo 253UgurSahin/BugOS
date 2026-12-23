@@ -31,7 +31,7 @@ What each pair does in the backend, so the line is honest (checked 2026-12):
     holds a KWin Night Light inhibit, an org.freedesktop.ScreenSaver and PowerManagement inhibit and a logind idle
     block (so no screen off, no sleep and no lock by itself), and makes the system updates wait. Closing the laptop and the
     power button still do what Power says, so those two rows have no line.
-  * Keep awake (quick menu, bugos-start-data): a user service that holds kde-inhibit --power --screenSaver, so no screen
+  * Keep awake (Power and the quick menu, bugos_power): a user service that holds kde-inhibit --power --screenSaver, so no screen
     off, no sleep and no lock by itself. systemd keeps the file of a running transient unit in $XDG_RUNTIME_DIR/systemd/
     transient, and that file is what a page looks at. With game mode on as well a row only names game mode.
   * Sleep and Screen off: two timers of PowerDevil, side by side. A computer that sleeps turns its screen off, so with
@@ -131,11 +131,9 @@ def _paused(_f) -> str:
 
 
 def _keep_awake_entry(key: str, page: str, anchor: str, condition: str, fact: str) -> Dependency:
-    return Dependency(key, page, anchor, "taakbalk", "section-quick-menu", ("Wakker houden", "Keep awake"),
-                      condition + " while Keep awake is on in the quick menu (and game mode off, which does the same)",
-                      lambda f: f["keep_awake"] and not f["game_mode"] and bool(f[fact]),
-                      lambda f: t("Gepauzeerd zolang {link} in het snelmenu aan staat.",
-                                  "Paused while {link} is on in the quick menu."), ("keep_awake", "game_mode", fact))
+    return Dependency(key, page, anchor, "energie", "keep-awake", ("Wakker houden", "Keep awake"),
+                      condition + " while Keep awake is on (and game mode off, which does the same)",
+                      lambda f: f["keep_awake"] and not f["game_mode"] and bool(f[fact]), _paused, ("keep_awake", "game_mode", fact))
 
 
 DEPENDENCIES: list[Dependency] = [
@@ -534,12 +532,12 @@ def _transient_units() -> Path:
 
 
 def read_keep_awake() -> bool:
-    """Keep awake (quick menu) is on: its service runs. Its file is there exactly that long."""
+    """Keep awake is on: its service runs. Its file is there exactly that long."""
     import bugos_config as bi
     if bi.VOORBEELD:
         return bool(bi._VB.get("keep_awake", False))
-    import bugos_quick_tiles
-    return (_transient_units() / f"{bugos_quick_tiles.KEEP_AWAKE_UNIT}.service").exists()
+    import bugos_power
+    return (_transient_units() / f"{bugos_power.KEEP_AWAKE_UNIT}.service").exists()
 
 
 def read_dark() -> bool:

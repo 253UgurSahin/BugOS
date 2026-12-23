@@ -1639,7 +1639,7 @@ nep("kde-inhibit")
 (NEP / "systemctl").chmod(0o755)
 LOG.write_text("")
 s = json.loads(draai("--zet", "keep_awake", "aan", env_extra=_awake_env))
-klopt("systemd-run --user --collect --quiet --unit=bugos-keep-awake --description=Keep awake (quick menu) -- "
+klopt("systemd-run --user --collect --quiet --unit=bugos-keep-awake --description=Keep awake -- "
       "kde-inhibit --power --screenSaver sleep infinity" in logboek() and s["keep_awake"] is True,
       f"keep awake: a user service holds kde-inhibit (no sleep, no screen off) ({logboek().splitlines()[:1]})")
 # A second click before the menu has the new state sends 'aan' again: it is already awake, no error.

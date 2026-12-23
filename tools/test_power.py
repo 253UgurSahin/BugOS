@@ -296,6 +296,32 @@ check(mode == "power-saver" and not ok and detail.startswith("busctl --system se
       f"power mode: read and set over D-Bus (tuned-ppd), the refusal as one journal line, unknown modes refused "
       f"({detail!r})")
 
+# Keep awake: one backend too. Without kde-inhibit it is systemd-inhibit, and only for idle (B268).
+check(qt.set_keep_awake is power.set_keep_awake and "systemd-inhibit" not in start_data and "kde-inhibit" not in start_data
+      and "_power.set_keep_awake(" in scherm_cfg, "keep awake: the quick menu and Settings use bugos_power")
+_run, _runtime, _had = [], TMP / "awake", os.environ.get("XDG_RUNTIME_DIR")
+
+
+def systemd(*cmd: str, timeout: int = 10):
+    _run.append(" ".join(cmd))
+    return (0, "active\n", "") if "is-active" in cmd else (1, "", "Unit is masked.") if "stop" in cmd else (0, "", "")
+
+
+_there = []
+(_runtime / "systemd" / "private").mkdir(parents=True)
+for _missing, _where in (((), _runtime), ((), TMP / "nowhere"), (("systemd-run",), _runtime), (("kde-inhibit",), _runtime),
+                         (("kde-inhibit", "systemd-inhibit"), _runtime)):
+    os.environ["XDG_RUNTIME_DIR"] = str(_where)
+    power.shutil.which = lambda name, missing=_missing: None if name in missing else "/usr/bin/" + name
+    _there.append(power.can_keep_awake())
+_on, (_off, _why) = power.set_keep_awake(True, systemd), power.set_keep_awake(False, systemd)
+power.shutil.which = _which
+os.environ.pop("XDG_RUNTIME_DIR") if _had is None else os.environ.update(XDG_RUNTIME_DIR=_had)
+check(_there == [True, False, False, True, False] and _on == (True, "") and not _off and _run == [
+          "systemctl --user is-active bugos-keep-awake.service"] * 2 + ["systemctl --user stop bugos-keep-awake.service"]
+      and _why == "systemctl --user stop bugos-keep-awake.service exited with 1: Unit is masked.",
+      f"keep awake: only where it can work; on while it is on does nothing; what goes wrong is a line for the journal ({_there}, {_on}, {_why!r}, {_run})")
+
 # The names: Windows 11 wording, the same in Settings and the quick menu (both languages).
 tree = ast.parse((PY / "bugos_settings_scherm.py").read_text(encoding="utf-8"))
 settings_names = {}
