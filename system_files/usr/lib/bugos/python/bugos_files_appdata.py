@@ -299,12 +299,6 @@ class AppDataProxy(QIdentityProxyModel):
     def rootPath(self) -> str:  # noqa: N802
         return self.files.rootPath()
 
-    def setFilter(self, filters) -> None:  # noqa: N802
-        self.folders.setFilter(filters)
-
-    def filter(self):
-        return self.files.filter()
-
     def setReadOnly(self, aan: bool) -> None:  # noqa: N802
         self.qt.setReadOnly(aan)
 

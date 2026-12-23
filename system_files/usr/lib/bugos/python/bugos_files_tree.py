@@ -107,7 +107,8 @@ class FileTree(OwnRows):
 
     # ------------------------------------------------------------ the rows, in order
     def _put(self, folder: str, rows: dict[str, Row]) -> None:
-        rows = {name: row for name, row in rows.items() if row.kind != NOWHERE and not self._leave_out(os.path.join(folder, name))}
+        rows = {name: row for name, row in rows.items()
+                if row.kind != NOWHERE and not name.startswith(".") and not self._leave_out(os.path.join(folder, name))}
         for name, row in list(self._rows.get(folder, {}).items()):
             if name in rows and folder_look(row.kind) != folder_look(rows[name].kind):      # (it gets another place)
                 super()._put(folder, {n: r for n, r in self._rows[folder].items() if n != name})

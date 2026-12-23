@@ -28,7 +28,7 @@ from bugos_files_silent import (
 )
 from bugos_reader import Reader
 from PySide6.QtCore import (
-    QDateTime, QDir, QMimeData, QMimeDatabase, QMimeType, QModelIndex, QObject, QSocketNotifier, Qt, QTimer, QUrl, Signal,
+    QDateTime, QMimeData, QMimeDatabase, QMimeType, QModelIndex, QObject, QSocketNotifier, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QFileSystemModel
@@ -175,9 +175,9 @@ class OwnRows(QStandardItemModel):
 
     def __init__(self, parent=None):
         super().__init__(0, 4, parent)
-        self._root, self._hidden = "", False
+        self._root = ""
         self._items: dict[str, QStandardItem] = {}
-        self._rows: dict[str, dict[str, Row]] = {}   # per folder that was read: what is in it, hidden files too
+        self._rows: dict[str, dict[str, Row]] = {}   # per folder that was read: what is in it
         self._reading: dict[str, int] = {}           # the folders that are being read, each with its turn
         self._turn = 0
         self._late: set[str] = set()                 # the folders that take longer than a second
@@ -288,13 +288,11 @@ class OwnRows(QStandardItemModel):
         parent, new = self._items[folder], []
         for name in before:
             path = os.path.join(folder, name)
-            if path in self._items and not (name in rows and self._shown(name)):
+            if path in self._items and name not in rows:
                 self._forget(path)
                 parent.removeRow(self._items.pop(path).row())
         for name, row in rows.items():
             path = os.path.join(folder, name)
-            if not self._shown(name):
-                continue
             item = self._items.get(path)
             if item is None:
                 new.append(self._item(path, row))
@@ -309,9 +307,6 @@ class OwnRows(QStandardItemModel):
 
     def _add(self, parent: QStandardItem, new: list[QStandardItem]) -> None:
         parent.appendRows(new)
-
-    def _shown(self, name: str) -> bool:
-        return self._hidden or not name.startswith(".")
 
     def _item(self, path: str, row: Row) -> QStandardItem:
         item = self._items[path] = QStandardItem(row.name)
@@ -331,8 +326,7 @@ class OwnRows(QStandardItemModel):
     def find(self, path: str, column: int = 0) -> QModelIndex:
         """QFileSystemModel.index(path, column). It can be so new that we did not see it yet."""
         folder = os.path.dirname(path)
-        if path not in self._items and folder in self._rows and self._shown(os.path.basename(path)) \
-                and path not in self._no_row and is_there(path):
+        if path not in self._items and folder in self._rows and path not in self._no_row and is_there(path):
             self._no_row.add(path)   # (first: who hears that the folder was read can look for it again)
             self._read(folder, wait=PATIENCE)
             if path in self._items or folder in self._reading:
@@ -349,16 +343,6 @@ class OwnRows(QStandardItemModel):
 
     def rootPath(self) -> str:  # noqa: N802
         return self._root
-
-    def setFilter(self, filters) -> None:  # noqa: N802
-        hidden = bool(filters & QDir.Filter.Hidden)
-        if hidden != self._hidden:
-            self._hidden = hidden
-            for folder in list(self._rows):
-                self._put(folder, self._rows[folder])
-
-    def filter(self) -> QDir.Filter:
-        return folder_filter(self._hidden)
 
     def kind(self, index: QModelIndex) -> str:
         return self._row_of(index).kind
@@ -412,9 +396,10 @@ class Folders(QObject):
     slow = Signal()       # nothing after a second (see loading)
     switched = Signal()   # it is the other one now
 
-    def __init__(self, qt: QFileSystemModel, parent: QObject):
+    def __init__(self, qt: QFileSystemModel, parent: QObject, only_folders: bool = False):
         super().__init__(parent)
         self.qt, self.own = qt, OwnRows(self)
+        qt.setFilter(folder_filter(only_folders))
         self.files, self._near = qt, places()   # files: the model that has the folder that is open now
         for model in (self.qt, self.own):
             model.directoryLoaded.connect(self.directoryLoaded)
@@ -443,10 +428,6 @@ class Folders(QObject):
     def find(self, path: str, column: int = 0) -> QModelIndex:
         """QFileSystemModel.index(path, column)"""
         return self.own.find(path, column) if self.files is self.own else self.qt.index(path, column)
-
-    def setFilter(self, filters) -> None:  # noqa: N802
-        self.qt.setFilter(filters)
-        self.own.setFilter(filters)
 
     def loading(self, folder: str | Path, slow: bool = False) -> bool:
         """See OwnRows.loading. (Qt does not say.)"""

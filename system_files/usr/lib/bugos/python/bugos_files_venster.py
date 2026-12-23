@@ -19,7 +19,7 @@ from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
-from bugos_files_links import folder_filter, nowhere_text, why_nowhere
+from bugos_files_links import nowhere_text, why_nowhere
 from bugos_files_rows import waiting_text
 from bugos_files_silent import allowed, drive_of, is_folder
 from bugos_reader import Reader
@@ -269,7 +269,6 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.model = AppDataProxy(QFileSystemModel(self), self)
         self.model.setReadOnly(True)
         self.verborgen = False
-        self.model.setFilter(folder_filter(False))
         self.sorteer = Sorteerder()
         self.sorteer.setSourceModel(self.model)
         self.sorteer.setDynamicSortFilter(True)
@@ -659,9 +658,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
 
     def wissel_verborgen(self) -> None:
         self.verborgen = not self.verborgen
-        self.sorteer.verborgen = self.verborgen
-        self.model.setFilter(folder_filter(self.verborgen))
-        self.sorteer.invalidate()
+        self.sorteer.show_hidden(self.verborgen, str(self.names_place()[0]))
         self.look_names()
         self.ververs_staat()
 
@@ -722,6 +719,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         nieuw = None if pad == self.huidig else pad
         if nieuw != getattr(self, "_kolom_pad", None):
             self._kolom_pad = nieuw
+            QTimer.singleShot(0, self, lambda: self.sorteer.leads_to(str(self.names_place()[0])))   # (not while the columns are busy)
             self.bouw_pad()
             self.look_names()
             self.ververs_staat()
@@ -763,6 +761,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
         if not zit_in(pad.parent, self.huidig):   # (a shortcut is here, wherever it points to)
             return
+        self.sorteer.leads_to(str(pad))
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
         if idx.isValid():
             self.weergave().setCurrentIndex(idx)

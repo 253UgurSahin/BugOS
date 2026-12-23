@@ -35,7 +35,7 @@ from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
-from bugos_files_links import folder_filter, folder_look, item_kind, nowhere_text, row_kind, target_of, why_nowhere
+from bugos_files_links import folder_look, item_kind, nowhere_text, row_kind, target_of, why_nowhere
 from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
@@ -219,10 +219,9 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.damaged.changed.connect(self.ververs_leeg)
 
         # De tegels: dezelfde tekenaar, voorbeeldjes en volgorde als Bestanden. Plus de compacte lijst (RijTekenaar).
-        self.folders = Folders(QFileSystemModel(self), self)
+        self.folders = Folders(QFileSystemModel(self), self, self.o.only_folders)
         self.folders.qt.setReadOnly(True)
         self.verborgen = False
-        self.folders.setFilter(folder_filter(self.verborgen, self.o.only_folders))
         self.sorteer = KiesSorteerder(self.o.only_folders)
         self.sorteer.setSourceModel(self.model)
         self.folders.switched.connect(lambda: self.sorteer.setSourceModel(self.model))
@@ -541,12 +540,12 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.zoek.blockSignals(True)
         self.zoek.clear()
         self.zoek.blockSignals(False)
-        self.sorteer.zet_zoek("")
-        self.sorteer.wortel = str(pad)
+        self.sorteer.opens(str(pad))
         self._geladen = False
         self.lijst.selectionModel().clear()
         bron = self.folders.open(str(pad))
         self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
+        self.sorteer.leads_to(str(pad))
         self.lijst.scrollToTop()
         self.voorbeelden.vergeet()
         self.stapel.setCurrentWidget(self.lijst)
@@ -593,9 +592,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
     def wissel_verborgen(self) -> None:
         """Ctrl+H: verborgen bestanden (die met een punt ervoor) laten zien of weer verbergen, zoals in Bestanden."""
         self.verborgen = not self.verborgen
-        self.sorteer.verborgen = self.verborgen
-        self.folders.setFilter(folder_filter(self.verborgen, self.o.only_folders))
-        self.sorteer.invalidate()
+        self.sorteer.show_hidden(self.verborgen, str(self.huidig))
         self.look_names()
         self.ververs_leeg()
 
@@ -720,6 +717,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.ververs_leeg()
         if self.o.soort == "open" and self.o.naam and self.huidig == self._place:
             # De app gaf een bestand mee (zoals bij Qt: een pad met een naam erin): dat staat al gekozen.
+            self.sorteer.leads_to(str(self.huidig / self.o.naam))
             idx = self.sorteer.mapFromSource(self.folders.find(str(self.huidig / self.o.naam)))
             if idx.isValid():
                 self.lijst.setCurrentIndex(idx)

@@ -5443,6 +5443,78 @@ _over = {mode: _over732(mode) for mode in ("tegels", "details", "kolommen")}
 klopt({look[:3] for look in _over.values()} == {(True, True, True)} and _over["kolommen"][3] > 300,
       f"B732: the bar of buttons lies over no file, and not over the preview ({_over})")
 
+# B728: a hidden folder where you had been stayed in the list of the folder above it, and Ctrl+H did not hide it any more. In the columns Ctrl+H
+# in such a folder took you to the top of the computer, "/", and with a network drive there was a KeyError. And lost+found, that Files leaves out at the
+# top of a drive, was in the list when you came back there.
+_d728 = TMP / "B728"
+for _n728 in (".secret/deep", ".other", "Trip", "lost+found"):
+    (_d728 / _n728).mkdir(parents=True)
+(_d728 / ".note").write_text("")
+_drive728 = SilentDrive(TMP / "B728 nas", TMP / "B728 proc")
+
+
+def _visit728(mode: str) -> tuple:
+    w = b.Bestanden(_d728, None)
+    w.show()
+    w.zet_weergave(mode)
+
+    def names() -> list[str]:
+        at = w.sorteer.mapFromSource(w.model.index(str(_d728)))
+        return [w.sorteer.index(row, 0, at).data() for row in range(w.sorteer.rowCount(at))]
+
+    def after(do, *want: str) -> list[str] | str:
+        do()
+        return "ok" if _until479(lambda: names() == list(want), 1500) else names()
+
+    def go(folder: Path) -> None:
+        w.ga_naar(folder)
+        _settle(20)
+
+    def columns() -> list[str]:
+        return [Path(k.rootIndex().data(PAD_ROL) or "/").name for k in w.kolommen.open_columns()]
+
+    def click(name: str) -> None:
+        w.kolommen.setCurrentIndex(w.sorteer.mapFromSource(w.model.index(str(_d728 / name))))
+        _until479(lambda: columns() == ["B728", name] and not w.kolommen.sliding.isActive(), 1500)
+
+    def type_path(path: Path) -> None:
+        w.start_path_edit()
+        w.pad_invoer.setText(str(path))
+        w.finish_path_edit()
+        _until479(lambda: w.gekozen() == [path], 1500)
+
+    begin = after(lambda: None, "Trip")
+    go(_d728 / ".secret" / "deep")
+    back = [after(lambda: go(_d728), "Trip"), after(w.wissel_verborgen, ".other", ".secret", "lost+found", "Trip", ".note"), after(w.wissel_verborgen, "Trip")]
+    # A hidden file that you ask for by name is there, and chosen, until you go somewhere else or press Ctrl+H twice.
+    named = [after(lambda: type_path(_d728 / ".note"), "Trip", ".note"), [p.name for p in w.gekozen()],
+             after(lambda: (w.wissel_verborgen(), w.wissel_verborgen()), "Trip")]
+    in_there = []
+    if mode == "kolommen":
+        w.wissel_verborgen()
+        click(".secret")
+        # Ctrl+H while you are in there: you stay where you are, and it goes when you go somewhere else.
+        in_there = [after(w.wissel_verborgen, ".secret", "Trip"), Path(w.kolommen.currentIndex().data(PAD_ROL) or "/").name, columns(),
+                    after(lambda: click("Trip"), "Trip")]
+    w.close()
+    return begin, back, named, in_there
+
+
+_op.ismount = lambda p, _e=_echt_ismount: str(p) == str(_d728) or _e(p)
+_visits728 = {}
+for _who728 in ("Qt reads", "Files reads"):   # (Files reads itself when there is a network drive)
+    if _who728 == "Files reads":
+        _drive728.start()
+        _drive728.mount()
+        _drive728.on.set()
+    for _mode728 in ("tegels", "details", "kolommen"):
+        _visits728[_who728, _mode728] = _visit728(_mode728)
+_drive728.stop()
+_op.ismount = _echt_ismount
+_wrong728 = {who: seen for who, seen in _visits728.items()
+             if seen != ("ok", ["ok"] * 3, ["ok", [".note"], "ok"], ["ok", ".secret", ["B728", ".secret"], "ok"] if who[1] == "kolommen" else [])}
+klopt(len(_visits728) == 6 and not _wrong728, f"B728: a hidden folder is only in the list while you are in it, or with Ctrl+H ({_wrong728 or 'all six'})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

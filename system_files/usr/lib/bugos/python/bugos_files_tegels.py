@@ -753,8 +753,13 @@ class TegelTekenaar(QStyledItemDelegate):
 
 # ================================================================== model ===
 
+def _hidden_way(path: str) -> frozenset[str]:
+    """What is hidden on the way to this one, with itself: '~/.config/app' has '~/.config'."""
+    return frozenset(str(p) for p in (Path(path), *Path(path).parents) if p.name.startswith("."))
+
+
 class Sorteerder(QSortFilterProxyModel):
-    """Mappen eerst, dan bestanden; 'Foto 2' voor 'Foto 10'. Zoeken binnen de open map."""
+    """Mappen eerst, dan bestanden; 'Foto 2' voor 'Foto 10'. Zoeken binnen de open map. Without the hidden files, which the model has too."""
 
     def __init__(self):
         super().__init__()
@@ -762,6 +767,7 @@ class Sorteerder(QSortFilterProxyModel):
         self.wortel = ""
         # 'Show hidden files' (Ctrl+H): also shows lost+found at the top of a drive.
         self.verborgen = False
+        self._way: frozenset[str] = frozenset()   # the hidden folders on the way to the one that is open: without those it is not there
         # Waarop gesorteerd wordt (menu 'Sorteren op', C-01): naam, datum (nieuwste eerst), grootte (grootste
         # eerst) of soort (op extensie). Mappen staan altijd vooraan, zoals in Windows.
         self.sleutel = "naam"
@@ -823,14 +829,31 @@ class Sorteerder(QSortFilterProxyModel):
         bron, idx = self.sourceModel(), self.mapToSource(index)
         return mark_words(bron.filePath(idx), row_kind(bron, idx))
 
+    def _filter_by(self, **what) -> None:
+        """Change what the list leaves out."""
+        begin, end = getattr(self, "beginFilterChange", lambda: None), getattr(self, "endFilterChange", self.invalidateFilter)   # (Qt 6.10 and later)
+        begin()
+        for name, value in what.items():
+            setattr(self, name, value)
+        end()
+
+    def opens(self, folder: str) -> None:
+        """This folder is going to be the open one, without a search. Then leads_to(), when the views show it."""
+        self._filter_by(zoek="", wortel=folder, _way=self._way | _hidden_way(folder))
+
+    def leads_to(self, path: str) -> None:
+        """path: the folder that is open, also when the columns went on to it, or a file in it that you asked for by name. Of the hidden ones only
+        those on the way to it are in the list."""
+        way = _hidden_way(path)
+        if way != self._way and not self.verborgen:
+            self._filter_by(_way=way)
+
+    def show_hidden(self, on: bool, folder: str) -> None:
+        """folder: the one that is open."""
+        self._filter_by(verborgen=on, _way=_hidden_way(folder))
+
     def zet_zoek(self, tekst: str) -> None:
-        if hasattr(self, "beginFilterChange"):  # Qt 6.10 en nieuwer
-            self.beginFilterChange()
-            self.zoek = zoeksleutel(tekst.strip())
-            self.endFilterChange()
-        else:
-            self.zoek = zoeksleutel(tekst.strip())
-            self.invalidateFilter()
+        self._filter_by(zoek=zoeksleutel(tekst.strip()))
 
     def hasChildren(self, ouder: QModelIndex | None = None) -> bool:  # noqa: N802
         """A folder always counts as having children, even when it is empty or still loading: the column view
@@ -847,10 +870,14 @@ class Sorteerder(QSortFilterProxyModel):
     def filterAcceptsRow(self, rij: int, ouder: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
         idx = bron.index(rij, 0, ouder)
+        if not self.verborgen:
+            pad = bron.filePath(idx)
+            if pad.startswith(".", pad.rfind("/") + 1) and pad not in self._way:
+                return False
+            if systeem_map(pad) and bron.filePath(ouder) == self.wortel:
+                return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not row_kind(bron, idx):
             return False   # a pipe, a socket or a device
-        if not self.verborgen and bron.filePath(ouder) == self.wortel and systeem_map(bron.filePath(idx)):
-            return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not self.zoek:
             return True
         if bron.filePath(ouder) != self.wortel:

@@ -27,11 +27,12 @@ FOLDER, FILE, NOWHERE = "folder", "file", "nowhere"
 ASKED, SILENT = "asked", "silent"   # no answer yet, and a drive that does not answer; "asked folder" when it most likely is a folder
 
 
-def folder_filter(hidden: bool, only_folders: bool = False) -> QDir.Filter:
-    """What Files shows of a folder. System: Qt counts shortcuts that lead nowhere among those, with the pipes and sockets of programs
-    (which Files does not show, see row_kind)."""
-    show = QDir.Filter.NoDotAndDotDot | (QDir.Filter.AllDirs if only_folders else QDir.Filter.AllEntries | QDir.Filter.System)
-    return show | QDir.Filter.Hidden if hidden else show
+def folder_filter(only_folders: bool = False) -> QDir.Filter:
+    """What Files reads of a folder. System: Qt counts shortcuts that lead nowhere among those, with the pipes and sockets of programs
+    (which Files does not show, see row_kind). Hidden: Files leaves those out itself (Sorteerder), because Qt goes on showing a hidden folder
+    that was open once."""
+    return QDir.Filter.NoDotAndDotDot | QDir.Filter.Hidden | (QDir.Filter.AllDirs if only_folders
+                                                              else QDir.Filter.AllEntries | QDir.Filter.System)
 
 
 def row_kind(model, index: QModelIndex) -> str:

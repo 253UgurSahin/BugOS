@@ -476,6 +476,35 @@ tijdens(lambda v: v.reject())
 klopt(bk.kies_bestanden(None, "Meer", str(DOCS)) == [], "kies_bestanden: Annuleren geeft een lege lijst")
 
 
+# B728: a hidden folder where you had been stayed in the list of the folder above it, and Ctrl+H did not hide it any more.
+def in_hidden(v) -> None:
+    def names(*want: str) -> list[str] | str:
+        return "ok" if wacht_tot(lambda: namen_in_beeld(v) == sorted(want), 1500) else namen_in_beeld(v)
+
+    seen = gezien["B728"] = [names("Trip")]
+    v.ga_naar(v.huidig / ".secret")
+    seen.append(names("deep"))
+    v.omhoog()
+    seen.append(names("Trip"))
+    for want in ((".secret", "Trip"), ("Trip",)):
+        v.wissel_verborgen()
+        seen.append(names(*want))
+    v.reject()
+
+
+for _n728 in (".secret/deep", "Trip"):
+    (DOWN / "B728" / _n728).mkdir(parents=True)
+for _only728 in (False, True):   # (a file, and a folder)
+    tijdens(in_hidden)
+    (bk.kies_map if _only728 else bk.kies_bestand)(None, "Hidden", str(DOWN / "B728"))
+    klopt(gezien.get("B728") == ["ok"] * 5, f"B728: a hidden folder is only in the list with Ctrl+H, also after you were in it ({gezien.get('B728')})")
+(DOWN / "B728" / ".note").write_text("")   # (a hidden file that the app names is there, and chosen)
+tijdens(lambda v: (gezien.__setitem__("B728", (wacht_tot(lambda: v.gekozen() != [], 1500), namen_in_beeld(v))), v.reject()))
+bk.kies_bestand(None, "Hidden file", str(DOWN / "B728" / ".note"))
+klopt(gezien["B728"] == (True, [".note", "Trip"]), f"B728: ... and the hidden file that the app begins with is chosen ({gezien['B728']})")
+shutil.rmtree(DOWN / "B728")
+
+
 # d. Opslaan: de naam met de stam gekozen, de extensie van het filter erachter, 'Vervangen?' (nee, dan ja).
 gevraagd: list = []
 bk.vraag_ja = lambda *a, **k: gevraagd.append(a[1]) or len(gevraagd) > 1

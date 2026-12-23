@@ -379,13 +379,7 @@ class KiesSorteerder(Sorteerder):
         self.only_folders = only_folders
 
     def zet_filter(self, f: Filter | None) -> None:
-        if hasattr(self, "beginFilterChange"):   # Qt 6.10 en nieuwer (zoals Sorteerder.zet_zoek)
-            self.beginFilterChange()
-            self.filter_ = f
-            self.endFilterChange()
-        else:
-            self.filter_ = f
-            self.invalidateFilter()
+        self._filter_by(filter_=f)
 
     def filterAcceptsRow(self, rij: int, ouder) -> bool:  # noqa: N802
         if not super().filterAcceptsRow(rij, ouder):

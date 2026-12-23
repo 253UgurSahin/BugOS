@@ -521,8 +521,7 @@ class Navigeren(WaitsForDrives):
         self.zoek.blockSignals(True)
         self.zoek.clear()
         self.zoek.blockSignals(False)
-        self.sorteer.zet_zoek("")
-        self.sorteer.wortel = str(pad)
+        self.sorteer.opens(str(pad))
         if self.lijst.model() is not self.sorteer:
             self.lijst.setModel(self.sorteer)
             self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
@@ -537,6 +536,7 @@ class Navigeren(WaitsForDrives):
         self.details.selectionModel().clear()
         self.details.setRootIndex(self.sorteer.mapFromSource(bron))
         self.details.scrollToTop()
+        self.sorteer.leads_to(str(pad))
         self.voorbeelden.vergeet()
         self._kolom_pad = None
         self.bouw_pad()
