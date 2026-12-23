@@ -6,11 +6,13 @@ leads to on such a drive is grey and says why. Shortcuts that lead nowhere are l
 
 from __future__ import annotations
 
+import functools
 import os
 from bisect import bisect
 from collections.abc import Callable
 from pathlib import Path
 
+import bugos_pictures
 from bugos_base import visible_name
 from bugos_files_links import FILE, FOLDER, NOWHERE, folder_look, silent_text, waiting_text
 from bugos_files_rows import PATIENCE, OwnRows, Row, mime_of
@@ -21,12 +23,17 @@ from PySide6.QtGui import QColor, QIcon, QStandardItem
 from PySide6.QtWidgets import QTreeView
 
 
+@functools.cache
+def _type_icon(name: str, generic: str) -> QIcon:   # (an app can bring one along)
+    return bugos_pictures.icon(name) or bugos_pictures.icon(generic)
+
+
 def file_icon(name: str, folder: bool) -> QIcon:
     """The icon that a file with this name has in every program."""
     if folder:
         return QIcon.fromTheme("folder")
     kind = mime_of(name, look=False)
-    return QIcon.fromTheme(kind.iconName(), QIcon.fromTheme(kind.genericIconName()))
+    return _type_icon(kind.iconName(), kind.genericIconName())
 
 
 class FileTree(OwnRows):
