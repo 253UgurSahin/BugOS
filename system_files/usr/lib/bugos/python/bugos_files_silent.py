@@ -28,7 +28,7 @@ PATIENCE = 0.15   # as long as the window waits, in seconds; a drive that works 
 AT_WORK = 1.0     # ... and for a drive that gave an answer in the last two seconds: that one is only slow
 _OF_THE_SYSTEM = ("/proc/", "/sys/", "/boot", "/efi")   # (autofs of the system itself, which always answers)
 # How a drive says itself that it is gone: no connection, no answer in time, another drive now.
-_GONE = {errno.ENOTCONN, errno.EIO, errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ESTALE, errno.ENODEV}
+GONE = {errno.ENOTCONN, errno.EIO, errno.ETIMEDOUT, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ESTALE, errno.ENODEV}
 
 _seen: tuple[float, str, dict[str, str]] = (0.0, "", {})
 _open: dict[tuple[str, str], float] = {}    # the drives that did not answer in time, and since when
@@ -146,7 +146,7 @@ def ask(path: str | Path, work: Callable | None = None, patience: float | None =
 
 def no_answer(found) -> bool:
     """Is this what ask() says about something on a drive that does not respond?"""
-    return found is None or isinstance(found, OSError) and found.errno in _GONE
+    return found is None or isinstance(found, OSError) and found.errno in GONE
 
 
 def listen(tell: Callable[[], None]) -> None:

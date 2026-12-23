@@ -22,6 +22,7 @@ the one that runs (second_start). The logic without windows is in bugos_knip.py.
 """
 from __future__ import annotations
 
+import errno
 import math
 import os
 import shutil
@@ -35,12 +36,13 @@ import bugos_knip as kn  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_base import log_error, note_text  # noqa: E402
+from bugos_files_silent import ask, no_answer  # noqa: E402
 from bugos_fotos import schrijf_veilig  # noqa: E402
 from bugos_ui import (K, StreepKnop, TitleBar, kleur, lijn_icoon, luister, maak_app, platte_tip, px, t,  # noqa: E402
                       thread_run)
 from PySide6.QtCore import (QBuffer, QByteArray, QEventLoop, QIODevice, QMetaType, QMimeData, QObject,  # noqa: E402
-                            QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal, Slot)
-from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QImage, QImageWriter,  # noqa: E402
+                            QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, Signal, Slot)
+from PySide6.QtGui import (QColor, QGuiApplication, QIcon, QImage, QImageWriter,  # noqa: E402
                            QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,  # noqa: E402
                                QLabel, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
@@ -1077,12 +1079,7 @@ class Knipper(StrokeModel):
             return
         for laag in self.lagen:
             laag.hide()
-        folder = kn.map_schermafbeeldingen()
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        pad, problem = save_as(None, beeld, kn.nieuwe_naam(folder))
+        pad, problem = save_as(None, beeld)
         if pad is not None:
             self.af(beeld, "saved", pad)
             return
@@ -1454,7 +1451,7 @@ class Bewerker(QWidget):
     def opslaan_als(self) -> None:
         if self.doek.beeld.isNull():
             return
-        pad, problem = save_as(self, self.doek.samengevoegd(), self.pad or kn.map_schermafbeeldingen())
+        pad, problem = save_as(self, self.doek.samengevoegd(), self.pad)
         if pad is not None:
             self.unsaved = False
             self.meld(t("Opgeslagen: {n}", "Saved: {n}").format(n=pad.name))
@@ -1462,7 +1459,7 @@ class Bewerker(QWidget):
             self.meld(problem, vink=False)
 
     def open_map(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.pad.parent if self.pad else kn.map_schermafbeeldingen())))
+        bugos_ui.open_folder(self.pad.parent if self.pad else kn.map_schermafbeeldingen())
 
     # ---------------------------------------------------------------- gereedschap
     def kies_gereedschap(self, naam: str) -> None:
@@ -1560,11 +1557,39 @@ def copy_picture(beeld: QImage, stays: bool = True) -> Copied:
     return data
 
 
-def write_picture(beeld: QImage, pad: Path) -> None:
-    """Write a picture; the format follows the name (.png, .jpg). OSError: it did not work, and then a picture that was
-    there is still whole and there is no half one (B512). First in memory: Qt also says that it saved a picture when its
-    last bytes did not fit on the disk."""
-    data = picture_bytes(beeld, pad.suffix[1:].lower())
+def new_file(folder: Path) -> Path:
+    """The name for a new snip in this folder, which is made when it is not there yet."""
+    folder.mkdir(parents=True, exist_ok=True)
+    return kn.nieuwe_naam(folder)
+
+
+# A network drive that is off never answers, and this program would stand still for good, with the snip that you want to
+# paste (B709). So long it may take before it says anything, and then to write a picture, in seconds.
+ANSWER, WRITING = 1.5, 10.0
+
+
+def write_picture(beeld: QImage, pad: Path | None, folder: Path | None = None) -> Path:
+    """Write a picture, and say where; the format follows the name (.png, .jpg). Without pad: a new file in this folder.
+    OSError: it did not work, and then a picture that was there is still whole and there is no half one (B512). First in
+    memory: Qt also says that it saved a picture when its last bytes did not fit on the disk."""
+    data = picture_bytes(beeld, pad.suffix[1:].lower() if pad else "png")
+
+    def write(place: Path) -> Path:
+        file = pad or new_file(place)
+        write_bytes(data, file)
+        return file
+
+    place = pad or folder
+    done = ask(place, patience=ANSWER)
+    done = done if no_answer(done) else ask(place, write, WRITING)
+    if done is None:
+        raise TimeoutError(errno.ETIMEDOUT, os.strerror(errno.ETIMEDOUT), str(place))
+    if isinstance(done, OSError):
+        raise done
+    return done
+
+
+def write_bytes(data: bytes, pad: Path) -> None:
     real = Path(os.path.realpath(pad))      # (a shortcut stays a shortcut)
     if real.exists():
         schrijf_veilig(real, data)
@@ -1582,20 +1607,19 @@ def save_snip(beeld: QImage, pad: Path | None = None) -> Path | None:
     """Write a snip to pad, or (pad None) to a new file in Pictures > Screenshots. Returns the file, or None when writing
     did not work (write_picture)."""
     try:
-        if pad is None:
-            folder = kn.map_schermafbeeldingen()
-            folder.mkdir(parents=True, exist_ok=True)
-            pad = kn.nieuwe_naam(folder)
-        write_picture(beeld, pad)
-        return pad
+        return write_picture(beeld, pad, kn.map_schermafbeeldingen())
     except OSError:
         log_error(f"cannot save {pad or 'the snip'}")
         return None
 
 
-def save_as(ouder: QWidget | None, beeld: QImage, begin: Path) -> tuple[Path | None, str]:
-    """'Save as…': the BugOS file chooser, then writing. (the file, "") when it is saved, (None, what went wrong) when
-    that did not work, (None, "") when you cancelled."""
+def save_as(ouder: QWidget | None, beeld: QImage, begin: Path | None = None) -> tuple[Path | None, str]:
+    """'Save as…': the BugOS file chooser, then writing. It begins with this file, or a new one in Screenshots. (the file,
+    "") when it is saved, (None, what went wrong) when that did not work, (None, "") when you cancelled."""
+    if begin is None:
+        folder = kn.map_schermafbeeldingen()
+        begin = ask(folder, new_file, ANSWER)
+        begin = begin if isinstance(begin, Path) else folder / f"{kn.file_name()}.png"
     # Loaded only here: snipping must start fast. The chooser asks 'Replace?' itself and adds .png to a name without an
     # extension; .jpeg is a picture as well (or 'photo.jpeg' became 'photo.jpeg.png').
     import bugos_kiezer as kiezer
@@ -1703,7 +1727,7 @@ class Notices:
     def __init__(self, notifier, open_editor=None, open_folder=None):
         self.notifier = notifier
         self.open_editor = open_editor or bewerk
-        self.open_folder = open_folder or (lambda pad: QDesktopServices.openUrl(QUrl.fromLocalFile(str(pad.parent))))
+        self.open_folder = open_folder or (lambda pad: bugos_ui.open_folder(pad.parent))
         self.pending: dict[int, Path] = {}
         notifier.action_invoked.connect(self.on_action)
         notifier.closed.connect(self.on_closed)

@@ -1017,6 +1017,91 @@ _r = subprocess.run([sys.executable, str(ROOT / "system_files/usr/bin/bugos-knip
 klopt(_r.returncode == 0 and "cannot open" in _r.stderr,
       f"bugos-knip --bewerk with a missing file says so and stops ({_r.returncode}, {_r.stderr.strip()[-80:]})")
 
+# --------------------------------------------------------------------------- Pictures on a drive that is off (B709)
+# A network drive that is off never answers. The window may not ask it anything itself: it would stand still for good, with your snip.
+import time  # noqa: E402
+
+import bugos_files_silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+_dirs = TMP / "thuis" / ".config" / "user-dirs.dirs"
+_home_dirs = _dirs.read_text()
+(TMP / "nas" / "Foto's").mkdir(parents=True)
+_dirs.write_text(f'XDG_PICTURES_DIR="{TMP}/nas/Foto\'s"\n')
+_there = kn.map_schermafbeeldingen()
+_nas = SilentDrive(TMP / "nas", TMP / "proc")
+_nas.start()
+_nas.mount()
+_asked: list[tuple] = []
+knip.bugos_ui.vraag_ja = lambda _parent, *words, **_options: _asked.append(words) or True
+_times: list[float] = []
+
+
+def timed(work):
+    began = time.monotonic()
+    try:
+        return work()
+    finally:
+        _times.append(round(time.monotonic() - began, 2))
+
+
+def snip_on_nas() -> tuple:
+    """Print Screen, a part, Enter: what the card says, and whether the snip is on the clipboard."""
+    _notifier.cards.clear()
+    QApplication.clipboard().setText("iets anders")
+    kp = new_snip()
+    drag(kp.lagen[0], (100, 100), (200, 150))
+    timed(kp.finish)
+    return _notifier.cards[0][2], QApplication.clipboard().image().size().toTuple()
+
+
+knip.ACTIEF["notices"] = knip.Notices(_notifier)
+_said = [snip_on_nas(), snip_on_nas()]
+klopt(_said == [("Gekopieerd. Bewaren in Schermafbeeldingen lukte niet.", (200, 100))] * 2 and not _nas.questions and _times[0] < 3
+      and _times[1] < 0.5, f"B709: Pictures on a drive that is off: the snip is copied, and you hear that it was not saved, the second time "
+      f"at once ({_times} s, {_said}, {_nas.questions})")
+_nas.questions.clear()
+_bw = knip.Bewerker()
+timed(lambda: _bw.zet_knipsel(noise(200, 150), 1.0))
+knip.toon_bewerker(_bw)
+stroke(_bw, 30)
+wacht(600)
+_label = (_bw.toast.isVisible(), _bw.toast.vink.isVisible(), _bw.melding.text())
+klopt(_label == (True, False, "Gekopieerd (bewaren lukte niet; kies Opslaan als…)") and not _nas.questions and _times[-1] < 0.5
+      and red_lines(QApplication.clipboard().image(), 30) == [True], f"B709: ... and in the editor too ({_label}, {_nas.questions})")
+_begin: list[str] = []
+_elsewhere = [str(TMP / "nas" / "zelf.png"), str(TMP / "hier.png")]
+sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda _p, _t, begin, *_a, **_k: _begin.append(begin) or _elsewhere[0])
+timed(_bw.opslaan_als)
+_label = _bw.melding.text()
+kp = knip.Knipper(noise(g.width(), g.height()), capture)
+kp.toon()
+kp.kies_stuk(kp.lagen[0], QRectF(100, 100, 60, 40))
+timed(kp.opslaan_als)
+_back = [x.tekst.text() for x in kp.lagen[0].findChildren(knip.rustig.Toast) if x.isVisible()]
+klopt([_label, *_back] == ["Opslaan lukte niet: de schijf reageert niet."] * 2 and not _nas.questions and max(_times[-2:]) < 0.5,
+      f"B709: Save as… to that drive says so ({_label!r}, {_back}, {_nas.questions})")
+_elsewhere.pop(0)
+uitkomst.clear()
+kp.opslaan_als()
+_bw.opslaan_als()
+_bw.close()
+klopt([u[2] for u in uitkomst] == [TMP / "hier.png"] and (TMP / "hier.png").is_file() and not _asked and not _nas.questions
+      and [(Path(b).parent, Path(b).name[:19]) for b in _begin] == [(_there, "Schermafbeelding 20")] * 4,
+      f"B709: ... and you can save it somewhere else ({_begin}, {_asked}, {_nas.questions})")
+_nas.lag = 0.1
+_nas.on.set()
+bugos_files_silent.answers_within(_there, 5)
+_said = snip_on_nas()
+klopt(_said[0].startswith("Gekopieerd en opgeslagen") and [p.parent for p in knip.ACTIEF["notices"].pending.values()] == [_there]
+      and all(p.is_file() for p in knip.ACTIEF["notices"].pending.values()),
+      f"B709: with that drive on again a snip is saved there, also when it is slow ({_said}, {_times[-1]} s)")
+_nas.stop()
+del sys.modules["bugos_kiezer"]
+knip.bugos_ui.vraag_ja = _real_question
+_dirs.write_text(_home_dirs)
+knip.ACTIEF["notices"] = knip.Notices(FakeNotifier(0))
+
 # ------------------------------------------------------------------------------------------- the snip stays (B656)
 # When this program ends, the classic desktop (Klipper) only keeps a picture that was copied with this mark, as KDE's own
 # screenshots are. It puts each of them in its list of twenty, so a stroke in the editor does not get it: the last does.

@@ -26,7 +26,7 @@ from bugos_ui import t
 from bugos_base import fit_name, is_damaged, real_name, split_ending, thread_run
 from bugos_drives import koppelingen
 from bugos_files_plekken import VERBERG_EXT, thuis, toon_naam, visible_name, zit_in
-from bugos_files_silent import drive_of, is_folder, real
+from bugos_files_silent import GONE, drive_of, is_folder, real
 from PySide6.QtCore import QStorageInfo, QThread, QUrl, Signal
 
 
@@ -442,6 +442,8 @@ def fout_uitleg(nummer: int | None) -> str:
         return t("de schijf is vol", "the drive is full")
     if nummer in (errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOENT):
         return t("de schijf reageert niet meer (is hij eruit gehaald?)", "the drive stopped responding (was it unplugged?)")
+    if nummer in GONE:
+        return t("de schijf reageert niet", "the drive is not responding")
     if nummer in (errno.EACCES, errno.EPERM):
         return t("geen toestemming", "permission denied")
     if nummer == errno.EROFS:

@@ -58,10 +58,14 @@ def map_schermafbeeldingen() -> Path:
     return xdg_map("PICTURES", "Pictures") / t("Schermafbeeldingen", "Screenshots")
 
 
+def file_name(now: datetime | None = None) -> str:
+    """'Screenshot 2026-11-27 170512'"""
+    return f"{t('Schermafbeelding', 'Screenshot')} {now or datetime.now():%Y-%m-%d %H%M%S}"
+
+
 def nieuwe_naam(map_: Path, nu: datetime | None = None) -> Path:
     """'Schermafbeelding 2026-11-27 170512.png'; bestaat die al, dan '... (2).png'."""
-    nu = nu or datetime.now()
-    basis = f"{t('Schermafbeelding', 'Screenshot')} {nu:%Y-%m-%d %H%M%S}"
+    basis = file_name(nu)
     pad = map_ / f"{basis}.png"
     n = 2
     while pad.exists():
