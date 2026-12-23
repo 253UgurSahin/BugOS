@@ -4488,7 +4488,7 @@ import threading as _thr479  # noqa: E402
 
 _fill479()
 _listdir479, _answers479 = os.listdir, _thr479.Event()
-os.listdir = lambda *a: (_answers479.wait(20), _listdir479(*a))[1]
+os.listdir = lambda *a: (a and os.fsdecode(a[0]).startswith(str(_old_photos)) and _answers479.wait(20), _listdir479(*a))[1]
 venster.ga_naar(thuis)
 _began479 = time.monotonic()
 venster.ga_naar(_old_photos)
