@@ -10,6 +10,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_knip.py   (met BUGOS_KNIP
 """
 from __future__ import annotations
 
+import errno
 import importlib.machinery
 import importlib.util
 import json
@@ -993,7 +994,7 @@ _shot.unlink()
 
 # B513: Save as… over a picture that you had, on a full disk: from the frozen screen and from the editor.
 _had = TMP / "had already.png"
-_words = "Opslaan lukte niet: File too large."
+_words = f"Opslaan lukte niet: {os.strerror(errno.EFBIG)}."   # (in the image the system says it in Dutch)
 sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda *_a, **_k: str(_had))
 _photo = noise(g.width(), g.height())
 for _side, _size in ((100, 8192), (10, 300)):
