@@ -859,7 +859,7 @@ def _dot(row: int, col: float, y: float) -> str:
 
 
 geopend.clear()
-_accent = app_mod.QColor(app_mod.K["accent"]).name()
+_accent = app_mod.QColor(w.accent()[0]).name()      # (the terminal is dark here, BugOS is light)
 _lines = []
 for rid in _rows:
     plek = QPoint(int(v.marge + 3.5 * v.cel_b), int(v.marge + (rid - v.zicht_id() + .5) * v.cel_h))
@@ -889,24 +889,56 @@ klopt(w.donker() and not v.grab().isNull() and w.balk_kleuren()["vlak"] == bt.PA
 w.zet("kleuren", "systeem")
 v.wis_selectie()
 v.wis_zoeken()
-# The block cursor and the found word are in the accent colour: the letters on them are clear in every theme.
-from painted import mark_on  # noqa: E402
+# B721: the block cursor, what you select, what Find found and the line under a link are clear on the terminal, whose colours can be others than
+# those of BugOS (it is dark by default). A word in the middle of a line, because the letters of a line are painted at once.
+from painted import pixels, ratio  # noqa: E402
+from PySide6.QtCore import QRectF  # noqa: E402
 
 w.zet("cursor", "blok")
-v.scherm.voer(b"\r\nneedle\r")
-v.treffers, v.treffer = v.scherm.zoek("needle"), 0
-for _theme in ("", *bugos_ui.CONTRAST_THEMES):
-    bugos_ui.zet_thema(False, app, zwart=False, contrast=_theme)
-    v.setFocus()
-    v._cursor_aan = True
-    _cell = v._cursor_rect()
-    _word = _cell.translated(2 * v.cel_b, 0).adjusted(0, 0, 3 * v.cel_b, 0)
-    _seen = [mark_on(v.grab(_part.toAlignedRect()).toImage(), bugos_ui.K["accent"]) for _part in (_cell, _word)]
-    klopt(v.hasFocus() and min(_seen) >= (6 if _theme else 3.5),
-          f"{_theme or 'light'}: the letter under the block cursor and the word you found are clear "
-          f"({_seen[0]:.1f} and {_seen[1]:.1f}:1)")
-bugos_ui.zet_thema(False, app, contrast="")
+v.scherm.voer(b"\r\nneedle\r\n\x1b[Kold needle for hay\r")
 v.wis_zoeken()
+_row = v.scherm.scherm_id() + v.scherm.y
+
+
+def _place(column: int, count: int) -> QRectF:
+    return v._cursor_rect().translated((column - v.scherm.x) * v.cel_b, 0).adjusted(0, 0, (count - 1) * v.cel_b, 0)
+
+
+def _looks(place: QRectF) -> tuple[str, float]:
+    """The surface of this place, and the contrast of its letters with it."""
+    colours = pixels(v.grab(place.toAlignedRect().adjusted(1, 1, -1, -1)).toImage())
+    surface = colours.most_common(1)[0][0]
+    return surface, max(ratio(colour, surface) for colour in colours)
+
+
+for _theme in ("light", "dark", *bugos_ui.CONTRAST_THEMES):
+    _strong = _theme in bugos_ui.CONTRAST_THEMES
+    bugos_ui.zet_thema(_theme == "dark", app, zwart=False, contrast=_theme if _strong else "")
+    for _own in ("systeem", "donker", "licht"):
+        w.zet("kleuren", _own)
+        v.setFocus()
+        v._cursor_aan = True
+        app.processEvents()
+        _page = w.palet()["achter"]
+        _seen = {"the letter under the cursor": _looks(_place(0, 1))}
+        v.treffers, v.treffer = v.scherm.zoek("needle"), 1
+        _seen["the word where Find is"] = _looks(_place(4, 6))
+        v.treffer = 0
+        _seen["another word that Find found"] = _looks(_place(4, 6))
+        v.wis_zoeken()
+        v._selectie = ((_row, 4), (_row, 10))
+        _seen["a word that you selected"] = _looks(_place(4, 6))
+        v._selectie = None
+        v._link = (_row, 4, 10, "https://example.org")
+        _line = max(ratio(colour, _page) for colour in pixels(v.grab(_place(4, 6).adjusted(0, v.cel_h - v.dun - 2, 0, 0).toAlignedRect()).toImage()))
+        v._link = None
+        _faint = {what: (surface, round(ratio(surface, _page), 1), round(clear, 1)) for what, (surface, clear) in _seen.items()
+                  if ratio(surface, _page) < (3 if _strong else 1.15) or clear < (6 if _strong else 3.5)}
+        klopt(v.hasFocus() and not _faint and _line >= 3,
+              f"B721: {_theme}, terminal {_own}: the cursor, the selection, what Find found and the line under a link are clear"
+              f" ({_faint or 'all'}, line {_line:.1f}:1)")
+w.zet("kleuren", "systeem")
+bugos_ui.zet_thema(False, app, contrast="")
 
 # Tabbladen.
 v2 = w.nieuw()

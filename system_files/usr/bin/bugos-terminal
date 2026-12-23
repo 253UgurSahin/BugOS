@@ -838,11 +838,8 @@ class Veld(QWidget):
         p.fillRect(self.rect(), self._kleur(achter))
         boven = self.zicht_id()
         sel = self.selectie()
-        sel_kleur = QColor(K["accent"])
-        sel_kleur.setAlpha(80 if bugos_ui.DONKER or self.venster.donker() else 60)
-        zoek_kleur = QColor(K["accent"])
-        zoek_kleur.setAlpha(70)
-        nu_kleur = QColor(K["accent"])
+        marks = self.venster.marks()
+        accent = self._kleur(self.venster.accent()[0])
         treffers_per_regel: dict[int, list[tuple[int, int, bool]]] = {}
         for i, (first, b, en) in enumerate(self.treffers):
             if boven - en <= first < boven + s.rijen:        # (it can start above what you see, and run on into it)
@@ -867,9 +864,7 @@ class Veld(QWidget):
                         eind = rechts     # tot de rand, zoals een balk in htop of mc
                     p.fillRect(QRectF(links, y, eind - links, self.cel_h), a)
             # 2. zoeken en kiezen
-            for b, en, nu in treffers_per_regel.get(rid, []):
-                p.fillRect(QRectF(self.marge + b * self.cel_b, y, (en - b) * self.cel_b, self.cel_h),
-                           nu_kleur if nu else zoek_kleur)
+            over = [(b, en, marks["here" if nu else "found"]) for b, en, nu in treffers_per_regel.get(rid, [])]
             if sel is not None:
                 (r1, k1), (r2, k2) = sel
                 if self._blok:
@@ -878,8 +873,9 @@ class Veld(QWidget):
                     van = k1 if (rid == r1 or self._blok) else 0
                     tot = k2 if (rid == r2 or self._blok) else s.kolommen
                     if tot > van:
-                        p.fillRect(QRectF(self.marge + van * self.cel_b, y, (tot - van) * self.cel_b, self.cel_h),
-                                   sel_kleur)
+                        over.append((van, tot, marks["selected"]))
+            for van, tot, (vlak, _ink) in over:
+                p.fillRect(QRectF(self.marge + van * self.cel_b, y, (tot - van) * self.cel_b, self.cel_h), vlak)
             # 3. de letters
             for (x, tekst, st, w), (v, _a) in zip(stukken, kleuren):
                 if st.verborgen or tekst.isspace() and not (st.onder or st.door):
@@ -887,15 +883,21 @@ class Veld(QWidget):
                 if st.knipper and not self._cursor_aan and self.hasFocus():
                     continue
                 links = self.marge + x * self.cel_b
-                for nu in treffers_per_regel.get(rid, []):
-                    if nu[2] and nu[0] <= x < nu[1]:
-                        v = self._kleur(K["accent_tekst"])
                 self._teken_tekst(p, links, y, tekst, st, w, v)
+                for van, tot, (vlak, ink) in over:      # (on a solid surface: that part once more, in the colour that goes with it)
+                    van, tot = max(van, x), min(tot, x + w)
+                    if ink is not None and van < tot:
+                        place = QRectF(self.marge + van * self.cel_b, y, (tot - van) * self.cel_b, self.cel_h)
+                        p.save()
+                        p.setClipRect(place)
+                        p.fillRect(place, vlak)
+                        self._teken_tekst(p, links, y, tekst, st, w, ink)
+                        p.restore()
             # Een adres onder de muis: onderstreept in het accent.
             if rid in link:
                 b, en = link[rid]
                 p.fillRect(QRectF(self.marge + b * self.cel_b, y + self.cel_h - self.dun - 1,
-                                  (en - b) * self.cel_b, self.dun), self._kleur(K["accent"]))
+                                  (en - b) * self.cel_b, self.dun), accent)
         self._teken_cursor(p, pal)
         p.end()
 
@@ -991,7 +993,7 @@ class Veld(QWidget):
         r = self._cursor_rect()
         if r.bottom() <= 0 or r.top() >= self.height():
             return
-        accent = self._kleur(K["accent"])
+        accent, ink = map(self._kleur, self.venster.accent())
         if not self.hasFocus():
             p.setPen(QPen(accent, 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1007,7 +1009,7 @@ class Veld(QWidget):
             if rg is not None and s.x < len(rg.tekens) and rg.tekens[s.x] not in ("", " "):
                 st = rg.stijlen[s.x]
                 p.setFont(self.letters[(st.vet, st.schuin)])
-                p.setPen(self._kleur(K["accent_tekst"]))
+                p.setPen(ink)
                 p.drawText(QPointF(r.left(), r.top() + self.basis), rg.tekens[s.x])
         elif vorm == "lijn":
             p.fillRect(QRectF(r.left(), r.bottom() - dik, r.width(), dik), accent)
@@ -1206,6 +1208,28 @@ class Terminal(QWidget):
             # True black: the terminal is pure black too, like every other surface.
             pal = {**pal, "achter": bugos_ui.ZWART["achter"]}
         return pal
+
+    def accent(self) -> tuple[str, str]:
+        """The accent colour on the surface of the terminal, and the colour of a letter on it. The terminal can be dark while BugOS is light,
+        and the accent colour of a contrast theme only goes with the surfaces of that theme."""
+        if self.donker() == bugos_ui.DONKER:
+            return K["accent"], K["accent_tekst"]
+        if bugos_ui.CONTRAST:
+            return self.palet()["voor"], self.palet()["achter"]
+        own = bugos_ui.thema_kleuren(self.donker(), False)
+        return own["accent"], own["accent_tekst"]
+
+    def marks(self) -> dict[str, tuple[QColor, QColor | None]]:
+        """What you selected, the words that Find found and the one where it is: their surface, and the colour of the letters on it (None:
+        their own). In a contrast theme all three are solid (B721)."""
+        accent, ink = (QColor(c) for c in self.accent())
+        if bugos_ui.CONTRAST:
+            page, letters, found = (QColor(c) for c in (self.palet()["achter"], self.palet()["voor"], self.palet()["ansi"][11]))
+            return {"selected": (letters, page), "found": (found, page), "here": (accent, ink)}
+        soft = [QColor(accent), QColor(accent)]
+        soft[0].setAlpha(80 if self.donker() else 60)
+        soft[1].setAlpha(70)
+        return {"selected": (soft[0], None), "found": (soft[1], None), "here": (accent, ink)}
 
     def balk_tokens(self) -> dict[str, str] | None:
         """The colour tokens of the title bar: those of the terminal's own theme, so the bar is one surface with the
