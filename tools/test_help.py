@@ -685,6 +685,18 @@ def wacht(tot, seconden: float = 10) -> bool:
 
 
 page = venster.paginas["troubleshoot"]
+# 1.5 s after a fix the page looks again. What a test does next waits for it, or that check comes in the middle of it.
+_looks, _look_again = [], page.look_again
+page.look_again = lambda: (_looks.append(1), _look_again())
+
+
+def _looked_again() -> bool:
+    """Has the page looked once more since the last time you asked?"""
+    done = wacht(lambda: _looks and not page.bezig and not page.fixes, 30)
+    _looks.clear()
+    return done
+
+
 klopt(venster.open_blad() is page and mod.GROEP_VAN["troubleshoot"].sleutel == "systeem",
       "page: 'bugos-settings troubleshoot' opens Updates and system > Troubleshoot")
 _sys_pages = [k.sleutel for k in next(g for g in mod.GROEPEN if g.sleutel == "systeem").paginas]
@@ -773,6 +785,7 @@ klopt(time.monotonic() - begin < 0.3 and not knop.isEnabled() and knop.text() ==
 klopt(wacht(lambda: gerepareerd == [1] and page.status_row.titel.text() == "No problems found", 15)
       and not page.problemen.isVisibleTo(venster),
       f"page: after the fix it checks again: 'No problems found', no Problems section ({page.status_row.titel.text()})")
+_looked_again()
 gerepareerd.clear()
 ts.CONTROLES = [lambda: ts.Uitslag("Sound", ts.PROBLEEM, "Muted", boem, "Unmute")]
 page.ververs()
@@ -780,7 +793,7 @@ wacht(lambda: not page.bezig)
 eerste_knop().click()
 klopt(wacht(lambda: page.melding.tekst.text() == "Couldn't fix it.") and "fix failed: RuntimeError" in journal(),
       f"page: a fix that fails says \"Couldn't fix it.\", the detail goes to the journal ({page.melding.tekst.text()})")
-wacht(lambda: not page.bezig and not page.fixes, 5)
+_looked_again()
 # A fix that reports its own failure (a refused password, the helper said no): its sentence in the error style,
 # never as a green success toast. The real fix, with pkexec answering 126 (Cancel in the polkit dialog).
 page.melding.hide()
@@ -794,7 +807,7 @@ klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "C
       and page.melding.property("soort") == "fout",
       f"page: a fix that returns its failure is shown as an error ({page.melding.tekst.text()!r}, "
       f"{page.melding.property('soort')!r})")
-wacht(lambda: not page.bezig and not page.fixes, 5)
+_looked_again()
 page.melding.hide()
 ts.CONTROLES = [lambda: ts.Uitslag("Storage", ts.LET_OP, "Low on space", lambda: "Freed 3 GB", "Free up space")]
 page.ververs()
@@ -802,7 +815,7 @@ wacht(lambda: not page.bezig)
 eerste_knop().click()
 klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB")
       and page.melding.property("soort") == "goed", "page: a fix that worked: its sentence in the success style")
-wacht(lambda: not page.bezig and not page.fixes, 5)
+_looked_again()
 # B291: most fixes give no answer. When the next check still says the same, the page says that it did not work; not after a
 # button that opens a program, and not when the fix helped.
 def _after_fix(fix, still: bool) -> tuple[str, str]:
@@ -814,9 +827,7 @@ def _after_fix(fix, still: bool) -> tuple[str, str]:
     wacht(lambda: not page.bezig)
     now[0] = "Muted" if still else "Working"
     eerste_knop().click()
-    wacht(lambda: page.fixes, 2)
-    wacht(lambda: not page.fixes, 5)
-    wacht(lambda: eerste_knop().text() == "Unmute", 5)
+    _looked_again()
     return page.laatste[0].tekst, "" if page.melding.isHidden() else page.melding.tekst.text()
 
 
@@ -876,7 +887,7 @@ _answer[0] = True
 eerste_knop().click()
 klopt(wacht(lambda: page.melding.isVisible() and page.melding.tekst.text() == "Freed 3 GB") and _run == [1],
       f"B287 page: yes runs it, once ({_run})")
-wacht(lambda: not page.bezig and not page.fixes, 5)
+_looked_again()
 echt()
 
 # A fix that belongs to another page opens it here: Apps > Repair opens My apps > that app > Advanced options.
