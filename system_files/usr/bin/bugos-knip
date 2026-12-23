@@ -1753,6 +1753,20 @@ class Notices:
             self.pending[note_id] = pad
         return note_id
 
+    def not_opened(self, pad: Path) -> None:
+        """You asked for the editor on this picture, and it cannot be opened: tell why."""
+        from bugos_files_links import silent_text      # (only here: snipping must start fast)
+        found = ask(pad, patience=ANSWER)
+        if no_answer(found):
+            why = silent_text([pad])
+        elif isinstance(found, FileNotFoundError):
+            why = t("'{name}' is niet gevonden.\nHet bestand is misschien verplaatst of verwijderd.",
+                    "'{name}' was not found.\nThe file may have been moved or deleted.").format(name=pad.name)
+        else:
+            why = t("'{name}' is geen afbeelding.", "'{name}' is not a picture.").format(name=pad.name)
+        self.notifier.notify(t("Knipprogramma", "Snipping Tool"), t("Openen lukte niet", "Could not open"), why,
+                             {"desktop-entry": "bugos-knip"}, [])
+
     def on_action(self, note_id: int, key: str) -> None:
         pad = self.pending.pop(note_id, None)
         if pad is None:
@@ -1870,7 +1884,8 @@ def snipping() -> bool:
 
 def bewerk(pad: Path) -> Bewerker | None:
     """Open the editor on a picture (bugos-knip --bewerk PATH, and a click on the 'Screenshot' notification). An
-    editor that already shows that file comes to the front instead. None when the file is not a picture (any more)."""
+    editor that already shows that file comes to the front instead. None when the file is not a picture (any more): then a
+    notification says why."""
     pad = Path(pad)
     for bw in BEWERKERS:
         if bw.pad == pad and bw.isVisible():
@@ -1879,6 +1894,7 @@ def bewerk(pad: Path) -> Bewerker | None:
     bw = Bewerker()
     if not bw.open_file(pad):
         print(f"bugos-knip: cannot open {pad}", file=sys.stderr)
+        notices().not_opened(pad)
         bw.deleteLater()
         return None
     BEWERKERS.append(bw)

@@ -856,7 +856,17 @@ klopt(_bw is not None and _bw.isVisible() and _bw.pad == _file and _bw in knip.B
       "bewerk(PATH) (bugos-knip --bewerk PATH) opens the editor on that file")
 klopt(knip.bewerk(_file) is _bw, "... and a second time brings that same editor to the front")
 _bw.close()
+_told = knip.ACTIEF["notices"] = knip.Notices(FakeNotifier(43))
 klopt(knip.bewerk(TMP / "bestaat-niet.png") is None, "bewerk() of a file that is not a picture: no editor")
+(TMP / "tekst.png").write_text("geen plaatje")
+knip.bewerk(TMP / "tekst.png")
+_told.pending[43] = _m / "weg.png"
+_told.notifier.action_invoked.emit(43, "edit")
+_said = [(*card[1:3], card[4]) for card in _told.notifier.cards]
+_gone = "is niet gevonden.\nHet bestand is misschien verplaatst of verwijderd."
+klopt(_said == [("Openen lukte niet", f"'{_name}' {_why}", []) for _name, _why in (
+          ("bestaat-niet.png", _gone), ("tekst.png", "is geen afbeelding."), ("weg.png", _gone))] and not _told.pending,
+      f"B714: ... and you hear why, also after a click on the card of a snip that is gone ({_said})")
 
 # Closed right after drawing (sooner than the 0.4 s save): the stroke is saved and copied all the same.
 _quick = TMP / "quick.png"
@@ -1069,6 +1079,10 @@ wacht(600)
 _label = (_bw.toast.isVisible(), _bw.toast.vink.isVisible(), _bw.melding.text())
 klopt(_label == (True, False, "Gekopieerd (bewaren lukte niet; kies Opslaan als…)") and not _nas.questions and _times[-1] < 0.5
       and red_lines(QApplication.clipboard().image(), 30) == [True], f"B709: ... and in the editor too ({_label}, {_nas.questions})")
+_notifier.cards.clear()
+timed(lambda: knip.bewerk(_there / "weg.png"))
+_said = [card[2] for card in _notifier.cards]
+klopt(_said == ["'weg.png' staat op een schijf die niet reageert."] and _times[-1] < 0.5, f"B714: ... and a click on its card ({_said})")
 _begin: list[str] = []
 _elsewhere = [str(TMP / "nas" / "zelf.png"), str(TMP / "hier.png")]
 sys.modules["bugos_kiezer"] = types.SimpleNamespace(bewaar_als=lambda _p, _t, begin, *_a, **_k: _begin.append(begin) or _elsewhere[0])

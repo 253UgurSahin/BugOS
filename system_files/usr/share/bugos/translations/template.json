@@ -56,6 +56,7 @@
   "'{name}' goes to the trash. You can restore it from there.": "",
   "'{name}' is already in that folder. Replace it?": "",
   "'{name}' is no longer there.": "",
+  "'{name}' is not a picture.": "",
   "'{name}' is not empty, so it stays.": "",
   "'{name}' is not here (any more). Maybe it was moved or deleted.": "",
   "'{name}' is on a drive that is not responding.": "",
