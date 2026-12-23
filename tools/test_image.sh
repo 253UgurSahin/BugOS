@@ -864,9 +864,8 @@ for a in "Window Maximize" "Window Restore" "Window Quick Tile Top" "Window Quic
     "Walk Through Windows" "Window Close"; do
     klopt 'strings -a /usr/lib64/libkwin.so.6 | grep -qxF "$a"' "sneltoetsen: KWin kent de actie '$a'"
 done
-for a in "BugOS Task View"; do
-    klopt 'grep -qF "name: \"$a\"" /usr/share/kwin/effects/bugos_overview/contents/ui/main.qml' "sneltoetsen: the overview has the action '$a' (Win+Tab)"
-done
+a="BugOS Task View"
+klopt 'grep -qF "name: \"$a\"" /usr/share/kwin/effects/bugos_overview/contents/ui/main.qml' "sneltoetsen: the overview has the action '$a' (Win+Tab)"
 for a in "activate application launcher" "show dashboard"; do
     klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
 done
