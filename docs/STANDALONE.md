@@ -21,10 +21,10 @@ Wayland-protocollen praat.
 
 ## Hoe de schil in elkaar zit
 
-- **`bugos-shell`**: een klein C++-programma (Qt 6) dat de QML van de schil laadt. C++ en geen Python, omdat KWin de
-  vensterlijst (`org_kde_plasma_window_management`) alleen geeft aan een programma dat het herkent aan zijn eigen
-  uitvoerbare bestand (`X-KDE-Wayland-Interfaces` in `bugos-shell.desktop`). Een Python-script is voor KWin gewoon
-  `python3`.
+- **`bugos-shell`**: a small C++ program (Qt 6) that loads the QML of the shell. C++ and not Python, because KWin before
+  6.8 gave the list of windows (`org_kde_plasma_window_management`) only to a program that it knew by its own executable
+  (`X-KDE-Wayland-Interfaces` in `bugos-shell.desktop`), and for KWin every Python script is `python3`. KWin 6.8 gives it
+  to every program that is not in a sandbox. The list in the file stays: it says what the shell uses.
 - **De QML** staat in `/usr/share/bugos/shell/`. Het startmenu en het snelmenu zijn **dezelfde** `StartMenu.qml` en
   `QuickMenu.qml` als in de Plasma-versie: alleen de dunne lijm eromheen is nieuw.
 - **De gegevens** komen, net als nu, van `bugos-start-data` (apps, favorieten, snelmenu-status).
@@ -179,8 +179,8 @@ Wayland-protocollen praat.
        button to the next while a card is open: the next one at once. Leaving the button and the card for 300 ms
        closes it; pressing the button or opening a menu puts it away. A pinned app without windows gets its name as
        a tooltip instead. The live picture is KDE's own way, as in Plasma's task manager: `ScreencastingRequest`
-       (libtaskmanager) asks KWin to stream the window over PipeWire (`zkde_screencast_unstable_v1`, which KWin only
-       offers to programs that list it in `X-KDE-Wayland-Interfaces`, see `bugos-shell.desktop`), and
+       (libtaskmanager) asks KWin to stream the window over PipeWire (`zkde_screencast_unstable_v1`, one of the
+       `X-KDE-Wayland-Interfaces` in `bugos-shell.desktop`), and
        `PipeWireSourceItem` (kpipewire, `packages.txt`) shows it at the window's own pixels. That part is a file of its
        own behind a Loader (`LiveThumbnail.qml`), like the app icon (`AppIcon.qml`, Kirigami): if a module is
        missing, only that file fails and the card shows the app icon large; the shell always loads. A minimized

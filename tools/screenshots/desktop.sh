@@ -144,7 +144,7 @@ bureaublad_tonen() {  # scene
         # Virtueel scherm van 2560x1600 op schaal 2 (net als de andere foto's). De bouwcomputer heeft geen
         # grafische kaart: KWIN_DRM_DEVICES wijst naar iets dat geen kaart is, en dan neemt KWin zijn
         # software-tekenaar (llvmpipe) — zo draaien KDE's eigen tests ook.
-        # KWIN_WAYLAND_NO_PERMISSION_CHECKS: zodat ook ons eigen fotoscriptje een schermfoto mag vragen.
+        # KWIN_WAYLAND_NO_PERMISSION_CHECKS: KWin before 6.8 let only Spectacle take a picture of the screen.
         # BUGOS_PHOTO_SIZE (for example 2880x1800, the website's hero) picks another screen size.
         local size="${BUGOS_PHOTO_SIZE:-2560x1600}"
         stap "KWin starten met een virtueel scherm van $size op schaal 2 (tekenen met de processor)"

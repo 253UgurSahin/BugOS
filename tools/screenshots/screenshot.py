@@ -5,7 +5,7 @@ Draait in het BugOS-beeld, binnen een KWin-sessie. KWin schrijft de ruwe beeldpu
 pijp; wij maken er een PNG van (zonder extra bibliotheken).
 
 Gebruik:  python3 screenshot.py <uit.png>
-KWin moet gestart zijn met KWIN_WAYLAND_NO_PERMISSION_CHECKS=1, anders mag alleen Spectacle dit.
+KWin before 6.8 only allowed this to Spectacle, unless it was started with KWIN_WAYLAND_NO_PERMISSION_CHECKS=1.
 """
 
 import os

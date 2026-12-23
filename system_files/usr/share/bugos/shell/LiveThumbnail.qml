@@ -1,8 +1,8 @@
 // The live picture of one window in a window preview (WindowPreview.qml), as in Plasma's own task manager
 // (plasma-desktop, applets/taskmanager PipeWireThumbnail.qml): ScreencastingRequest asks KWin to stream the window
-// (the Wayland protocol zkde_screencast_unstable_v1; KWin only offers it to bugos-shell because bugos-shell.desktop
-// lists it in X-KDE-Wayland-Interfaces) and PipeWireSourceItem (kpipewire) shows that stream, scaled to fit with its
-// own aspect ratio, sharp at any screen scale because the stream has the window's real pixels.
+// (the Wayland protocol zkde_screencast_unstable_v1; KWin before 6.8 only offered it to a program that lists it in its
+// .desktop file) and PipeWireSourceItem (kpipewire) shows that stream, scaled to fit with its own aspect ratio, sharp
+// at any screen scale because the stream has the window's real pixels.
 //
 // A file of its own, loaded by a Loader: if org.kde.pipewire or ScreencastingRequest is missing, only this file fails
 // to load, and the preview shows the app icon instead. The stream lives exactly as long as this item: the card goes

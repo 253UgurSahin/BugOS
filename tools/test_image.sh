@@ -935,9 +935,9 @@ klopt '[ -f /usr/share/bugos/shell/ControllerOverlay.qml ] && grep -q "ID_INPUT_
 # Add my other games to Steam: the backend, and its sign-in service and launch path unit for every user.
 klopt '[ -x /usr/libexec/bugos-steam-shortcuts ] && [ "$(systemctl --global is-enabled bugos-steam-shortcuts.service 2>/dev/null)" = enabled ] && [ "$(systemctl --global is-enabled bugos-steam-games.path 2>/dev/null)" = enabled ] && [ -f /usr/lib/systemd/user/bugos-steam-shortcuts-wait.service ]' \
     "Console mode: Add my other games to Steam has its backend, sign-in service, launch path unit and the unit that waits for Steam"
-# Window previews on the taskbar (WindowPreview.qml, LiveThumbnail.qml): KWin only streams a window to bugos-shell when
-# its .desktop file lists the screencast protocol; the live picture needs kpipewire's QML module and libtaskmanager's
-# ScreencastingRequest. Without them the previews still work, with the app icon in place of the live picture.
+# Window previews on the taskbar (WindowPreview.qml, LiveThumbnail.qml): the live picture needs kpipewire's QML module and
+# libtaskmanager's ScreencastingRequest. Without them the previews still work, with the app icon in place of the live picture.
+# KWin before 6.8 only streamed a window to a program whose .desktop file lists the screencast protocol; the list stays.
 klopt 'grep -q "^X-KDE-Wayland-Interfaces=.*zkde_screencast_unstable_v1" /usr/share/applications/bugos-shell.desktop && [ -f /usr/lib64/qt6/qml/org/kde/pipewire/qmldir ] && grep -rqa ScreencastingRequest /usr/lib64/qt6/qml/org/kde/taskmanager/' \
     "schil: live window thumbnails: KWin's screencast protocol for bugos-shell, org.kde.pipewire (kpipewire) and ScreencastingRequest are there"
 klopt '[ -f /usr/share/bugos/shell/WindowPreview.qml ] && [ -f /usr/share/bugos/shell/LiveThumbnail.qml ] && [ -f /usr/share/bugos/shell/AppIcon.qml ]' "schil: the window previews are there"
