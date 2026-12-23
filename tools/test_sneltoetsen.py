@@ -101,6 +101,7 @@ KDE_683 = {
     ("kwin", "Window Close"): {"Alt+F4"},
     ("kwin", "Show Desktop"): {"Meta+D"},
     ("kwin", "Walk Through Windows"): {"Alt+Tab", "Meta+Tab"},
+    ("kwin", "BugOS Task View"): {"Meta+Tab"},          # (BugOS's own overview; KWin's switcher is first and has the key)
     ("kwin", "Window to Next Screen"): {"Meta+Shift+Right"},
     ("kwin", "Window to Previous Screen"): {"Meta+Shift+Left"},
     ("kwin", "Switch One Desktop to the Left"): {"Meta+Ctrl+Left"},
@@ -300,8 +301,8 @@ if _regels_blok:
         if len(delen) == 5:
             REGELS.append({"id": delen[0], "onderdeel": delen[1], "actie": delen[2],
                            "kde": [x for x in delen[3].split(",") if x], "bugos": [x for x in delen[4].split(",") if x]})
-klopt(len(REGELS) == 14 and len({r["id"] for r in REGELS}) == len(REGELS),
-      f"B2: 14 regels in stap 8, elk met een eigen id ({[r['id'] for r in REGELS]})")
+klopt(len(REGELS) == 16 and len({r["id"] for r in REGELS}) == len(REGELS),
+      f"B2: 16 regels in stap 8, elk met een eigen id ({[r['id'] for r in REGELS]})")
 klopt(all("'" not in r["onderdeel"] + r["actie"] and '"' not in r["onderdeel"] + r["actie"] for r in REGELS),
       "B2: geen aanhalingstekens in de namen (ze gaan tussen enkele aanhalingstekens naar D-Bus)")
 _onbekend = sorted({t for r in REGELS for t in r["kde"] + r["bugos"] if t not in SNELTOETS_CODE})
@@ -309,6 +310,9 @@ klopt(not _onbekend, f"B2: elke toets uit de regels heeft een code ({_onbekend})
 _anders = {r["id"]: (sorted(r["kde"]), sorted(KDE_683.get((r["onderdeel"], r["actie"]), {"?"})))
            for r in REGELS if set(r["kde"]) != KDE_683.get((r["onderdeel"], r["actie"]))}
 klopt(not _anders, f"B2: de 'toetsen van KDE' in elke regel zijn echt die van KWin en Plasma 6.8.3 (VM) ({_anders})")
+_overview = lees(ROOT / "system_files/usr/share/kwin/effects/bugos_overview/contents/ui/main.qml")
+klopt(re.search(r'name: "BugOS Task View"\n[^\n]*\n\s*sequence: "Meta\+Tab"', _overview) is not None,
+      "B2: the overview of BugOS asks KWin for Win+Tab, by the name in step 8 (B751)")
 # Een toets die een regel erbij zet, moet vrij zijn: niet in de KDE-toetsen van een latere regel of van een andere
 # actie die KDE kent (anders blijft die regel steeds wachten), of eerder vrijgemaakt door een vorige regel.
 _volgorde = []
@@ -506,6 +510,11 @@ if REGELS and shutil.which("bash"):
         klopt(_volg.index("['kwin','Window Quick Tile Top','kwin','Window Quick Tile Top']")
               < _volg.index("['kwin','Window Maximize','kwin','Window Maximize']"),
               "B3: Win+pijl omhoog gaat eerst van de bovenste helft af, en dan pas naar maximaliseren")
+        # KWin gives a key to the first that asks, and that is its own switcher: Win+Tab never opened Task view (B751).
+        _tab = [g for g in k.gezet() if "Walk Through Windows'" in g[0] or "BugOS Task View" in g[0]]
+        klopt([(g[0].split("'")[3], g[1]) for g in _tab] == [("Walk Through Windows", "[([150994945, 0, 0, 0],)]"),
+                                                             ("BugOS Task View", "[([285212673, 0, 0, 0],)]")],
+              f"B3: Win+Tab leaves the window switcher (Alt+Tab stays), and then Task view asks for it again ({_tab})")
         # B4: nog een keer inloggen: wat klaar is, wordt niet meer bekeken; alleen Ctrl+F12 nog (bestaat nog niet).
         u = k.draai()
         _vraag = [a for a in k.log() if any(x.startswith("org.kde.KGlobalAccel.") for x in a)]
@@ -774,7 +783,7 @@ for label, soort, wat in KAART:
     elif soort == "kde":
         onderdeel, actie, toetsen = wat
         klopt(set(toetsen) <= KDE_683.get((onderdeel, actie), set())
-              and not any(t in r["kde"] for r in REGELS for t in toetsen),
+              and all((t in r["kde"]) == (t in r["bugos"]) for r in REGELS for t in toetsen),
               f"D1: {label}: KDE's eigen {onderdeel} / {actie} ({toetsen}), en stap 8 komt er niet aan")
     else:
         # Niemand heeft hem nog: geen KDE-sneltoetsbestand na de bouw, geen BugOS-app, en stap 8 haalt hem bij KWin of

@@ -307,6 +307,7 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Win+pijl links, Win+pijl rechts | Venster op de linker- of rechterhelft | KWin (standaard) |
 | Win+Shift+pijl links of rechts | Venster naar het andere scherm | KWin (standaard) |
 | Win+Ctrl+pijl links of rechts | Ander virtueel bureaublad | KWin (standaard) |
+| Win+Tab, Win+W | Task view: all open windows side by side, with search | `bugos_overview`; Win+Tab: bugos-panel stap 8 (`wisselaar`, `taakweergave`) |
 | Win+D | Bureaublad tonen | KWin (standaard) |
 | Win+L | Vergrendelen | KDE (standaard; je ziet het BugOS-vergrendelscherm) |
 | Win+plus, Win+min, Win+0 | Vergrootglas | KWin (standaard) |

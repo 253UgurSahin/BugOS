@@ -46,6 +46,9 @@ ACTIE="${2:-status}"
 #    actie van de Windows-toets zelf ('activate application launcher'): bugos-shell (en in de klassieke sessie Plasma)
 #    meldt die aan, en het startmenu zet bij elke keer openen de cursor in het zoekveld (StartMenu.qml).
 #    Spectacle's Win+R (opnemen) is al weg: style.sh, kde_sneltoetsen_uit.
+#  - Win+Tab opens Task view, the overview of BugOS, as in Windows. KWin gives a key to the first that asks for it, and
+#    that is its own window switcher (Alt+Tab and Win+Tab): the switcher lets go of it, then Task view asks again (a
+#    rule with twice the same keys).
 # Zo werkt het, net als stap 7: via kglobalaccel (zit in KWin) op D-Bus, bij elk inloggen, maar elke regel maar één
 # keer. Een regel verandert alleen iets als de toetsen nog precies die van KDE zijn: wie zelf iets anders koos (of de
 # toets leegmaakte), houdt dat. Wat klaar is (veranderd, al goed, of van jou) staat per regel in
@@ -74,6 +77,7 @@ declare -A SNELTOETS_CODE=(
     [Ctrl+F10]=83886137 [Meta+F10]=285212729 ["Launch (C)"]=16777390 [Ctrl+F12]=83886139
     [Meta+Up]=285212691 [Meta+Down]=285212693 [Meta+PgUp]=285212694 [Meta+Backspace]=285212675
     [Meta+R]=268435538 [Meta+S]=268435539 [Meta+Alt+S]=402653267 [Meta+Ctrl+Return]=352321540
+    [Alt+Tab]=150994945 [Meta+Tab]=285212673
 )
 
 # De regels, in deze volgorde: een toets moet vrij zijn voordat een latere regel hem neemt (eerst gaan Win+pijl
@@ -98,6 +102,8 @@ SNELTOETS_REGELS=(
     "terugzetten|kwin|Window Restore|Meta+Backspace|Meta+Down,Meta+Backspace"
     "startmenu-zoeken|plasmashell|activate application launcher|Meta,Alt+F1|Meta,Alt+F1,Meta+R,Meta+S"
     "schermlezer|org.kde.screenreader.desktop|toggleScreenReader|Meta+Alt+S|Meta+Alt+S,Meta+Ctrl+Return"
+    "wisselaar|kwin|Walk Through Windows|Alt+Tab,Meta+Tab|Alt+Tab"
+    "taakweergave|kwin|BugOS Task View|Meta+Tab|Meta+Tab"
 )
 SNELTOETSEN_KLAAR="$BUGOS_CONFIG/paneel-sneltoetsen-klaar"
 
@@ -186,7 +192,7 @@ sneltoetsen_windows() {
             # wil, of jouw keuze). Zonder heeft het onderdeel zich nog niet aangemeld: de volgende keer opnieuw.
             # (Ook als kglobalaccel niet antwoordt: dan is de uitkomst hier leeg.)
             [ -n "$(toetsen_van defaultShortcutKeys "$aid")" ] || continue
-        elif [ "$nu" = "$kde" ] && [ "$nu" != "$bugos" ]; then
+        elif [ "$nu" = "$kde" ]; then
             # Nog precies de toetsen van KDE: nu die van BugOS. Elke toets die erbij komt, moet vrij zijn; is er
             # één van een ander, dan nu niets veranderen en de volgende keer opnieuw kijken.
             vrij=1

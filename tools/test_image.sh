@@ -859,8 +859,13 @@ EOF
 klopt '[ -z "$bezet" ]' "sneltoetsen: geen ander programma heeft nog een toets van BugOS ${bezet:+($bezet)}"
 # De namen die bugos-panel stap 8 gebruikt, moeten in deze KWin en Plasma bestaan: anders doet die stap stilletjes
 # niets (KDE kan een actie een andere naam geven). KWin: gewone tekst in libkwin; Plasma: UTF-16 (QStringLiteral).
-for a in "Window Maximize" "Window Restore" "Window Quick Tile Top" "Window Quick Tile Bottom" "Switch to Desktop %1"; do
+# (Window Close: the shell listens to it, for Alt+F4 on the desktop.)
+for a in "Window Maximize" "Window Restore" "Window Quick Tile Top" "Window Quick Tile Bottom" "Switch to Desktop %1" \
+    "Walk Through Windows" "Window Close"; do
     klopt 'strings -a /usr/lib64/libkwin.so.6 | grep -qxF "$a"' "sneltoetsen: KWin kent de actie '$a'"
+done
+for a in "BugOS Task View"; do
+    klopt 'grep -qF "name: \"$a\"" /usr/share/kwin/effects/bugos_overview/contents/ui/main.qml' "sneltoetsen: the overview has the action '$a' (Win+Tab)"
 done
 for a in "activate application launcher" "show dashboard"; do
     klopt 'strings -a -el /usr/bin/plasmashell | grep -qxF "$a"' "sneltoetsen: Plasma kent de actie '$a'"
