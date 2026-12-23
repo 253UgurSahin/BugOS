@@ -757,6 +757,7 @@ class Fotos(QWidget):
         lay.addStretch(1)
         self.facts_area = schuifbaar(facts)
         self.facts_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.facts_area.setMinimumHeight(bugos_ui.px(24))   # and gives way before the buttons do, with a message above the photo
         facts.setAutoFillBackground(False)   # (setWidget switches it on)
         around.addWidget(self.facts_area, 1)
         buttons = QVBoxLayout()

@@ -441,7 +441,8 @@ _was, _long = w.size(), MAP / f"IMG_{'long_name_without_spaces_' * 3}.jpg"
 _long.write_bytes(camera)
 w._herlaad()
 w.toon(_long)
-for _height in (700, 480, w.minimumHeight()):
+for _height, _bar in ((700, False), (480, False), (w.minimumHeight(), False), (w.minimumHeight(), True)):
+    w.melding("Gedraaid, maar alleen op het scherm: deze foto mag je niet veranderen." if _bar else "")   # takes room too
     w.resize(900, _height)
     for _ in range(5):
         QTest.qWait(10)
@@ -450,8 +451,9 @@ for _height in (700, 480, w.minimumHeight()):
     _boxes = sorted((b.mapTo(w.info, QPoint(0, 0)).y(), b.height()) for b in _buttons)
     klopt(w.height() == _height and all(x.height() >= x.heightForWidth(x.width()) and x.sizeHint().width() <= x.width() for x in _words)
           and len(_boxes) == 2 and _boxes[0][0] + _boxes[0][1] < _boxes[1][0] and _boxes[1][0] + _boxes[1][1] < w.info.height(),
-          f"B722: Details in a window of {_height} px: every line is there completely, and the buttons are apart "
-          f"({w.height()}, {[(x.height(), x.heightForWidth(x.width())) for x in _words]}, {_boxes})")
+          f"B722: Details in a window of {_height} px{' with a message' if _bar else ''}: every line is there completely, "
+          f"and the buttons are apart ({w.height()}, {[(x.height(), x.heightForWidth(x.width())) for x in _words]}, {_boxes})")
+w.melding("")
 _long.unlink()
 w._herlaad()
 w.toon(MAP / "IMG_0010.jpg")
