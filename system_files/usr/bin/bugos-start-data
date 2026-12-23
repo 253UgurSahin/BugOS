@@ -59,7 +59,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
-from bugos_base import is_damaged, kde_write, nmcli_fields, visible_name  # noqa: E402
+from bugos_base import is_damaged, kde_write, nmcli_fields, note_text, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
 from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
@@ -143,25 +143,26 @@ def t(nl: str, en: str) -> str:
 # minutes, or for good. With one recent file there Start had no apps after signing in (B627). So every path that can be on such a drive
 # goes through look_in_time().
 LOOK_TIME = 2.0   # seconds that a drive gets
+OPEN_TIME = 10.0  # ... for what you open or drop: it can have been asleep
 # What is in these folders is on the computer itself.
 OWN_FOLDERS = ("/usr/", "/opt/", "/var/lib/flatpak/", f"{HOME}/.local/share/flatpak/")
 
 
-def look_in_time(looks: list[tuple]) -> Iterator:
+def look_in_time(looks: list[tuple], seconds: float = LOOK_TIME) -> Iterator:
     """Start looking now, look(path) for every (look, path), and give what they return (something for JSON), in the same order.
-    None: no answer within LOOK_TIME.
+    None: no answer in time.
 
     Another process looks: a wait in the kernel can hold up the end of a program as well (on a FUSE drive not even SIGKILL ends it)."""
-    until = time.monotonic() + LOOK_TIME
+    until = time.monotonic() + seconds
     read, write = os.pipe()
     with contextlib.suppress(OSError):   # (no room for another process: then nothing answers)
         if looks and not os.fork():
-            _look(looks, write)
+            _look(looks, write, seconds)
     os.close(write)
     return _in_order(len(looks), read, until)
 
 
-def _look(looks: list[tuple], out: int) -> None:
+def _look(looks: list[tuple], out: int, seconds: float) -> None:
     """The process that looks: a line [number, answer] for each. A thread for every folder, and for every link: that can lead to
     another drive. It never returns."""
     try:
@@ -170,7 +171,7 @@ def _look(looks: list[tuple], out: int) -> None:
         for fd in range(3):   # whoever reads what this program prints would wait for us
             os.dup2(nowhere, fd)
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # nobody reads the answers any more: stop
-        signal.alarm(int(LOOK_TIME) + 1)   # nor does anybody wait this long
+        signal.alarm(int(seconds) + 1)   # nor does anybody wait this long
         writing, threads = threading.Lock(), []
 
         def start(work, *args) -> None:
@@ -193,7 +194,7 @@ def _look(looks: list[tuple], out: int) -> None:
         def folder(path: str, files: list[tuple]) -> None:
             with _alone(path):
                 for file in files:
-                    if os.path.islink(file[2]):
+                    if file[1] is not os.path.lexists and os.path.islink(file[2]):
                         start(link, *file)
                     else:
                         one(*file)
@@ -243,10 +244,28 @@ def _in_order(count: int, read: int, until: float) -> Iterator:
         os.close(read)
 
 
-def not_answering(paths: Iterable[str]) -> set[str]:
-    """Those of these paths that are on a drive that does not answer."""
+def not_answering(paths: Iterable[str], seconds: float = LOOK_TIME, look=os.path.exists) -> set[str]:
+    """Those of these paths that are on a drive that does not answer. With look=os.path.lexists: a shortcut itself, not where it leads to."""
     paths = [p for p in dict.fromkeys(paths) if p.startswith("/") and not p.startswith(OWN_FOLDERS)]
-    return {p for p, there in zip(paths, look_in_time([(os.path.exists, p) for p in paths])) if there is None}
+    return {p for p, there in zip(paths, look_in_time([(look, p) for p in paths], seconds)) if there is None}
+
+
+def why_not(path: str) -> str:
+    """Why this file cannot be opened, in the words of Files; "": as far as anybody can see, it can (B679)."""
+    def error(path: str) -> int:
+        try:
+            os.stat(path)
+        except OSError as e:
+            return e.errno
+        return 0
+
+    if not path.startswith("/") or path.startswith(OWN_FOLDERS) or (found := next(look_in_time([(error, path)], OPEN_TIME))) == 0:
+        return ""
+    from bugos_files_links import silent_text, why_nowhere  # noqa: PLC0415  (PySide6: only when it is needed)
+    if found is None:
+        return silent_text([path])
+    return why_nowhere(path) or (t("'{name}' is er niet meer.", "'{name}' is no longer there.").format(name=os.path.basename(path))
+                                 if found == errno.ENOENT else "")
 
 
 def app_mappen() -> list[Path]:
@@ -2112,18 +2131,24 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
     from bugos_files_acties import (  # noqa: PLC0415  (PySide6: alleen laden als het nodig is)
         KopieFout, achter_uitleg, kopieer_een, leesbare_fout, with_counts,
     )
+    from bugos_files_links import silent_text  # noqa: PLC0415
     doel, verplaats = Path(doelmap), soort == "verplaats"
     uit: dict = {"nieuw": [], "fouten": []}
     achter: list = []
     fout = ""
-    if not doel.is_dir():
-        fout = t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).").format(naam=doel.name)
+    away = bool(not_answering([doelmap], OPEN_TIME))
+    if away or not doel.is_dir():
+        fout = silent_text([doelmap]) if away else \
+            t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).").format(naam=doel.name)
         uit["fouten"].append({"pad": doelmap, "reden": fout})
         bronnen = []
+    silent = not_answering(bronnen, OPEN_TIME, os.path.lexists)
     for b in bronnen:
         bron = Path(b)
         try:
-            if not bron.is_absolute() or not (bron.exists() or bron.is_symlink()):
+            if b in silent:
+                raise ValueError(silent_text([b]))
+            if not bron.is_absolute() or not os.path.lexists(bron):
                 raise ValueError(t("'{name}' is er niet meer.", "'{name}' is no longer there.").format(name=bron.name))
             nieuw = kopieer_een(bron, doel, verplaats, achter, stop=lambda: False)   # (the way Files does it)
             if nieuw is not None:
@@ -2169,6 +2194,11 @@ def to_trash(paths: list[str]) -> dict:
 
 
 def main(args: list[str]) -> int:
+    if len(args) == 2 and args[0] in ("--start", "--open") and (reason := why_not(args[1])):
+        with contextlib.suppress(OSError):
+            subprocess.run(["notify-send", "--app-name=BugOS", "--icon=bugos-files", t("Openen lukte niet", "Could not open"),
+                            note_text(reason)], check=False)
+        return 1
     if len(args) == 2 and args[0] == "--start":
         start(args[1])
         return 0

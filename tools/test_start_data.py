@@ -587,7 +587,10 @@ def silent(real, follows):
         return real(path, *a, **k)
     return ask
 for name in ("lstat", "readlink", "stat", "access", "listdir", "scandir", "open"):
-    setattr(os, name, silent(getattr(os, name), name not in ("lstat", "readlink")))
+    real = getattr(os, name)
+    setattr(os, name, silent(real, name not in ("lstat", "readlink")))
+    if real in os.supports_follow_symlinks:   # (shutil looks there)
+        os.supports_follow_symlinks.add(getattr(os, name))
 builtins.open = io.open = silent(open, True)
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
@@ -672,6 +675,65 @@ klopt(_now629 == _seen627, f"B629: a pinned folder with such a name is not shown
                                  "runpy.run_path(sys.argv[0], run_name='__main__')\n")
 _now629 = _start627(str(TMP / "odd_user.py"))
 klopt(_now629 == _seen627, f"B629: your own full name with such a byte ({_now629})")
+
+# B679: opening what is on a drive that does not answer (a shortcut on the desktop to a network drive that is off) did nothing for good, and
+# so did dropping something in such a folder. What cannot be opened says why now, in the words of Files; so does a shortcut that leads
+# nowhere (KDE's program for opening files has a window of its own for that).
+_desk679, _to679 = _home627 / "Bureaublad", TMP / "sent"
+(_desk679 / "Here").mkdir(parents=True)
+for _n679, _target679 in (("NAS", _nas / "Photos"), ("<b>Report.odt", "../gone/Report.odt"), ("round", "round"), ("letter", _here / "letter.odt"),
+                          ("Game.desktop", _nas / "link.desktop")):
+    (_desk679 / _n679).symlink_to(_target679)
+(_desk679 / "budget.ods").write_text("x")
+for _n679 in ("notify-send", "xdg-open", "kioclient"):
+    nep(_n679)
+
+
+def _run679(*do: str, silent: bool = False) -> subprocess.Popen:
+    env = dict(os.environ, HOME=str(_home627), PATH=f"{NEP}:{PAD}", LC_ALL="nl_NL.UTF-8", XDG_RUNTIME_DIR=str(_home627 / "run"))
+    return subprocess.Popen([sys.executable, *([str(_silent627)] if silent else []), str(SCRIPT), *do], stdout=subprocess.PIPE, text=True, env=env)
+
+
+def _said679(*running: subprocess.Popen) -> tuple[list[str], list[str]]:
+    """What these answered, and what they started. One that does not stop: "waits"."""
+    answers = []
+    for r in running:
+        try:
+            answers.append(r.communicate(timeout=20)[0].strip())
+        except subprocess.TimeoutExpired:
+            r.kill()
+            answers.append("waits")
+    time.sleep(0.3)   # (what is opened starts on its own)
+    started = sorted(logboek().replace("notify-send --app-name=BugOS --icon=bugos-files Openen lukte niet ", "says ").splitlines())
+    LOG.unlink(missing_ok=True)
+    return answers, started
+
+
+_said679()
+_drive_gone627.unlink()
+_open679 = _said679(_run679("--open", str(_desk679 / "NAS"), silent=True), _run679("--start", str(_desk679 / "Game.desktop"), silent=True),
+                    _run679("--naar-map", "verplaats", str(_desk679 / "NAS"), str(_desk679 / "budget.ods"), silent=True),
+                    _run679("--naar-map", "kopieer", str(_desk679 / "Here"), str(_nas / "report.odt"), str(_desk679 / "budget.ods"),
+                            str(_desk679 / "NAS"), silent=True))
+_drive_gone627.write_text("")
+klopt(_open679[1] == [f"says '{n}' staat op een schijf die niet reageert." for n in ("Game.desktop", "NAS")] and _open679[0][:2] == ["", ""],
+      f"B679: opening a shortcut to a drive that does not answer says so, and opens nothing ({_open679})")
+_drops679 = [json.loads(a) if a.startswith("{") else {} for a in _open679[0][2:]]
+klopt([(d.get("kop"), d.get("tekst"), len(d.get("nieuw", []))) for d in _drops679]
+      == [("Verplaatsen lukte niet", "'NAS' staat op een schijf die niet reageert.", 0),
+          ("Niet alles is gekopieerd", "2 van 3 gekopieerd, 1 niet. 'report.odt' staat op een schijf die niet reageert.", 2)]
+      and (_desk679 / "Here" / "budget.ods").is_file() and (_desk679 / "budget.ods").is_file() and (_desk679 / "Here" / "NAS").is_symlink(),
+      f"B679: so does dropping something in a folder there, or from there, and the rest is done, also with a shortcut itself ({_drops679})")
+_open679 = _said679(*(_run679("--open", str(_desk679 / n)) for n in ("<b>Report.odt", "round", "gone.txt")))[1]
+klopt(_open679 == ["says '&lt;b&gt;Report.odt' verwijst naar iets dat er niet meer is.", "says 'gone.txt' is er niet meer.",
+                   "says 'round' verwijst naar zichzelf."], f"B679: opening a shortcut that leads nowhere says why ({_open679})")
+_open679 = _said679(*(_run679("--open", str(p)) for p in (_desk679 / "NAS", _desk679 / "letter", _desk679 / "budget.ods")),
+                    *(_run679("--start", p) for p in (str(_desk679 / "Game.desktop"), "/usr/share/applications/not-there.desktop")))[1]
+klopt(_open679 == sorted([f"kioclient exec {p}" for p in ("/usr/share/applications/not-there.desktop", _desk679 / "Game.desktop")]
+                         + [f"xdg-open {_desk679 / n}" for n in ("NAS", "budget.ods", "letter")]),
+      f"B679: everything else opens as before, and nobody looks first at a program of the system ({_open679})")
+for _n679 in ("notify-send", "xdg-open", "kioclient"):
+    (NEP / _n679).unlink()
 
 # A-11 (VM-test): 'Game mode' (twee woorden), 'gamemode' en 'gamen' vinden ook 'Game-modus aan/uit', niet alleen
 # de pagina van Instellingen. Het startmenu zoekt elk woord los in 'zoek', dus elk woord moet erin staan.
