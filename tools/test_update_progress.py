@@ -523,6 +523,28 @@ ok(not ch_mod.is_product_change("Add a rule to CLAUDE.md", ["system_files/x"])
       and not ch_mod.is_product_change("Test the pages in CI", ["tools/t.py", "system_files/usr/share/bugos/settings-index.json"])
       and ch_mod.is_product_change("Store: fix Claude Desktop's apt source", ["system_files/usr/share/bugos/store.json"]),
       "changes.py: rules, docs, tests and CI are no product changes; an app named Claude in the Store is")
+# What a person reads in Settings: what changed, without the kind and the number that commits of BugOS carry (B753).
+says = {
+    "fix(B746): Win+D shows the desktop, not a black screen": "Win+D shows the desktop, not a black screen",
+    "fix(B672, B688): one way to write numbers": "One way to write numbers",
+    "fix(X021): Nvidia: the newest kernel": "Nvidia: the newest kernel",
+    "feat: a page for captures": "A page for captures",
+    "perf(files): a folder with thousands of files opens sooner": "Files: a folder with thousands of files opens sooner",
+    "fix(B700)!: the Store's cards": "The Store's cards",
+    "fix(B1): bugos-open-link gives an answer": "bugos-open-link gives an answer",
+    "Store: Minecraft Launcher": "Store: Minecraft Launcher",
+    "Bluetooth: a headset (new) connects: again": "Bluetooth: a headset (new) connects: again",
+}
+got = {k: ch_mod.for_people(k) for k in says}
+ok(got == says, "changes.py: the list says what changed, without 'fix(B746):' in front "
+      f"({[(k, v) for k, v in got.items() if v != says[k]]})")
+ok(not any(ch_mod.is_product_change(x, ["system_files/x"]) for x in (
+      "docs(checks): the reports", "test(image): one name", "chore: tidy", "refactor: no code for it", "ci: a pin",
+      "build(deps): a pin", "style: spaces", "fix(B9): test_x waits longer", "fix(B9): tests wait longer"))
+      and not ch_mod.is_product_change("fix(B655): the title of the site", ["website/index.html", "e2e/site.spec.ts"])
+      and not ch_mod.is_product_change("The reports of this round", ["forge-work/bugs.md"])
+      and ch_mod.is_product_change("fix(B9): Test page for a printer", ["system_files/x", "tools/test_print.py"]),
+      "changes.py: tests, reports, the website and tidying up are not in the list, whatever is written in front")
 commits, prev, how = ch_mod.collect(str(repo), shas[-1], {"Labels": {"org.opencontainers.image.revision": "f" * 40},
                                                          "Created": "2026-12-07T00:00:00Z"})
 ok(how == "date" and prev is None and len(commits) == 3,
@@ -539,6 +561,20 @@ parsed = ud.parse_label(lab)
 ok(len(lab.encode()) <= 4000 and parsed is not None and parsed["more"] == 100 - len(parsed["subjects"])
       and all(len(x) <= ch_mod.SUBJECT_MAX for x in parsed["subjects"]) and parsed["subjects"][0].startswith("Area 0:"),
       f"changes.py: the label stays under 4000 bytes, newest first, and says how many more ({len(lab.encode())} bytes)")
+# A big update: everything that changed is counted, also what does not fit in the file or in the label (B753).
+big = [{"commit": "c", "date": "d", "subject": f"Area {i}: better"} for i in range(753)]
+doc = ch_mod.changes_document("2026.12.24", "c", big, "p", "revision")
+(TMP / "big.json").write_text(json.dumps(doc))
+inside_notes, label_notes = ud.read_changes(TMP / "big.json"), ud.parse_label(ch_mod.label_text(doc))
+ok(len(inside_notes["subjects"]) == ch_mod.MAX_COMMITS and inside_notes["more"] == 753 - ch_mod.MAX_COMMITS
+      and len(label_notes["subjects"]) == ch_mod.LABEL_MAX_ITEMS and label_notes["more"] == 753 - ch_mod.LABEL_MAX_ITEMS,
+      f"changes.py: 753 changes are 753, in the file ({inside_notes['more']} more) and in the label ({label_notes['more']} more)")
+ok(ud.read_changes(cj)["more"] == 0, "changes.json of an older BugOS, without a count: nothing more")
+for i in range(ch_mod.MAX_COMMITS + 5):
+    git("commit", "-q", "--allow-empty", "-m", f"fix(B{i}): area {i} is better", date="2026-12-11T10:00:00+00:00")
+commits, prev, how = ch_mod.collect(str(repo), git("rev-parse", "HEAD"), {"Labels": {"org.opencontainers.image.revision": shas[-1]}})
+ok(how == "revision" and len(commits) == ch_mod.MAX_COMMITS + 5 and commits[0]["subject"] == f"Area {ch_mod.MAX_COMMITS + 4} is better",
+      f"changes.py: all commits since the previous BugOS are read ({len(commits)}, {commits[0]['subject']})")
 out, lab_out = TMP / "out.json", TMP / "label.txt"
 r = subprocess.run([sys.executable, str(ROOT / "build_files" / "changes.py"), "--version", "2026.12.13",
                     "--repo", str(TMP / "not-a-repo"), "--previous", "", "--out", str(out), "--label-out", str(lab_out)],

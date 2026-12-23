@@ -85,13 +85,21 @@ def _subjects(items) -> list[str]:
     return out
 
 
+def _count(value) -> int:
+    """How many changes are not in the list (0 when that is not a number)."""
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def read_changes(path: Path | None = None) -> dict | None:
     """This version's own list (changes.json): {'version', 'built', 'subjects', 'more'}, or None."""
     data = _read_json(path or CHANGES_FILE)
     if not data or data.get("format") != 1:
         return None
     return {"version": str(data.get("version") or ""), "built": str(data.get("built") or ""),
-            "subjects": _subjects(data.get("changes")), "more": 0}
+            "subjects": _subjects(data.get("changes")), "more": _count(data.get("more"))}
 
 
 def parse_label(text: str | None) -> dict | None:
@@ -102,12 +110,8 @@ def parse_label(text: str | None) -> dict | None:
         return None
     if not isinstance(data, dict) or data.get("format") != 1:
         return None
-    try:
-        more = max(0, int(data.get("more") or 0))
-    except (TypeError, ValueError):
-        more = 0
     return {"version": str(data.get("version") or ""), "built": "", "subjects": _subjects(data.get("changes")),
-            "more": more}
+            "more": _count(data.get("more"))}
 
 
 def last_check() -> dict | None:

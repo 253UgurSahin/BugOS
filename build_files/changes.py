@@ -32,20 +32,25 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 FORMAT = 1
-MAX_COMMITS = 200        # in changes.json
+MAX_COMMITS = 200        # in changes.json; what is left over is counted there ("more")
 FALLBACK_COMMITS = 20    # when the previous BugOS is not known at all
 LABEL_MAX_BYTES = 4000   # registries and podman take far more; small keeps 'skopeo inspect' small
 LABEL_MAX_ITEMS = 40
 SUBJECT_MAX = 120
 
 # Only changes to the product itself are listed. A commit that touches nothing but the files below (working rules for
-# the people and tools that build BugOS, docs, tests, CI, generated translation and search files) is left out, and
-# so is a subject about those rules, tests or CI.
-NOT_PRODUCT = re.compile(r"^(CLAUDE\.md|AGENTS\.md|[^/]+\.md|docs/|tools/|\.github/|\.claude/"
+# the people and tools that build BugOS, docs, reports, tests, CI, the website, generated translation and search files)
+# is left out, and so is a subject about those rules, tests or CI, or one that names a piece of code (bugos_pictures).
+NOT_PRODUCT = re.compile(r"^(CLAUDE\.md|AGENTS\.md|[^/]+\.md|docs/|tools/|\.github/|\.claude/|forge-work/|e2e/|website/"
                          r"|system_files/usr/share/bugos/translations/template\.json"
                          r"|system_files/usr/share/bugos/settings-index\.json)")
-NOT_PRODUCT_SUBJECT = re.compile(r"CLAUDE\.md|AGENTS\.md|\bAI agents?\b|working rules|^(fix )?tests?\b|\bin CI\b",
-                                 re.I)
+NOT_PRODUCT_SUBJECT = re.compile(r"CLAUDE\.md|AGENTS\.md|\bAI agents?\b|working rules|^(fix )?tests?\b(?! page)|\bin CI\b"
+                                 r"|\b[a-z]+_[a-z]", re.I)
+
+# What some commits say in front: the kind and the number of what they solve, "fix(B746): Win+D shows the desktop".
+KIND = re.compile(r"^(fix|feat|perf|docs?|tests?|chore|refactor|ci|build|style)(?:\(([^()]*)\))?!?:\s+(?=\S)")
+KINDS_FOR_PEOPLE = ("fix", "feat", "perf")
+NUMBERS = re.compile(r"[A-Z]\d+(\s*,\s*[A-Z]\d+)*")
 
 
 def run(cmd: list[str], timeout: int = 120) -> str | None:
@@ -80,9 +85,23 @@ def is_ancestor(old: str, new: str, repo: str) -> bool:
         return False
 
 
+def for_people(subject: str) -> str:
+    """The subject as Settings shows it: what changed, without the kind and the number in front (B753). An area that
+    is named there stays: 'perf(files): a folder opens sooner' is 'Files: a folder opens sooner'."""
+    m = KIND.match(subject)
+    if not m:
+        return subject
+    rest, area = subject[m.end():], (m[2] or "").strip()
+    if area and not NUMBERS.fullmatch(area):
+        return f"{area[0].upper()}{area[1:]}: {rest}"
+    # A word starts with a capital; a name of a program (bugos-open-link) is written as it is.
+    return rest[0].upper() + rest[1:] if re.match(r"[a-z]+([\s,:']|$)", rest) else rest
+
+
 def is_product_change(subject: str, files: list[str]) -> bool:
     """False for a commit about how BugOS is built rather than what it does (see NOT_PRODUCT)."""
-    if NOT_PRODUCT_SUBJECT.search(subject):
+    kind = KIND.match(subject)
+    if (kind and kind[1] not in KINDS_FOR_PEOPLE) or NOT_PRODUCT_SUBJECT.search(for_people(subject)):
         return False
     return not files or any(not NOT_PRODUCT.match(f) for f in files)
 
@@ -98,7 +117,7 @@ def log(repo: str, *args: str) -> list[dict]:
             continue
         files = [f for f in rest.splitlines() if f.strip()]
         if is_product_change(parts[2].strip(), files):
-            commits.append({"commit": parts[0], "date": parts[1], "subject": parts[2].strip()})
+            commits.append({"commit": parts[0], "date": parts[1], "subject": for_people(parts[2].strip())})
     return commits
 
 
@@ -108,10 +127,10 @@ def collect(repo: str, revision: str, previous: dict) -> tuple[list[dict], str |
     prev = (labels.get("org.opencontainers.image.revision") or "").strip()
     head = revision or "HEAD"
     if prev and is_commit(prev, repo) and is_ancestor(prev, head, repo):
-        return log(repo, f"-n{MAX_COMMITS}", f"{prev}..{head}"), prev, "revision"
+        return log(repo, f"{prev}..{head}"), prev, "revision"
     created = (previous.get("Created") or "").strip()
     if created:
-        commits = log(repo, f"-n{MAX_COMMITS}", f"--since={created}", head)
+        commits = log(repo, f"--since={created}", head)
         if commits:
             return commits, None, "date"
     return log(repo, f"-n{FALLBACK_COMMITS}", head), None, "recent"
@@ -127,6 +146,7 @@ def changes_document(version: str, revision: str, commits: list[dict], previous_
         "previous_revision": previous_revision,
         "since": how,
         "changes": commits[:MAX_COMMITS],
+        "more": max(0, len(commits) - MAX_COMMITS),
     }
 
 
@@ -137,7 +157,7 @@ def label_text(doc: dict, max_bytes: int = LABEL_MAX_BYTES) -> str:
     keep = subjects[:LABEL_MAX_ITEMS]
     while True:
         short = {"format": FORMAT, "version": doc.get("version", ""), "changes": keep,
-                 "more": len(subjects) - len(keep)}
+                 "more": len(subjects) - len(keep) + int(doc.get("more") or 0)}
         text = json.dumps(short, ensure_ascii=False, separators=(",", ":"))
         if len(text.encode("utf-8")) <= max_bytes or not keep:
             return text
