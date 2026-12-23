@@ -7,7 +7,7 @@
   audio_output(window)       the sound for a QMediaPlayer; never make a QAudioOutput without it
   zet_volume(audio, 0..100)  hoe hard, zoals het oor het hoort (niet rechtlijnig)
   open_file(player, path)    load this file, also when it is the one that was loaded
-  Reader(window)             read from a drive without letting the window stand still
+  Reader(window)             read from a drive without letting the window stand still (bugos_reader)
   folder_of(path, folders)   the folder with music or videos that has this file: mostly one for each drive
   within_reach(path, folder) is the drive with this song or video there? (for a Reader)
 """
@@ -16,15 +16,12 @@ from __future__ import annotations
 import contextlib
 import mmap
 import os
-import threading
 
-from bugos_base import log_error
+from bugos_reader import PATIENCE, Reader  # noqa: F401  (Music and Videos take them from here)
 from bugos_ui import K, label, lijn_icoon, platte_tip, ronde_knop, t
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioBufferOutput, QMediaPlayer, QVideoSink
 from PySide6.QtWidgets import QHBoxLayout, QSlider, QStyle, QStyleOptionSlider, QWidget
-
-PATIENCE = 0.15     # seconds that a window waits for a drive (Reader): one that works answers much sooner
 
 
 def tijd_tekst(ms: int) -> str:
@@ -68,55 +65,6 @@ def open_file(player, path: str) -> None:
     played the last time (still being copied), or be another one by now (B556)."""
     player.setSource(QUrl())
     player.setSource(QUrl.fromLocalFile(path))
-
-
-class Reader(QObject):
-    """Reads from a drive for the window, in threads of its own. A drive can be slow, and a network drive that is off does
-    not answer at all: the window would stand still with it, for good (B566). Nothing waits for these threads, also not
-    when the program ends."""
-    _answered = Signal(object, object, object)
-
-    def __init__(self, window: QObject):
-        super().__init__(window)
-        self._answered.connect(self._late, Qt.ConnectionType.QueuedConnection)
-
-    def ask(self, work, then, patience: float = 0.0, later=None) -> None:
-        """then(work()) in the thread of the window. An answer within so many seconds of patience is there when ask()
-        returns, so that nothing flickers with a drive that works. Otherwise the window goes on, and it comes later;
-        later() is called after it then, to show again what was shown without it."""
-        lock, ready, answer, went_on = threading.Lock(), threading.Event(), [], []
-
-        def read() -> None:
-            try:
-                result = work()
-            except Exception:   # noqa: BLE001  (in the journal; the window hears None)
-                log_error("reading a file for the window went wrong")
-                result = None
-            with lock:
-                answer.append(result)
-            ready.set()
-            if went_on:
-                try:
-                    self._answered.emit(then, result, later)
-                except RuntimeError:   # the window is closed
-                    pass
-
-        if not patience:
-            went_on.append(True)
-        threading.Thread(target=read, daemon=True, name="bugos-read").start()
-        if not patience:
-            return
-        ready.wait(patience)
-        with lock:
-            if not answer:
-                went_on.append(True)
-                return
-        then(answer[0])
-
-    def _late(self, then, result, later) -> None:
-        then(result)
-        if later is not None:
-            later()
 
 
 def folder_of(pad: str, folders: list[str]) -> str:

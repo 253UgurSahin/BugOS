@@ -652,7 +652,7 @@ def _signals_of_windows(name: str, text: str) -> set[str]:
     return out
 
 
-_MAIN = {"bugos-fotos.als_achtergrond", "bugos_disks_venster.lees_gezondheid", "bugos_speler.ask"}   # goes when the program ends
+_MAIN = {"bugos-fotos.als_achtergrond", "bugos_disks_venster.lees_gezondheid", "bugos_reader.ask"}   # goes when the program ends
 klopt(_signals_of_windows("x", "def a(self):\n def w():\n  self.done.emit(1)\n threading.Thread(target=w).start()\n"
                                "def b(self):\n def w(to=self.to):\n  to.done.emit(1)\n threading.Thread(target=w).start()") == {"x.a"},
       "threads: this check finds a thread that uses a signal of its window")

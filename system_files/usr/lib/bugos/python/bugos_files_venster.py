@@ -22,7 +22,7 @@ from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_links import folder_filter, nowhere_text, why_nowhere
 from bugos_files_rows import waiting_text
 from bugos_files_silent import allowed, drive_of, is_folder
-from bugos_speler import Reader
+from bugos_reader import Reader
 from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import JobRecord, Klus
 from bugos_files_tegels import Sorteerder, TegelTekenaar, Voorbeelden, teken_map

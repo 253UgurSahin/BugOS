@@ -27,6 +27,7 @@ class SilentDrive:
         self.place, self.list = str(place), proc / "self" / "mountinfo"
         self.on = threading.Event()
         self.lag = 0.0                   # how long it takes for every answer when it is on, in seconds
+        self.error = 0                   # an errno: it says itself that it is gone
         self.questions: list[str] = []   # what the window asked while it was off
         self._me = threading.local()
         self._real = {name: getattr(os, name) for name in _CALLS}
@@ -91,6 +92,8 @@ class SilentDrive:
         def asks(path=".", *a, **k):
             itself = name in ("lstat", "readlink") or name == "open" and a[0] & os.O_NOFOLLOW or not k.get("follow_symlinks", True)
             if self._asks_it(path, bool(itself)):
+                if self.error:
+                    raise OSError(self.error, os.strerror(self.error), os.fspath(path))
                 if self.on.is_set():
                     time.sleep(self.lag)
                 elif threading.current_thread() is threading.main_thread():

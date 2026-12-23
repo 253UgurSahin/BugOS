@@ -16,15 +16,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import bugos_code as bc
+import bugos_files_silent as silent
 import bugos_teksteditor as te
 import bugos_ui
+from bugos_files_tree import FileTree
 from bugos_ui import K, label, lijn_icoon, platte_tip, t
-from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QAbstractFileIconProvider, QColor, QFont, QIcon, QImage, QPainter, QPixmap,
-                           QSyntaxHighlighter, QTextCharFormat)
-from PySide6.QtWidgets import (QFileSystemModel, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit,
-                               QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QTreeView, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QSyntaxHighlighter, QTextCharFormat
+from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QStackedWidget, QTreeView, QVBoxLayout, QWidget)
 
 GROOT = 3_000_000          # meer tekens: geen kleurtjes en geen minikaart (dan blijft alles vlot)
 LONG_LINE = 20_000         # characters; a longer line has no colours (every letter would colour all of it again), as in VS Code
@@ -198,7 +198,7 @@ class Minikaart(QWidget):
 
 # ===================================================================================================== verkenner
 
-class Icoontjes(QAbstractFileIconProvider):
+class Icoontjes:
     """Files in the explorer (step 3b): a small rounded square in a colour per kind (Python blue, web purple,
     script yellow, the rest grey). Folders get no icon: the arrow before them is enough."""
 
@@ -206,14 +206,12 @@ class Icoontjes(QAbstractFileIconProvider):
                "json": "geel", "sh": "groen", "rust": "oranje", "go": "turkoois", "c": "blauw", "cpp": "blauw"}
 
     def __init__(self):
-        super().__init__()
-        self._cache: dict[str, object] = {}
+        self._cache: dict[str, QIcon] = {}
 
-    def icon(self, info) -> QIcon:
-        return self.of(info.fileName()) if isinstance(info, QFileInfo) and not info.isDir() else QIcon()
-
-    def of(self, name: str) -> QIcon:
+    def of(self, name: str, folder: bool = False) -> QIcon:
         """The icon of a file with this name."""
+        if folder:
+            return QIcon()
         taal = bc.taal_van(name)
         tint = self.SOORTEN.get(taal.sleutel, "blauw" if taal.is_code else "grijs")
         sleutel = f"{tint}-{bugos_ui.DONKER}"
@@ -328,16 +326,11 @@ class Verkenner(QFrame):
         ll.addStretch(1)
         self.stapel.addWidget(leeg)
 
-        self.model = QFileSystemModel(self)
-        self.model.setIconProvider(Icoontjes())
-        self.model.setFilter(QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.AllDirs)
-        self.model.setReadOnly(True)
         self.boom = Boom()
         self.boom.setObjectName("boom")
-        self.boom.setModel(self.model)
-        self.boom.setHeaderHidden(True)
-        for kolom in (1, 2, 3):
-            self.boom.hideColumn(kolom)
+        self.icoontjes = Icoontjes()
+        self.model = FileTree(self.boom, lambda name, folder: self.icoontjes.of(name, folder))
+        self.model.trouble.connect(self._trouble)
         self.boom.setAnimated(True)
         self.boom.setIndentation(bugos_ui.px(14))
         self.boom.setIconSize(QSize(16, 16))
@@ -347,6 +340,10 @@ class Verkenner(QFrame):
         self.boom.activated.connect(lambda idx: None if self.model.isDir(idx) else self._geklikt(idx))
         self.boom.setAccessibleName(t("Bestanden in de map", "Files in the folder"))
         self.stapel.addWidget(self.boom)
+        self.no_drive = label("", "klein", narrowest=bugos_ui.px(100))   # (the drive with the folder does not answer: B684)
+        self.no_drive.setContentsMargins(bugos_ui.px(14), bugos_ui.px(10), bugos_ui.px(14), bugos_ui.px(10))
+        self.no_drive.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.stapel.addWidget(self.no_drive)
         lay.addWidget(self.stapel, 1)
         self.zet_map(None)
 
@@ -363,8 +360,9 @@ class Verkenner(QFrame):
         return k
 
     def zet_map(self, pad: Path | None) -> None:
-        self.map = pad if pad is not None and pad.is_dir() else None
+        self.map = pad if pad is not None and (silent.is_folder(pad) or silent.no_answer(silent.ask(pad))) else None
         if self.map is None:
+            self.model.open("")
             self.naam.setText("")
             self.kop.setText(t("VERKENNER", "EXPLORER"))
             self.kop.setToolTip("")
@@ -373,25 +371,19 @@ class Verkenner(QFrame):
         self.naam.setText(self.map.name or str(self.map))
         self.kop.setText((self.map.name or str(self.map)).upper())
         self.kop.setToolTip(platte_tip(str(self.map)))
-        wortel = self.model.setRootPath(str(self.map))
-        self.boom.setRootIndex(wortel)
         self.stapel.setCurrentIndex(1)
+        self.model.open(self.map)
+
+    def _trouble(self, text: str) -> None:
+        self.no_drive.setText(text)
+        self.stapel.setCurrentIndex(2 if text else 1)
 
     def toon_bestand(self, pad: Path | None) -> None:
         """Het bestand dat je nu bewerkt, gekozen in de boom (als het in de map staat)."""
-        if self.map is None or pad is None:
-            return
-        try:
-            pad.relative_to(self.map)
-        except ValueError:
-            return
-        idx = self.model.index(str(pad))
-        if idx.isValid():
-            self.boom.setCurrentIndex(idx)
-            self.boom.scrollTo(idx)
+        self.model.choose(pad)
 
     def _geklikt(self, idx: QModelIndex) -> None:
-        if not idx.isValid():
+        if not idx.flags() & Qt.ItemFlag.ItemIsEnabled:   # (its drive does not answer)
             return
         if self.model.isDir(idx):
             # Een map: open- of dichtklappen met één klik (zoals in een codeerprogramma).
@@ -400,7 +392,8 @@ class Verkenner(QFrame):
         self.open_bestand.emit(self.model.filePath(idx))
 
     def thema_veranderd(self) -> None:
-        self.model.setIconProvider(Icoontjes())
+        self.icoontjes = Icoontjes()
+        self.boom.viewport().update()
         for k, icoon in ((self.k_map, "map_open"), (self.k_dicht, "kruis")):
             k.setIcon(lijn_icoon(icoon, "tekst2", 16, gekozen=None))
 

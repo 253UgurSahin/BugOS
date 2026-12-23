@@ -49,7 +49,7 @@ from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en
     onthoud_map, past, split_ending, standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
 )
 from bugos_settings_onderdelen import Doorloop
-from bugos_speler import Reader
+from bugos_reader import Reader
 from PySide6.QtCore import QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (

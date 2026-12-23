@@ -3524,6 +3524,7 @@ class Teksteditor(QWidget):
                     problems.append(self._read_again(blad))
                 elif blad.pad is not None:
                     self._look_outside(blad)
+            self.verkenner.model.look_again()
             self._not_opened(problems)
 
 

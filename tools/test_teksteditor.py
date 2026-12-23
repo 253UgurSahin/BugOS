@@ -2608,7 +2608,8 @@ _em.close()
 # ---------------------------------------------------------------- a file on a network drive that does not answer (B684)
 import bugos_files_silent as _mute684  # noqa: E402
 from fake_silent_drive import SilentDrive  # noqa: E402
-from PySide6.QtCore import QEventLoop  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
 
 _nas684 = TMP / "nas"
 _nas684.mkdir()
@@ -2805,11 +2806,81 @@ try:
     klopt(_new684.tekst() == "four\n" and _bar684(_w684) == ("", ""), f"B684: and then the text is there ({_new684.tekst()!r}, {_bar684(_w684)})")
     klopt(te.fout_uitleg(_gone684) == te.fout_uitleg(_gone684, saving=True) == "De schijf reageert niet.",
           f"B684: the words for it ({te.fout_uitleg(_gone684)})")
+    _w684.close()
+
+    # The explorer: the window comes at once, and the tree when its drive answers.
+    def _tree684(boom, index=None, deep: int = 0) -> list[str]:
+        """What a tree shows: two spaces for each folder around it, '*' for the row that is chosen."""
+        index, rows = boom.rootIndex() if index is None else index, []
+        for i in range(boom.model().rowCount(index)):
+            row = boom.model().index(i, 0, index)
+            rows.append("  " * deep + row.data() + (" *" if row == boom.currentIndex() else ""))
+            rows += _tree684(boom, row, deep + 1) if boom.isExpanded(row) else []
+        return rows
+
+    def _seen684(window) -> list[str]:
+        """What the explorer shows: the tree, or what it says in place of it."""
+        page = window.verkenner.stapel.currentWidget()
+        return _tree684(page) if page is window.verkenner.boom else [page.text()] if isinstance(page, QLabel) else ["no folder"]
+
+    _project684, _all684 = _nas684 / "project", ["src", "  deep", "    found.txt *", "Zebra", "part 2.txt", "part 10.txt"]
+    _on684.set()
+    for _f684 in ("src/deep/found.txt", "Zebra/z.txt", "part 10.txt", "part 2.txt", ".hidden"):
+        (_project684 / _f684).parent.mkdir(parents=True, exist_ok=True)
+        (_project684 / _f684).write_text("found\n")
+    (_project684 / "nowhere.txt").symlink_to(TMP / "not there")
+    _inst684 = ed.lees_instellingen()
+    ed.bewaar_instellingen({**_inst684, "map": str(_project684), "zijbalk": True})
+    _off684()
+    _began684 = time.monotonic()
+    _e684 = ed.Teksteditor([str(_project684 / "src" / "deep" / "found.txt")])
+    _e684.show()
+    _took684 = time.monotonic() - _began684
+    _first684 = _seen684(_e684)
+    _until684(lambda: _seen684(_e684) == [_waits684])
+    _then684 = _seen684(_e684)
+    klopt((_first684, _then684, _e684.verkenner.map, _asked684) == ([], [_waits684], _project684, []) and _took684 < 1.5,
+          f"B684: the explorer waits for the drive of its folder ({_took684:.1f} s, {_first684}, {_then684}, {_asked684})")
+    _on684.set()
+    _until684(lambda: _seen684(_e684) == _all684)
+    klopt(_seen684(_e684) == _all684, f"B684: and then the tree is there, with the file that you work on ({_seen684(_e684)})")
+
+    # A drive that says itself that it is gone. When you come back to the window it is there again.
+    _drive684.error = errno.EHOSTDOWN
+    _e684.zet_map(_project684 / "src")
+    _gone684 = _seen684(_e684)
+    _drive684.error = 0
+    app.sendEvent(_e684, QEvent(QEvent.Type.ActivationChange))
+    klopt((_gone684, _seen684(_e684)) == ([_away684.format("src")], ["deep"]),
+          f"B684: a drive that is gone, and there again when you come back ({_gone684}, {_seen684(_e684)})")
+
+    # A folder on this computer with a shortcut to the drive in it: only that one waits.
+    _near684 = TMP / "near684"
+    _near684.mkdir()
+    (_near684 / "a.txt").write_text("a\n")
+    (_near684 / "far").symlink_to(_project684)
+    _off684()
+    _e684.zet_map(_near684)
+    _boom684 = _e684.verkenner.boom
+    _far684 = _boom684.model().index(0, 0, _boom684.rootIndex())
+    _tabs684 = len(_e684.bladen())
+    QTest.mouseClick(_boom684.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _boom684.visualRect(_far684).center())
+    _grey684 = (_seen684(_e684), bool(_far684.flags() & Qt.ItemFlag.ItemIsEnabled), _far684.data(Qt.ItemDataRole.ToolTipRole),
+                len(_e684.bladen()) - _tabs684)
+    _on684.set()
+    _until684(lambda: _far684.flags() & Qt.ItemFlag.ItemIsEnabled)
+    _boom684.expand(_far684)
+    _until684(lambda: len(_seen684(_e684)) > 2)
+    klopt(_grey684 == (["far", "a.txt"], False, _away684.format("far"), 0) and not _asked684,
+          f"B684: a shortcut to the drive is grey and says why ({_grey684}, {_asked684})")
+    klopt(_seen684(_e684) == ["far", "  src", "  Zebra", "  part 2.txt", "  part 10.txt", "a.txt"] and not _far684.data(Qt.ItemDataRole.ToolTipRole),
+          f"B684: until the drive answers ({_seen684(_e684)}, {_far684.data(Qt.ItemDataRole.ToolTipRole)!r})")
+    _e684.close()
+    ed.bewaar_instellingen(_inst684)
 finally:
     _drive684.stop()
     ed.Teksteditor._fout = _fout684
     _mute684.SLEEPS, _mute684.AT_WORK = _sleeps684
-_w684.close()
 
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")

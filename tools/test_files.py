@@ -4795,6 +4795,14 @@ klopt(_took630 < 1 and _kinds630 == {"nas": _silent630, "Music": _silent630, "So
 klopt(_qt630 and venster.model.files is venster.model.folders.own and _by_us630 == _by_qt630 and len(_by_qt630[4]) >= 4,
       f"B630: a folder looks the same whether Qt reads it or Files ({_by_qt630}, {_by_us630})")
 
+# Something that gets no row (a pipe): who hears that the folder was read can look for it, and it is not read again and again for that (B684).
+_alone684, _times684 = _own630.OwnRows(), []
+_alone684.directoryLoaded.connect(lambda _folder: (_times684.append(1), _alone684.find(str(_all630 / "pipe"))) if len(_times684) < 50 else None)
+_alone684.setRootPath(str(_all630))
+_until479(lambda: _times684, 3000)
+klopt(len(_times684) == 2, f"B684: a folder is not read again and again for something that has no row ({len(_times684)} times)")
+_alone684.setRootPath("")
+
 # Opening it says so, and does not wait. A drive can also be asleep: when it wakes up in time, it opens after all.
 _notes630, _show630 = [], venster.melding.toon
 venster.melding.toon = lambda text, *a, **k: (_notes630.append(text), _show630(text, *a, **k))[1]

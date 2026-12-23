@@ -26,7 +26,7 @@ from bugos_files_plekken import PAD_ROL
 from bugos_files_silent import (
     PATIENCE, SLEEPS, answer_of, answers_within, ask, drive_of, follow, is_there, listen, no_answer, places, silent, silent_for,
 )
-from bugos_speler import Reader
+from bugos_reader import Reader
 from PySide6.QtCore import (
     QDateTime, QDir, QMimeData, QMimeDatabase, QMimeType, QModelIndex, QObject, QSocketNotifier, Qt, QTimer, QUrl, Signal,
 )
@@ -305,7 +305,10 @@ class OwnRows(QStandardItemModel):
                 item.setData(row, _ROW_ROL)
                 self.dataChanged.emit(item.index(), item.index().siblingAtColumn(3))
         if new:
-            parent.appendRows(new)
+            self._add(parent, new)
+
+    def _add(self, parent: QStandardItem, new: list[QStandardItem]) -> None:
+        parent.appendRows(new)
 
     def _shown(self, name: str) -> bool:
         return self._hidden or not name.startswith(".")
@@ -330,14 +333,19 @@ class OwnRows(QStandardItemModel):
         folder = os.path.dirname(path)
         if path not in self._items and folder in self._rows and self._shown(os.path.basename(path)) \
                 and path not in self._no_row and is_there(path):
+            self._no_row.add(path)   # (first: who hears that the folder was read can look for it again)
             self._read(folder, wait=PATIENCE)
-            if path not in self._items and folder not in self._reading:
-                self._no_row.add(path)
+            if path in self._items or folder in self._reading:
+                self._no_row.discard(path)
         item = self._items.get(path)
         return item.index().siblingAtColumn(column) if item else QModelIndex()
 
     def _row_of(self, index: QModelIndex) -> Row:
         return index.siblingAtColumn(0).data(_ROW_ROL) or Row("", "")
+
+    @staticmethod
+    def _row_in(item: QStandardItem) -> Row:
+        return item.data(_ROW_ROL)
 
     def rootPath(self) -> str:  # noqa: N802
         return self._root
