@@ -19,6 +19,7 @@ from bugos_base import visible_name
 from bugos_drives import mooie_maat
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
+from bugos_files_drag import DragList
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, FOLDER, SILENT, folder_look, item_kind, mark_words
 from bugos_files_rows import mime_of
@@ -26,6 +27,8 @@ from bugos_files_silent import ask, no_answer
 from bugos_files_tegels import Voorbeelden, paint_mark, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import (
+    QEvent,
+    QItemSelectionModel,
     QLocale,
     QMimeType,
     QModelIndex,
@@ -40,6 +43,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QFocusEvent,
     QFont,
     QFontMetrics,
     QImage,
@@ -50,6 +54,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QColumnView,
     QLabel,
     QSizePolicy,
@@ -293,17 +298,44 @@ class RijTekenaar(QStyledItemDelegate):
         p.restore()
 
 
+class Column(DragList):
+    """The list of one folder. The one with the row that you are on has the view's selection model, and with it the keys (see Kolommen)."""
+
+    def __init__(self, view: Kolommen) -> None:
+        super().__init__(view.viewport())
+        self.view = view
+
+    def setSelectionModel(self, model) -> None:  # noqa: N802
+        super().setSelectionModel(model)
+        if model is self.view.selectionModel():
+            self.view.give_keys(self)
+
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        # With Tab you come in on the first row, as in the tiles, and here that row opens in the next column. So only with the keyboard,
+        # and not when another folder opens.
+        if self.view.opening or not self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
+            e = QFocusEvent(QEvent.Type.FocusIn, Qt.FocusReason.MouseFocusReason)
+        super().focusInEvent(e)
+
+    def hideEvent(self, e) -> None:  # noqa: N802
+        super().hideEvent(e)
+        if self.window().focusWidget() is self and self.view.isVisible():   # Qt closes this column: the keys stay in the view for now
+            self.view.setFocusProxy(None)
+            self.view.move_keys(self.view)
+
+
 class Kolommen(QColumnView):
     """The columns. menu_gevraagd: the right mouse button (or the Menu key) somewhere in a column, in the coordinates
     of this view's viewport, like customContextMenuRequested of the tiles.
 
-    Selection: Qt gives only the active column (where you last clicked) the view's selection model and the earlier
-    columns a copy of their own, and deletes the active column's model when another column becomes active. Never
-    give a column the view's model yourself: Qt would then delete the view's own selection (seen in the VM: a click
-    in the third column chose nothing). The folders on the way are drawn grey by RijTekenaar (pad_nu)."""
+    Selection and keys: only the column with the row that you are on has the view's selection model, the others have one
+    of their own. Qt changes them over when its slide to another column is over (QColumnViewPrivate::changeCurrentColumn),
+    and deletes the model that this column had; two columns with the view's model, and it deletes that one (seen in the
+    VM: a click in the third column chose nothing). _go_to does the same as Qt, but at once: until the end of the slide
+    the keys went to the old column. The folders on the way are drawn grey by RijTekenaar (pad_nu)."""
 
     menu_gevraagd = Signal(QPoint)
-    map_gekozen = Signal(str)   # the folder of the current row: the path at the top follows it
+    map_gekozen = Signal(str)   # the folder of the chosen row: the path at the top follows it
 
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
@@ -322,6 +354,13 @@ class Kolommen(QColumnView):
         self.after_slide = QTimer(self)
         self.after_slide.setSingleShot(True)
         self.after_slide.timeout.connect(self._place_columns)
+        # And it leaves that place as it is when you are in yet another column by then: slide on.
+        self.sliding, self.behind = QTimer(self), False
+        self.sliding.setSingleShot(True)
+        self.sliding.timeout.connect(self._slide_on)
+        self.opening = False          # another folder opens
+        self.going_in = QTimer(self)  # you pressed Right on a folder that was not read yet: that counts for ten seconds
+        self.going_in.setSingleShot(True)
         self.wiel_filter = None   # Ctrl + mouse wheel (bugos_files_zoom): also on every column made later
         self.setDragEnabled(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
@@ -332,19 +371,99 @@ class Kolommen(QColumnView):
     def setSelectionModel(self, model) -> None:  # noqa: N802
         super().setSelectionModel(model)
         model.currentChanged.connect(self._huidig)
+        model.selectionChanged.connect(lambda *_: self._path_follows(model.currentIndex()))
 
     def _huidig(self, index: QModelIndex, _vorige: QModelIndex | None = None) -> None:
-        pad = index.data(PAD_ROL) or ""
-        self.tekenaar.pad_nu = pad
+        self.tekenaar.pad_nu = index.data(PAD_ROL) or ""
         self.voorbeeld.pictures.stop()   # (another file, or another folder)
         self._ververs_kolommen()
-        if pad and not is_appdata(pad):   # App data is opened as its own level (double-click), not here
+        self._path_follows(index)
+
+    def _path_follows(self, index: QModelIndex) -> None:
+        pad = index.data(PAD_ROL) or ""
+        # App data is opened as its own level (double-click), not here. And with Tab you come in on a row that you did not choose.
+        if pad and not is_appdata(pad) and self.selectionModel().isSelected(index):
             self.map_gekozen.emit(pad if item_kind(index) == FOLDER else os.path.dirname(pad))
 
+    # ---------------------------------------------------------------- the keys
+    def setRootIndex(self, index: QModelIndex) -> None:  # noqa: N802
+        self.opening = True
+        try:
+            super().setRootIndex(index)
+        finally:
+            self.opening = False
+
+    def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:  # noqa: N802
+        self.going_in.stop()
+        self._go_to(current)
+        super().currentChanged(current, previous)
+        self.behind = self.sliding.isActive()
+        self.sliding.start(self.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration, None, self) + 20)
+
+    def _slide_on(self) -> None:
+        if self.behind:
+            self.behind = False
+            self.scrollTo(self.currentIndex())
+
+    def _go_to(self, index: QModelIndex) -> None:
+        """The column of this row gets the view's selection model, and the keys."""
+        chosen, columns = self.selectionModel(), self.open_columns()
+        column = next((k for k in columns if index.isValid() and isinstance(k, Column) and k.rootIndex() == index.parent()), None)
+        if column is None or column.selectionModel() is chosen:
+            return
+        for old in columns:
+            if old.selectionModel() is chosen:
+                old.setSelectionModel(QItemSelectionModel(self.model(), old))
+                old.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        own = column.selectionModel()
+        column.show()   # (the last column comes on screen when Qt's slide is over)
+        column.setSelectionModel(chosen)
+        own.deleteLater()
+
+    def has_keys(self) -> bool:
+        """Is what you type for this view? With another window in front: when you come back to this one."""
+        now = self.window().focusWidget()
+        return now is self or isinstance(now, Column) and now.view is self
+
+    def give_keys(self, column: Column) -> None:
+        """This column has the keys as long as the view has them, and for Tab it stands in the place of the view."""
+        column.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        if self.has_keys():
+            self.move_keys(column)   # (first: a new focus proxy takes them too, without the ring)
+        elif self.focusWidget() not in (None, column):
+            self.focusWidget().clearFocus()   # else this one gets them when the view comes back in the place of an empty folder
+        self.setFocusProxy(column)
+        QWidget.setTabOrder(self, column)
+
+    def move_keys(self, to: QWidget) -> None:
+        """Another part of this view gets the keys. Qt takes the ring away then, unless you say that a shortcut did it."""
+        ring = self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange)
+        to.setFocus(Qt.FocusReason.ShortcutFocusReason if ring else Qt.FocusReason.OtherFocusReason)
+
+    def keyPressEvent(self, e) -> None:  # noqa: N802
+        # What a column does not do itself comes here: Left and Right. And Enter, after the column opened the row: not once more.
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and QApplication.focusWidget() is not self:
+            e.ignore()
+            return
+        super().keyPressEvent(e)
+
+    def moveCursor(self, action, modifiers):  # noqa: N802
+        current, to = self.currentIndex(), super().moveCursor(action, modifiers)
+        if action == QAbstractItemView.CursorAction.MoveRight and not to.isValid():
+            self.going_in.start(10_000)
+        # With Right Qt goes down on a file, and when you are on no row to the first one of the whole computer, "/".
+        return current if to.parent() == current.parent() else to
+
+    def folder_read(self) -> None:
+        """The files of a folder are there."""
+        current = self.currentIndex()
+        if self.going_in.isActive() and current.isValid() and self.model().rowCount(current):
+            self.setCurrentIndex(self.model().index(0, 0, current))
+
     def createColumn(self, index: QModelIndex):  # noqa: N802
-        # QColumnView::createColumn, with a list that drags with the Files picture (bugos_files_drag).
-        from bugos_files_drag import DragList
-        kolom = DragList(self.viewport())
+        # QColumnView::createColumn, with our own list.
+        kolom = Column(self)
+        kolom.setAccessibleName(self.tekenaar.namen.get(index.data(PAD_ROL) or "") or index.data() or "")
         self.initializeColumn(kolom)
         kolom.setRootIndex(index)
         if self.model() is not None and self.model().canFetchMore(index):

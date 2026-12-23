@@ -5105,6 +5105,97 @@ _walks683 = {mode: _walk683(mode) for mode in ("tegels", "details")}
 klopt(_walks683 == {mode: ([([], []), ([], []), ([], [1]), ([], []), ([0], []), ([1], [1]), ([2], [1])], [True, True, False, False, False, False])
                     for mode in ("tegels", "details")}, f"B683: the ring is only there with the keyboard, the same in tiles and list ({_walks683})")
 
+# B702: the columns with only the keyboard. Qt gave a column the keys only after a click, so after Tab the arrows did nothing, Right took the first
+# row of the whole computer, "/", and Enter opened that. On its way to another column Qt slides for 0.2 s, and until then the old column had the
+# keys: Right and quickly Down came back in the old one. Enter opened a file twice, and after Enter on a folder nothing had the keys.
+_d702 = TMP / "B702"
+for _n702 in ("Travel/Rome/Hotel", "Trips"):
+    (_d702 / _n702).mkdir(parents=True)
+for _n702 in ("b.txt", "c.txt", "Travel/x.txt", "Travel/Rome/map.txt", "Trips/a.txt"):
+    (_d702 / _n702).write_text("x")
+_opened702: list = []
+
+
+def _keys702(mode: str, *steps: str, start: str = "") -> list:
+    """Real keys in a window of Files. After each step: the row that you are on, what is chosen, the row with the ring (you see it), the path at the
+    top, and what has the keys with its name for a screen reader. The keys of one step come right after each other."""
+    w = b.Bestanden(_d702 / start, None)
+    w.resize(620, 460)     # (not wide enough for three columns: Qt slides)
+    w.show()
+    w.activateWindow()
+    w.zet_weergave(mode)
+    w.open_with_prompt = lambda pad: _opened702.append(pad.name) or True
+    _until479(lambda: w.sorteer.rowCount(w.weergave().rootIndex()) == len(os.listdir(_d702 / start)))
+    w.zoek.setFocus()
+    seen = []
+
+    def lists() -> list:
+        return [k for k in w.kolommen.open_columns() if k.rootIndex().isValid()] if mode == "kolommen" else [w.weergave()]
+
+    def rows(view) -> list:
+        return [view.model().index(row, 0, view.rootIndex()) for row in range(view.model().rowCount(view.rootIndex()))]
+
+    for step in steps:
+        for key in step.split():
+            if key.startswith("click:"):
+                view, at = next((view, i) for view in lists() for i in rows(view) if i.data(PAD_ROL).endswith("/" + key[6:]))
+                QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, view.visualRect(at).center())
+                continue
+            if key == "in":        # Tab, until you are in the files
+                while not (QApplication.focusWidget() is w.weergave() or w.weergave().isAncestorOf(QApplication.focusWidget())):
+                    QTest.keyClick(w.windowHandle(), Qt.Key.Key_Tab)
+                continue
+            held = Qt.KeyboardModifier.AltModifier if key.startswith("Alt+") else Qt.KeyboardModifier.NoModifier
+            QTest.keyClick(w.windowHandle(), getattr(Qt.Key, "Key_" + key.removeprefix("Alt+")), held)
+        places, since = [], time.monotonic()     # wait until no column has moved for a moment
+        while time.monotonic() - since < 0.3:
+            _settle(5)
+            if places != (places := [k.x() for k in lists()]):
+                since = time.monotonic()
+            time.sleep(0.01)
+        now = QApplication.focusWidget()
+        path = getattr(w, "_kolom_pad", None) or w.huidig
+        seen.append((Path(w.weergave().currentIndex().data(PAD_ROL) or "-").name or "/", [p.name for p in w.gekozen()],
+                     [Path(rows(view)[row].data(PAD_ROL)).name for view in lists() for row in ringed_rows(view)],
+                     os.path.relpath(path, _d702.parent), "files" if now is w.weergave() or w.weergave().isAncestorOf(now) else
+                     "bar" if w.keuzebalk.isAncestorOf(now) else type(now).__name__, now.accessibleName() if now else ""))
+    w.close()
+    return seen
+
+
+_list702, _same702 = (_keys702(mode, "in", "Down", "Down", "Up", "End", "Home", "Tab", "Backtab") for mode in ("details", "kolommen"))
+klopt([(*s[:3], s[4]) for s in _same702] == [(*s[:3], s[4]) for s in _list702] and [s[0] for s in _same702] ==
+      ["Travel", "Trips", "b.txt", "Trips", "c.txt", "Travel", "Travel", "Travel"]
+      and _same702[1] == ("Trips", ["Trips"], ["Trips"], "B702/Trips", "files", "B702") and _same702[6][4] == "bar",
+      f"B702: in the columns the keys do the same as in the list, from Tab on ({_same702}, the list: {_list702})")
+klopt(_same702[0] == ("Travel", [], ["Travel"], "B702", "files", "B702"),
+      f"B702: with Tab you come in on the first row, and nothing is chosen yet: the path at the top stays ({_same702[0]})")
+
+_deep702 = _keys702("kolommen", "in", "Right", "Right", "Right", "Down", "Right", "Left", "Left", "Left", "End Up", "Right")
+klopt(_deep702 == [("Travel", [], ["Travel"], "B702", "files", "B702")] + [(n, [n], [n], "B702/Travel" + p, "files", column) for n, p, column in (
+    ("Rome", "/Rome", "Travel"), ("Hotel", "/Rome/Hotel", "Rome"), ("Hotel", "/Rome/Hotel", "Rome"), ("map.txt", "/Rome", "Rome"),
+    ("map.txt", "/Rome", "Rome"), ("Rome", "/Rome", "Travel"), ("Travel", "", "B702"), ("Travel", "", "B702"))]
+      + [("b.txt", ["b.txt"], ["b.txt"], "B702", "files", "B702")] * 2, f"B702: Right goes into a folder and Left back, and you see the row that you are on ({_deep702})")
+
+_fast702 = _keys702("kolommen", "in Right Down", "Left Right Right Down", "Left Left Down Right") + _keys702("kolommen", "click:Travel Right Right Down")
+klopt([(s[0], s[1], s[2], s[4]) for s in _fast702] == [(n, [n], ring, "files") for n, ring in (
+    ("x.txt", ["x.txt"]), ("map.txt", ["map.txt"]), ("a.txt", ["a.txt"]), ("map.txt", []))],
+      f"B702: the same when you type fast, into a folder that was not read yet, and after a click ({_fast702})")
+
+_enter702 = _keys702("kolommen", "in Return", "Down", "Down", "Return", "Alt+Up", "Down")
+klopt([(*s[:4], s[5]) for s in _enter702] == [("-", [], [], "B702/Travel", "Travel"), ("Rome", ["Rome"], ["Rome"], "B702/Travel/Rome", "Travel"),
+      ("x.txt", ["x.txt"], ["x.txt"], "B702/Travel", "Travel"), ("x.txt", ["x.txt"], ["x.txt"], "B702/Travel", "Travel"),
+      ("-", [], [], "B702", "B702"), ("Travel", ["Travel"], ["Travel"], "B702/Travel", "B702")] and _opened702 == ["x.txt"],
+      f"B702: Enter opens the row that you are on, a file once, and the arrows go on in the folder that opens ({_enter702}, opened: {_opened702})")
+_empty702 = _keys702("kolommen", "in", "Return", "Alt+Up", "Down", start="Travel/Rome")
+klopt([(s[0], s[1], s[3], s[4]) for s in _empty702] == [("Hotel", [], "B702/Travel/Rome", "files"), ("-", [], "B702/Travel/Rome/Hotel", "Knop"),
+      ("-", [], "B702/Travel/Rome", "files"), ("Hotel", ["Hotel"], "B702/Travel/Rome/Hotel", "files")],
+      f"B702: and after an empty folder the columns get the keys back ({_empty702})")
+_out702, _outlist702 = (_keys702(mode, steps, "Tab", "Backtab", "Backtab") for mode, steps in (("kolommen", "in Right"), ("details", "in Down")))
+klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in _out702[:3]] == ["files", "bar", "files"] and _out702[2][0] == "Rome"
+      and _out702[3][4] != "files", f"B702: for Tab the columns are one place, also deeper down ({_out702}, the list: {_outlist702})")
+
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

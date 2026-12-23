@@ -316,6 +316,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.kolommen.clicked.connect(self._muis_gedrukt)
         self.kolommen.menu_gevraagd.connect(lambda punt: self.menu(punt))
         self.kolommen.map_gekozen.connect(self.kolom_map)
+        self.model.directoryLoaded.connect(lambda _p: self.kolommen.folder_read())
 
         # The list (details): the same model, and every action through the same code, like the columns.
         self.details = Details(self.voorbeelden)
