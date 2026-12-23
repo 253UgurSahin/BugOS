@@ -3,7 +3,9 @@ Description=BugOS: switch to signed updates (once)
 Documentation=https://github.com/253UgurSahin/BugOS/blob/main/docs/ONDERTEKENEN.md
 # Geen Wants/After network-online: dan wachtte elke keer opstarten (ook lang na de eerste keer) op het
 # netwerk. Het script wacht zelf even op internet (U312).
-After=rpm-ostreed.service
+# tuned.service (Power mode) needs ostree's lock for a moment while it starts. This download keeps that lock for minutes,
+# and systemd gives up on TuneD after 45 seconds: no Power mode in the first session of a new installation.
+After=rpm-ostreed.service tuned.service
 ConditionPathExists=/etc/pki/containers/bugos.pub
 ConditionKernelCommandLine=!rd.live.image
 

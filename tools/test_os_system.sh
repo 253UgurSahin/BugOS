@@ -644,6 +644,12 @@ sd_goed() {  # geen klachten behalve "programma bestaat hier niet" (dat komt pas
 # U020: zonder internet mag de eerste start de computer niet in "bezig met opstarten" houden.
 klopt '! grep -q "^Type=oneshot" "$SD/system/bugos-ondertekend.service" && sd_goed "$SD/system/bugos-ondertekend.service" && grep -A6 "nm-online" "$BIN/bugos-ondertekend" | grep -q "Metered"' \
     "U236: overstappen op ondertekende updates laat het opstarten niet wachten en downloadt niet over een hotspot"
+# TuneD (Power mode) asks ostree for its lock while it starts. An update that is busy then keeps the lock for minutes, and after 45
+# seconds systemd stops TuneD: no Power mode until the next restart. It happened at the first start of every new installation.
+for f in bugos-ondertekend.service rpm-ostreed-automatic.service; do
+    klopt "cat '$SD/system/$f' '$SD/system/$f.d/'*.conf 2>/dev/null | grep -qE '^After=(.* )?tuned\\.service( |\$)'" \
+        "B755: $f lets the power service (TuneD) start first"
+done
 klopt '! grep -q "^Type=oneshot" "$SD/system/bugos-first-boot.service"' \
     "eerste start: geen oneshot (het opstarten wacht dan op het downloaden en opnieuw proberen)"
 klopt 'grep -q "^Restart=on-failure" "$SD/system/bugos-first-boot.service"' "eerste start: probeert het later opnieuw"
