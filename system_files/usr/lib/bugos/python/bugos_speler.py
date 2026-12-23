@@ -17,6 +17,7 @@ import contextlib
 import mmap
 import os
 
+from bugos_files_silent import GONE
 from bugos_reader import PATIENCE, Reader  # noqa: F401  (Music and Videos take them from here)
 from bugos_ui import K, label, lijn_icoon, platte_tip, ronde_knop, t
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
@@ -70,6 +71,18 @@ def open_file(player, path: str) -> None:
 def folder_of(pad: str, folders: list[str]) -> str:
     """The folder with music or videos that you chose and that has this file, or ''."""
     return next((m for m in folders if pad.startswith(os.path.join(m, ""))), "")
+
+
+def gone(paths: list[str]) -> bool:
+    """One of these is on a drive that says itself that it is gone, as a network drive that is off does after a while. Not for the
+    thread of a window."""
+    for path in paths:
+        try:
+            os.stat(path)
+        except OSError as e:
+            if e.errno in GONE:
+                return True
+    return False
 
 
 def within_reach(pad: str, folder: str = "") -> bool:

@@ -2399,8 +2399,8 @@ class Videos(QWidget):
         self._reach(lambda: self._what_is_in(paden), lambda found: self._open_found(*(found or (False, []))), opens=True)
 
     @staticmethod
-    def _what_is_in(paden: list[str]) -> tuple[bool, list[str]]:
-        """(True, the videos for the playlist) or (False, the file to open, if there is one)."""
+    def _what_is_in(paden: list[str]) -> tuple[bool, list[str] | None]:
+        """(True, the videos for the playlist) or (False, the file to open, if there is one; None: the drive is gone)."""
         videos: list[str] = []
         for p in paden:
             p = os.path.abspath(p)
@@ -2420,9 +2420,9 @@ class Videos(QWidget):
                     return False, lijst[:1]
             elif os.path.isfile(p):
                 return False, [p]
-        return False, []
+        return False, None if sp.gone(paden) else []
 
-    def _open_found(self, playlist: bool, found: list[str]) -> None:
+    def _open_found(self, playlist: bool, found: list[str] | None) -> None:
         if playlist:
             self.set_queue(found)
         elif found and found[0].lower().endswith((".srt", ".vtt")) and self.huidig:
@@ -2430,6 +2430,8 @@ class Videos(QWidget):
             self.kies_ondertitel(("bestand", found[0]))
         elif found:
             self.open_video(found[0])
+        elif found is None:
+            self.melding(out_of_reach(), "fout")
         else:
             self.melding(t("Daar staat geen video in.", "There is no video in there."), "let_op")
 

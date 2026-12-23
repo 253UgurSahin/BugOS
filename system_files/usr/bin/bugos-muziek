@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
+import bugos_files_silent as silent  # noqa: E402
 import bugos_muziek as mz  # noqa: E402
 import bugos_pictures  # noqa: E402
 import bugos_speler as sp  # noqa: E402
@@ -399,6 +400,8 @@ class Muziek(QWidget):
         self._art = ("", "")                     # the song of the picture for the quick menu, and the file of that picture
         self._opening: tuple[str, bool] | None = None   # the song that waits for its drive, and whether it plays then
         self._reach_klok = QTimer(self, singleShot=True, interval=5000, timeout=self._no_answer)
+        self._asked: object | None = None       # the files from outside that wait for their drive (open_paden)
+        self._asked_klok = QTimer(self, singleShot=True, interval=5000, timeout=lambda: self._asked and self._out_of_reach())
         self._fouten = 0
         self._typed = 0.0       # when you typed a letter in a list (eventFilter)
         self.folded = False     # a narrow window (fold)
@@ -473,14 +476,13 @@ class Muziek(QWidget):
         self.vul_alles()
 
         paden = [a for a in args if a and not a.startswith("-")]
+        if self.wachtrij.huidig and not paden:
+            self.laad_huidig(spelen=False)
+        else:
+            self._toon_nu(None)
+        self.toon("nummers")
         if paden:
             self.open_paden(paden)
-        else:
-            if self.wachtrij.huidig:
-                self.laad_huidig(spelen=False)
-            else:
-                self._toon_nu(None)
-            self.toon("nummers")
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)     # (Tab goes past the window itself: nothing would show it)
         self.setFocus()             # space plays and pauses; the menu button does not start with a focus ring
         self.zoek_muziek()
@@ -1379,6 +1381,7 @@ class Muziek(QWidget):
     def speel_lijst(self, nummers: list[mz.Nummer], begin: int = 0, shuffle: bool | None = None) -> None:
         if not nummers:
             return
+        self._asked = None
         if shuffle is not None and shuffle != self.wachtrij.shuffle:
             self.wachtrij.shuffle = shuffle
         if begin < 0:
@@ -1884,7 +1887,7 @@ class Muziek(QWidget):
         """What the .m3u8 says about a song: 'Artist - Title' and its length (other players show this)."""
         n = self.bib.nummers.get(location) or self.los.get(location)
         if n is None:
-            if not os.path.isfile(location):
+            if not silent.is_file(location):
                 return "", 0.0
             n = self.nummer(location)
         return (f"{n.artiest} - {n.toon_titel}" if n.artiest else n.toon_titel), n.duur
@@ -2169,6 +2172,7 @@ class Muziek(QWidget):
     def play_station(self, st: ml.Station | None) -> None:
         if st is None:
             return
+        self._asked = None
         self._hang_up()
         self.radio = st
         self.radio_title = ""
@@ -2284,7 +2288,16 @@ class Muziek(QWidget):
     # --------------------------------------------------------------------------------------------- van buiten
     def open_paden(self, paden: list[str]) -> None:
         """Dubbelklik in Bestanden (of erop slepen): die nummers spelen. Een map: alles erin.
-        A playlist (.m3u, .m3u8, .pls): its songs; one with only internet addresses plays as a radio station."""
+        A playlist (.m3u, .m3u8, .pls): its songs; one with only internet addresses plays as a radio station. They begin when their
+        drive answers, unless you chose something else by then (B725)."""
+        self._asked = asked = object()
+        self._asked_klok.start()
+        self.reader.ask(lambda: self._what_is_in(paden),
+                        lambda found: self._asked is asked and self._open_found(*(found or ([], None))), PATIENCE)
+
+    @staticmethod
+    def _what_is_in(paden: list[str]) -> tuple[list[str] | None, tuple[str, ml.Entry] | None]:
+        """The songs (None: their drive is gone), and the radio station to play when there are none."""
         bestanden: list[str] = []
         streams: list[tuple[str, ml.Entry]] = []
         for p in paden:
@@ -2299,15 +2312,22 @@ class Muziek(QWidget):
                         bestanden.append(e.location)
             elif os.path.isfile(p):
                 bestanden.append(p)
-        if not bestanden and streams:
-            naam, e = streams[0]
+        if bestanden or streams:
+            return [b for b in bestanden if mz.is_muziek(b)] or bestanden, streams[0] if streams else None
+        return None if sp.gone(paden) else [], None
+
+    def _open_found(self, bestanden: list[str] | None, station: tuple[str, ml.Entry] | None) -> None:
+        self._asked = None
+        if not bestanden and station is not None:
+            naam, e = station
             self.play_station(ml.Station(name=e.title or naam, url=e.location))
             self.toon("radio")
             return
-        bestanden = [b for b in bestanden if mz.is_muziek(b)] or [b for b in bestanden if os.path.isfile(b)]
+        if bestanden is None:
+            self._out_of_reach()
+            return
         if not bestanden:
             self.melding(t("Daar staat geen muziek in.", "There is no music in there."), "let_op")
-            self.toon("nummers")
             return
         self._know(bestanden)
         self.speel_lijst([self.nummer(b) for b in bestanden], 0, shuffle=False if len(bestanden) > 1 else None)
@@ -2371,7 +2391,7 @@ class Muziek(QWidget):
         self.mpris.stop()
         if (server := getattr(self, "_een_server", None)) is not None:
             server.close()      # who starts Music from now on, gets a window of its own
-        self._opening, self._search_again = None, False
+        self._opening, self._asked, self._search_again = None, None, False
         if self.zoeker is not None:
             self.zoeker.gestopt = True
         self.speler.stop()

@@ -10,6 +10,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_videos.py      (ffmpeg no
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib.machinery
 import importlib.util
 import io
@@ -1007,6 +1008,22 @@ klopt(v.huidig == film, "nog een keer starten met een video (dubbelklik in Besta
 
 # The playlist.
 v.terug()
+_away, _stat = str(TMP / "away.mp4"), os.stat
+
+
+def _host_down(path, *a, **k):
+    if path == _away:
+        raise OSError(errno.EHOSTDOWN, "Host is down")
+    return _stat(path, *a, **k)
+
+
+os.stat = _host_down
+v.tweede_start([_away])
+wacht(lambda: v.o_banner.tekst.text())
+os.stat = _stat
+klopt(v.o_banner.tekst.text() == rk.out_of_reach(),
+      f"B725: a video on a network drive that is gone: not 'There is no video in there.' ({v.o_banner.tekst.text()!r})")
+v.melding("")
 _drives, _wait, rk.ANSWER_MS = [threading.Event(), threading.Event()], rk.ANSWER_MS, 20
 for drive in _drives:
     v._reach(drive.wait, lambda _done: None)

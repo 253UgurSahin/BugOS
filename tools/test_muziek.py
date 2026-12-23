@@ -1135,6 +1135,71 @@ sys.exit(rk.uitvoeren(app, w))
 klopt((_code, _out) == (0, "True Far 2 True True []"),
       f"B566: the music is on a network drive that does not answer: the window of Music works ({_code}, {_out})")
 
+# B725: a song from Files, on such a drive. Music looked at the file before it had a window, so there was never a window.
+_code, _out = own_process("""
+import errno
+from fake_silent_drive import SilentDrive
+nas, good = Path.home() / "nas", str(MUSIC / "good.wav")
+one, album = str(nas / "one.wav"), str(nas / "Album")
+for path, title in (one, "One"), (album + "/two.wav", "Two"), (nas / "new.wav", "New"), (good, "Good"):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    mm.wav(Path(path), 60, {"TIT2": title})
+drive = SilentDrive(nas, Path.home() / "proc")
+drive.start()
+drive.mount()
+w = None
+
+def start():
+    global w
+    w = rk.Muziek([one])
+    w.show()
+
+def off():
+    drive.questions.clear()
+    drive.on.clear()
+
+def told():
+    return "bereikbaar" in w.banner.tekst.text() and w.banner_rand.isVisible()
+
+def plays(path):
+    return wait(lambda: w.wachtrij.huidig == path and w.speler.position() > 0, 5)
+
+off()
+print(waited(start) < 1, w.n_titel.toolTip() == "" and not told(), w.stapel.currentWidget() is w.p_nummers or w.stapel.currentWidget() is w.p_leeg,
+      drive.questions)
+w._asked_klok.start(100)
+print(wait(told, 3), drive.questions)
+drive.on.set()
+print(plays(one), w.stapel.currentWidget() is w.p_wachtrij)
+
+off()                                           # what you choose meanwhile is what you want
+w.tweede_start([album])
+print(plays(one), end=" ")
+w.speel_lijst([w.nummer(good)], 0)
+drive.on.set()
+wait(lambda: False, 0.5)
+print(plays(good), w.wachtrij.items == [good])
+
+w.lists.create("Party", [str(nas / "new.wav")])   # a playlist with a song that Music does not know yet
+off()
+w.add_to_playlist("Party", [good])
+print(w.lists.load("Party") == [str(nas / "new.wav"), good], drive.questions)
+drive.on.set()
+
+drive.error = errno.EHOSTDOWN                   # it says itself that it is gone: not "There is no music in there."
+w.melding("")
+w.tweede_start([one])
+print(wait(told, 3))
+drive.error = 0
+off()
+w.tweede_start([album])
+QTimer.singleShot(300, w.close)
+sys.exit(rk.uitvoeren(app, w))
+""", 40)
+klopt((_code, _out.split("\n")) == (0, ["True True True []", "True []", "True True", "True True True", "True []", "True"]),
+      f"B725: a song on a drive that does not answer: Music opens, says so, and plays it when the drive answers, unless you chose "
+      f"something else ({_code}, {_out!r})")
+
 # B706: 'Open Music folder' when that folder is on such a drive. It is made when it is not there yet, and that takes for ever too.
 _code, _out = own_process("""
 import bugos_base
