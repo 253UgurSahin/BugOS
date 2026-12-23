@@ -2,8 +2,8 @@
  "_uitleg": "Nederlandse vertaling van de website. Elk paar: [Engels stuk zoals het in de gebouwde pagina staat, Nederlands]. {v} is de versie uit site.json. Langere stukken gaan eerst. Klopt een Engels stuk niet meer, dan stopt build.py en zegt welk.",
  "vertalingen": [
   [
-   "A free operating system for the computer you already have, in place of Windows or next to it. It can't break, keeps itself up to date and collects nothing about you.",
-   "Een gratis besturingssysteem voor de computer die je al hebt, in plaats van Windows of ernaast. Het kan niet stuk, werkt zichzelf bij en verzamelt niets over je."
+   "A free operating system for the computer you already have, in place of Windows or next to it. It can't break, updates itself and collects nothing about you.",
+   "Een gratis besturingssysteem voor de computer die je al hebt, in plaats van Windows of ernaast. Kan niet stuk, werkt zichzelf bij en verzamelt niets over je."
   ],
   [
    "content=\"BugOS: the computer that just works\"",
@@ -1248,6 +1248,10 @@
   [
    "<td>Bigger, if your files go along</td>",
    "<td>Groter, als je bestanden meegaan</td>"
+  ],
+  [
+   "<title>BugOS: the computer that just works</title>",
+   "<title>BugOS: de computer die gewoon werkt</title>"
   ]
  ]
 }
