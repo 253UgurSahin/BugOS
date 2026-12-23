@@ -6,7 +6,7 @@ from collections import Counter
 
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QAbstractItemView, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QListView, QWidget
 
 
 @functools.lru_cache(maxsize=None)
@@ -73,7 +73,7 @@ def ringed_rows(view: QAbstractItemView) -> list[int]:
     found = []
     for row in range(model.rowCount(root)):
         box = QRect()
-        for column in range(model.columnCount(root)):
+        for column in range(1 if isinstance(view, QListView) else model.columnCount(root)):
             box = box.united(view.visualRect(model.index(row, column, root)))
         across = range(max(0, box.left() + 12), min(picture.width(), box.right() - 11))
         if any(across and sum(is_red(picture.pixelColor(x, y)) for x in across) > 0.8 * len(across)

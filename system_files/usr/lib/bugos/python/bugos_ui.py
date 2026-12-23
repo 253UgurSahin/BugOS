@@ -947,15 +947,18 @@ _RING_RUIMTE = 5   # the layer is this much larger than the button on every side
 RING_PILL = 99     # ring_around: the control has round ends
 
 
-def ring_around(w: QWidget, corner: int) -> None:
+def ring_around(w: QWidget, corner: int, only_contrast: bool = False) -> None:
     """The keyboard focus ring of this control goes around it, with a gap, and not on its edge. 'corner': the corner of the
-    control itself, in px (RING_PILL: round ends)."""
-    w.setProperty("ring_corner", corner)
+    control itself, in px (RING_PILL: round ends). only_contrast: for a control that has an outline there (see _ring_corner);
+    in light and dark its ring is on its edge."""
+    w.setProperty("ring_corner_contrast" if only_contrast else "ring_corner", corner)
 
 
 def _ring_corner(w: QWidget) -> int | None:
     """The corner of a control that gets the ring around it; None when its style sheet or its painting shows the ring."""
     corner = w.property("ring_corner")
+    if corner is None and CONTRAST:
+        corner = w.property("ring_corner_contrast")
     if corner is not None:
         return corner
     if isinstance(w, (QCheckBox, QRadioButton)):
@@ -992,6 +995,12 @@ class WheelSteps:
         steps = int(self.rest / self.size)
         self.rest -= steps * self.size
         return steps
+
+
+def accent_on_dark() -> str:
+    """The accent colour for what lies on a surface that is dark in every theme (a photo, a film): white when it is a dark colour itself
+    (Desert)."""
+    return K["accent"] if QColor(K["accent"]).lightness() >= 100 else "#FFFFFF"
 
 
 def ring_zichtbaar(w: QWidget) -> bool:

@@ -2392,6 +2392,9 @@ try:
           and _weer_604 == _kort_604,
           f"B604: Performance (simple): a card grows with its text and shrinks again (card, name, needed: {_kort_604}, "
           f"{_lang_604}, {_weer_604})")
+    venster.zet_geavanceerd(True, bewaar=False)
+    venster.tweede_start(["--prestaties"])
+    klopt(venster.huidige() == "performance", f"B712: --prestaties opens the page that has a row in the advanced sidebar ({venster.huidige()})")
     venster.tweede_start(["--services"])
     klopt(venster.is_geavanceerd() and venster.huidige() == "services",
           "bugos-task-manager --services opens the Services page (in the advanced view)")

@@ -449,6 +449,7 @@ class Palet(QFrame):
         self.veld.installEventFilter(self)
         self.lijst = QListWidget()
         self.lijst.setObjectName("paletlijst")
+        self.lijst.setAccessibleName(t("Resultaten", "Results"))
         self.lijst.setUniformItemSizes(True)
         self.lijst.itemActivated.connect(self._kies)
         self.lijst.itemClicked.connect(self._kies)
@@ -461,6 +462,7 @@ class Palet(QFrame):
     def toon(self, keuzes: list[tuple[str, str, object, object]], hint: str, tekst: str = "") -> None:
         self.keuzes = keuzes
         self.veld.setPlaceholderText(hint)
+        self.veld.setAccessibleName(hint)
         self.veld.setText(tekst)
         self._filter(tekst)
         ouder = self.parentWidget()

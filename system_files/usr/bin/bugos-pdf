@@ -573,6 +573,10 @@ class Beeld(QPdfView):
         super().paintEvent(e)
         self._teken_keuze()
         self._teken_bewerkingen()
+        if bugos_ui.ring_zichtbaar(self) and not self.window().isFullScreen():
+            p = QPainter(self.viewport())
+            bugos_ui.paint_ring(p, QRectF(self.viewport().rect()), 0, QColor(K["accent"]))
+            p.end()
 
     def _teken_bewerkingen(self) -> None:
         """The form fields with what is in them (Qt's PDF engine does not draw them), and what you added."""
@@ -2180,6 +2184,7 @@ class PdfLezer(QWidget):
         self.k_uit.clicked.connect(lambda: self.zoom_stap(False))
         self.k_zoom = QPushButton()
         self.k_zoom.setObjectName("zoomknop")
+        self.k_zoom.setFixedHeight(bugos_ui.px(28))     # as the round buttons next to it (its ends are round for this height)
         self.k_zoom.setToolTip(t("Zoom kiezen", "Choose zoom"))
         self.k_zoom.setAccessibleName(t("Zoom", "Zoom"))
         self.k_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2317,6 +2322,7 @@ class PdfLezer(QWidget):
         # the pill: without one the pill was 2 px lower, and it jumped when the theme changed.)
         pil = "rgba(43,46,54,0.96)" if bugos_ui.DONKER else "rgba(22,23,28,0.88)"
         pil_rand = f"1px solid {K['rand_sterk'] if bugos_ui.DONKER else pil}"
+        on_pill = bugos_ui.accent_on_dark()
         self.setStyleSheet(f"""
             QWidget#pdflezer {{ background: {K['achter']}; }}
             QFrame#balk {{ background: {pil}; border: {pil_rand};
@@ -2324,16 +2330,18 @@ class PdfLezer(QWidget):
             QPushButton#pilknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px; }}
             QPushButton#pilknop:hover {{ background: rgba(255,255,255,0.12); }}
             QPushButton#pilknop:disabled {{ background: transparent; }}
+            QPushButton#pilknop[ring="true"] {{ border: 2px solid {on_pill}; }}
             QFrame#pilstreep {{ background: rgba(255,255,255,0.18); border: none; }}
             QLabel[rol="pil"] {{ color: {PIL_TEKST}; font-size: 12px; padding-right: 4px; }}
             QLineEdit#paginaveld {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
                 color: {PIL_TEKST}; font-size: 12px; padding: 1px 2px; min-height: 0;
                 {bugos_ui.selection_css(k={**K, 'tekst': PIL_TEKST, 'achter': pil})} }}
             QLineEdit#paginaveld:hover {{ border-color: rgba(255,255,255,0.18); }}
-            QLineEdit#paginaveld:focus {{ background: rgba(255,255,255,0.10); border-color: {K['accent']}; }}
+            QLineEdit#paginaveld:focus {{ background: rgba(255,255,255,0.10); border-color: {on_pill}; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: {bugos_ui.px(14)}px;
                 padding: 4px 6px; color: {PIL_TEKST}; font-size: 12px; min-width: {bugos_ui.px(48)}px; }}
             QPushButton#zoomknop:hover {{ background: rgba(255,255,255,0.12); }}
+            QPushButton#zoomknop[ring="true"] {{ border: 2px solid {on_pill}; padding: 2px 4px; }}
             QFrame#formkant {{ background: {K['vlak']}; border: none; border-left: 1px solid {K['rand']}; }}
             QFrame#veldrij {{ background: transparent; border: none; border-bottom: 1px solid {K['rand']}; }}
             QLabel[rol="veldnaam"] {{ font-size: 13px; }}

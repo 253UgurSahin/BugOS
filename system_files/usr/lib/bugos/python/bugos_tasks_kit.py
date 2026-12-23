@@ -98,7 +98,7 @@ QFrame#tegel {{ background: transparent; border: 1px solid transparent; border-r
 QFrame#tegel:hover {{ background: {K['knop']}; }}
 QFrame#tegel[gekozen="true"], QFrame#tegel[gekozen="true"]:hover {{ background: {K['vlak']};
   border: 1px solid {K['rand']}; }}
-QFrame#tegel[ring="true"] {{ border: 2px solid {K['accent']}; }}
+QFrame#tegel[ring="true"] {{ border: {3 if bugos_ui.CONTRAST else 2}px solid {K['accent']}; }}   /* (there the chosen one has an outline) */
 QFrame#taakrij {{ background: transparent; border: 1px solid transparent; border-radius: 12px; }}
 QFrame#taakrij[klikbaar="true"]:hover {{ background: {K['knop']}; }}
 QFrame#taakrij[ring="true"] {{ border: 2px solid {K['accent']}; }}

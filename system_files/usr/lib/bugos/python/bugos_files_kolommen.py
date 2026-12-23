@@ -336,6 +336,7 @@ class Kolommen(QColumnView):
     def __init__(self, voorbeelden: Voorbeelden | None = None) -> None:
         super().__init__()
         self.setObjectName("kolommen")
+        self.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.tekenaar = RijTekenaar(voorbeelden or Voorbeelden())
         self.tekenaar.voorbeelden.bijgewerkt.connect(self._ververs_kolommen)
         self.setStyleSheet(stijl())

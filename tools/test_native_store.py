@@ -855,6 +855,19 @@ w.lijst.setCurrentRow(_rij_mijn)
 klopt(w.zoek.text() == "" and w.kop.text() == "Mijn apps",
       f"C-10: tijdens het zoeken 'Mijn apps' kiezen laat Mijn apps zien ({w.kop.text()!r})")
 w.lijst.setCurrentRow(0)
+# B712: the page of a subject has no row in the sidebar. The ring is on the first row then, and Enter opens the page of that row.
+from painted import ringed_rows  # noqa: E402
+w.activateWindow()
+w.lijst.setCurrentRow(next(r for r in range(w.lijst.count()) if w.lijst.sleutel(r) == "foto"))
+w.zoek.setFocus()
+even(80)
+w.lijst.setFocus(Qt.FocusReason.ShortcutFocusReason)    # (counts as the keyboard, as Tab does)
+even(80)
+_rings = [ringed_rows(w.lijst)]
+QTest.keyClick(w.lijst, Qt.Key.Key_Return)
+even(80)
+klopt(_rings == [[0]] and w.lijst.currentRow() == 0 and w.kop.text() == "Populair op BugOS",
+      f"B712: on the page of a subject the ring is on the first row of the sidebar, and Enter goes there ({_rings}, {w.kop.text()!r})")
 # B009: wie in een lijst omlaag schoof en dan een ander onderwerp kiest, begint bovenaan (met de zoekbalk in beeld).
 # In de VM was dat 'Mijn apps' (met genoeg apps om te schuiven) na zoekresultaten. De oorzaak geldt voor elk
 # onderwerp: onderwerp_gekozen zette de schuifbalk nooit terug. Hier is 'Mijn apps' te kort om te schuiven (Qt zet

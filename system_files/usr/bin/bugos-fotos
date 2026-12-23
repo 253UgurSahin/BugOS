@@ -31,11 +31,13 @@ import bugos_picture_reader  # noqa: E402
 if __name__ == "__main__":
     bugos_picture_reader.prepare()   # (before Qt is here: then the photo does not have to wait for it)
 
+import bugos_accessible  # noqa: E402
 import bugos_files_silent as silent  # noqa: E402
 import bugos_fotos as fo  # noqa: E402
 import bugos_pictures  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_base import visible_name  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
 from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
@@ -248,6 +250,7 @@ class Beeld(QWidget):
                 p.setFont(f)
                 p.drawText(self.rect().adjusted(40, 40, -40, -40),
                            int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap), self.melding)
+            self._paint_ring(p)
             return
         doel = self.doelvak()
         z = self.zoom()
@@ -267,6 +270,11 @@ class Beeld(QWidget):
             p.drawPixmap(doel, self.pix, QRectF(self.pix.rect()))
         if self.crop is not None:
             self._paint_crop(p, doel)
+        self._paint_ring(p)
+
+    def _paint_ring(self, p: QPainter) -> None:
+        if bugos_ui.ring_zichtbaar(self) and not self.donker:      # (on the whole screen there is nothing else to be on)
+            bugos_ui.paint_ring(p, QRectF(self.rect()), 0, QColor(bugos_ui.accent_on_dark()))
 
     # ----------------------------------------------------------------------------------------------- cropping
     def crop_on_screen(self) -> QRectF:
@@ -643,6 +651,7 @@ class Fotos(QWidget):
         self.stapel = QStackedWidget()
         self.leeg = self._maak_leeg()
         self.beeld = Beeld()
+        bugos_accessible.picture(self.beeld)
         self.beeld.vorige.connect(lambda: self.stap(-1))
         self.beeld.volgende.connect(lambda: self.stap(1))
         self.beeld.zoom_veranderd.connect(self._zoom_bij)
@@ -650,6 +659,7 @@ class Fotos(QWidget):
         # Comparing: a second photo next to the first; zooming or moving around one does the same in the other.
         self.beeld2 = Beeld()
         self.beeld2.setAccessibleName(t("De foto rechts", "The photo on the right"))
+        bugos_accessible.picture(self.beeld2)
         self.beeld2.vorige.connect(lambda: self.stap(-1))
         self.beeld2.volgende.connect(lambda: self.stap(1))
         self.beeld2.hide()
@@ -795,8 +805,7 @@ class Fotos(QWidget):
         self._actie(("Ctrl+W",), self.close)
 
     def thema_veranderd(self) -> None:
-        # The strip is dark in every theme, and a dark accent colour (Desert) hardly shows on it.
-        chosen = K["accent"] if QColor(K["accent"]).lightness() >= 100 else "#FFFFFF"
+        chosen = bugos_ui.accent_on_dark()     # (the strip is dark in every theme)
         self.setStyleSheet(f"""
             QWidget#fotos {{ background: {K['achter']}; }}
             QFrame#boven {{ background: {K['achter']}; border: none; }}
@@ -808,11 +817,13 @@ class Fotos(QWidget):
             QListWidget#strook::item {{ border-radius: 8px; padding: 2px; border: 2px solid transparent; }}
             QListWidget#strook::item:hover {{ border-color: #4A4E58; }}
             QListWidget#strook::item:selected {{ background: transparent; border: 2px solid {chosen}; }}
+            QListWidget#strook[ring="true"]::item:focus {{ background: #FFFFFF; }}
             QFrame#zweefbalk {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
             QFrame#zweefstreep {{ background: {K['rand']}; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;
                 color: {K['tekst2']}; min-width: {bugos_ui.px(54)}px; }}
             QPushButton#zoomknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
+            QPushButton#zoomknop[ring="true"] {{ border: 2px solid {K['accent']}; padding: 2px 6px; }}
             QPushButton#vorm {{ background: transparent; border: 1px solid {K['rand']}; border-radius: 8px;
                 padding: 4px 12px; color: {K['tekst2']}; font-weight: 600; }}
             QPushButton#vorm:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
@@ -1040,6 +1051,7 @@ class Fotos(QWidget):
             else:
                 self.beeld_img = found.image
         self.beeld.zet_beeld(pix, melding)
+        self.beeld.setAccessibleName(visible_name(pad.name))
         self.setWindowTitle(pad.name)   # the photo alone: the app icon in the title bar says it is Photos
         self.naam.set_text(pad.name)
         i = fo.plek_in(self.lijst, pad)

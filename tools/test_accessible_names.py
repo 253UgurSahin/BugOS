@@ -16,7 +16,8 @@ password field. Then every interactive widget that can be seen is checked:
   a list where you choose something (B664);
 - the main window has a visible keyboard focus style: bugos_ui's focus ring is installed (focus_ring_aan), and every
   place you reach with Tab really looks different with the keyboard on it, in light, in dark and in a contrast theme
-  (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place.
+  (B400: a chosen card, a switch that is on, the sidebar and more looked the same). A page is no such place. A list shows
+  it on the row that you are on, and not with a frame around the list (B710).
   Videos is looked at with a film open too, and every place in its player must have been looked at (B643), with its
   playlist, opened with the keyboard (B664).
 
@@ -37,9 +38,11 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 import muziek_maker
+from pdf_maker import maak_pdf
 from screen_reader import list_labels
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,6 +67,11 @@ APPS = [
     ("network-sign-in", "bugos-network-sign-in", ["--preview"]),
     ("question", "libexec:bugos-vraag", ["vraag", "Do you want to install this program? It comes from the internet."]),
     ("file-chooser", "kiezer", []), ("open-with", "open-with", []),
+    # With something open: only then these have their lists and panels (B712). ~: the home folder, see draai_kind.
+    ("files-list", "bugos-files", ["~/Documents"]), ("files-columns", "bugos-files", ["~/Documents"]),
+    ("text-editor-file", "bugos-teksteditor", ["~/Documents/Trip/plan.md"]),
+    ("photos-file", "bugos-fotos", ["~/Pictures/photo 1.png"]), ("pdf-file", "bugos-pdf", ["~/Documents/form.pdf"]),
+    ("archives-file", "bugos-uitpakken", ["~/Documents/holiday.zip"]), ("backup-one-file", "backup-one-file", []),
 ]
 
 # The QML files of the shell, its menus and the screens around a session.
@@ -77,6 +85,10 @@ QML_DIRS = [SYS / "usr/share/bugos/shell", SYS / "usr/share/bugos/logout",
 # what it is through a standard Qt class (a button, a list, a slider), which gives it a proper role.
 ROLE_EXCEPTIONS = {
     "Veld": "the terminal's character grid: a text area Orca reads through its name, like Konsole",
+}
+# What you can click and do not reach with Tab, with the reason.
+MOUSE_EXCEPTIONS = {
+    "Minikaart": "the small map next to a text: a second scroll bar, and the keys that move the cursor move it too",
 }
 
 fouten = 0
@@ -150,7 +162,7 @@ def zoek_gaten(top) -> tuple[list[str], list[str], int]:
     for w in top.findChildren(QWidget):
         if not w.isVisibleTo(top) or w.window() is not top:
             continue
-        if mouse_only(w):
+        if mouse_only(w) and type(w).__name__ not in MOUSE_EXCEPTIONS:
             rol.append("only with a mouse: " + beschrijf(w))
         if not interactive(w):
             continue
@@ -199,12 +211,13 @@ def clear_change(one, other) -> int:
 
 def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
     """(what you reach with Tab and hardly changes with the keyboard on it: the kind and the name, what was looked at).
-    A button, a switch or a card needs a ring of 2 px all around, and stays as large as it was; in a list, a tree, a row of
-    tabs or a slider one part shows it. A text field shows it with its cursor; an empty list has nothing to show."""
+    A button, a switch or a card needs a ring of 2 px all around, and stays as large as it was; in a row of tabs or a slider
+    one part shows it, in a list or a tree the row that you are on. A text field shows it with its cursor; an empty list has
+    nothing to show."""
     import shiboken6
     from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication, QLineEdit,
-                                   QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QWidget)
+                                   QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QTreeView, QWidget)
     blind, looked = [], []
     if top.focusPolicy() & Qt.FocusPolicy.TabFocus:     # B704: the window itself, and nothing can show that
         blind.append(("the window itself", type(top).__name__))
@@ -235,10 +248,24 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
         with_focus, size = top.grab(spot).toImage(), w.size()
         w.clearFocus()
         QApplication.processEvents()
-        change = clear_change(with_focus, top.grab(spot).toImage())
-        whole = isinstance(w, (QAbstractScrollArea, QAbstractSlider, QTabBar))
+        without = top.grab(spot).toImage()
+        change = clear_change(with_focus, without)
+        whole = isinstance(w, (QAbstractScrollArea, QAbstractSlider, QTabBar)) or hasattr(w, "item_rect")
         what = f"{type(w).__name__}#{w.objectName()}"
         name = w.accessibleName() or getattr(w, "text", str)() or beschrijf(w)
+        row, area = QRect(), w
+        if isinstance(w, QAbstractItemView):
+            row, area = w.visualRect(w.currentIndex()), w.viewport()
+            if isinstance(w, QTreeView):
+                row = QRect(0, row.top(), area.width(), row.height())
+        elif hasattr(w, "item_rect"):       # (a list that a widget paints itself: bugos_accessible)
+            row = w.item_rect(w.current_item())
+        if not row.isEmpty() and w.size() == size:
+            row = (row & area.rect()).translated(area.mapTo(top, QPoint(0, 0)) - spot.topLeft())
+            on_it = clear_change(with_focus.copy(row), without.copy(row))
+            if on_it < row.width() + row.height() or change - on_it > 60:
+                blind.append((f"{what}: not on the row that you are on ({on_it} there, {change - on_it} elsewhere)", name))
+                continue
         if w.size() != size:
             blind.append((what + " changes size", name))
         elif change < (60 if whole else 1.3 * 2 * (w.width() + w.height())):
@@ -257,6 +284,12 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
     import bugos_ui
     import bugos_apps
     bugos_apps.CATALOGUS = SYS / "usr/share/bugos/store.json"
+    if naam == "photos-file":
+        from PySide6.QtGui import QImage
+        for n in (1, 2, 3):
+            picture = QImage(640, 400, QImage.Format.Format_RGB32)
+            picture.fill(0xFF4060 * n)
+            picture.save(str(Path.home() / "Pictures" / f"photo {n}.png"))
 
     def wacht(ms: int) -> None:
         lus = QEventLoop()
@@ -324,6 +357,21 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     w._toon_balken(blijf=True)
 
                 pages = {"the player": player, "the overview": w.terug}
+            if naam in ("task-manager", "task-manager-simple"):
+                simple = ("programmas", "prestaties", "opstarten", "details")     # (the other pages switch the advanced view on)
+                pages = {key: lambda key=key: w.ga_naar(key) for key in
+                         (simple if naam == "task-manager-simple" else [key for key in w.paginas if key != "prestaties"])}
+            if naam == "store":
+                pages = {w.lijst.sleutel(row): lambda row=row: w.lijst.setCurrentRow(row) for row in range(w.lijst.count())}
+            if naam == "text-editor-file":
+                pages = {"the explorer": lambda: w.zet_map(Path.home() / "Documents" / "Trip"), "replace": lambda: w.zoek_open(True),
+                         "commands": w.toon_opdrachten, "compare": lambda: (
+                    w.palet.hide(), w.vergelijk(Path.home() / "Documents" / "Trip" / "plan old.md"))}
+            if naam == "photos-file":
+                pages = {"details": lambda: w.zet("info", True), "crop": w.start_crop, "side by side": lambda: (w.cancel_crop(), w.toggle_compare())}
+            if naam == "pdf-file":
+                pages = {"the contents": lambda: w.blad().toon_zijbalk_deel("inhoud"), "the pages": lambda: w.blad().toon_zijbalk_deel("paginas"),
+                         "search": w.zoek_open, "filling in": w.start_bewerken, "typing on it": lambda: w.kies_gereedschap("text", aan=True)}
             for page, go in pages.items():
                 go()
                 wacht(150)
@@ -393,6 +441,9 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
         from bugos_wachtwoord_venster import WachtwoordVenster
         people = [Account(1000, "sam", "Sam", "", True), Account(1001, "kim", "Kim", "", False)]
         WachtwoordVenster("Change the clock", "Settings asks this.", people, 1000).exec()
+    elif programma == "backup-one-file":
+        app = bugos_ui.maak_app("bugos-backup", "bugos-backup", ["bugos-backup"])  # noqa: F841
+        runpy.run_path(str(BIN / "bugos-backup"))["kies_in_backup"](None, Path.home() / "Documents")
     elif programma == "open-with":
         app = bugos_ui.maak_app("bugos-open-with", "bugos-files", ["bugos-open-with"])  # noqa: F841
         import bugos_open_with
@@ -419,6 +470,23 @@ def draai_kind(naam: str, programma: str, args: list[str]) -> dict:
     (thuis / "Documents" / "Letter.odt").write_bytes(b"")
     for film in ("Film.mp4", "Film 2.mp4"):
         (thuis / "Videos" / film).write_bytes(b"")
+    trip = thuis / "Documents" / "Trip"
+    (trip / "Day 1").mkdir(parents=True)
+    for note in ("plan.md", "plan old.md", "Day 1/rain.txt"):
+        (trip / note).write_text(f"# Trip\n\n{note}\n")
+    with zipfile.ZipFile(thuis / "Documents" / "holiday.zip", "w") as z:
+        for note in ("Day 1/one.txt", "Day 1/two.txt", "read me.txt"):
+            z.writestr(note, "x")
+    maak_pdf(thuis / "Documents" / "form.pdf", [["One"], ["Two"], ["Three"]], hoofdstukken=[("First", 0), ("Second", 1), ("Third", 2)], fields=[
+        {"kind": "text", "name": "name", "label": "Your name", "rect": (72, 600, 300, 624)},
+        {"kind": "check", "name": "agree", "label": "I agree", "rect": (72, 560, 90, 578), "on": "Yes"},
+        {"kind": "choice", "name": "day", "label": "Day", "rect": (72, 520, 300, 544), "options": ["Monday", "Tuesday"], "combo": True},
+        {"kind": "radio", "name": "size", "label": "Size", "options": [("Small", (72, 480, 90, 498)), ("Large", (120, 480, 138, 498))]},
+        {"kind": "signature", "name": "sign", "label": "Signature", "rect": (72, 400, 300, 450)}])
+    if naam in ("files-list", "files-columns"):
+        (thuis / ".config" / "bugos").mkdir()
+        (thuis / ".config" / "bugos" / "bestanden-weergave").write_text({"files-list": "details", "files-columns": "kolommen"}[naam])
+    args = [a.replace("~", str(thuis)) for a in args]
     muziek_maker.wav(thuis / "Music" / "song.wav", 1, {"TIT2": "Song", "TPE1": "Band", "TALB": "Album"})
     if naam == "task-manager-simple":
         (thuis / ".config" / "bugos").mkdir()

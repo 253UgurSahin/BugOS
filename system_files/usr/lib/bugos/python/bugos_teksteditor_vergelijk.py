@@ -291,6 +291,12 @@ class Pijlen(QWidget):
         self.update()
         bugos_accessible.moved(self)
 
+    def focusInEvent(self, e) -> None:  # noqa: N802
+        """With the Tab key you come at a change, like in a list."""
+        super().focusInEvent(e)
+        if self.v.huidig < 0 and e.reason() in (Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason):
+            self.v.volgende()
+
     def keyPressEvent(self, e) -> None:  # noqa: N802
         if e.key() == Qt.Key.Key_Down:
             self.v.volgende()

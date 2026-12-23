@@ -1209,7 +1209,7 @@ class Taakbeheer(AdvancedPages, Venster):
     def tweede_start(self, args: list[str]) -> None:
         """Naar de gevraagde pagina, ook als Taakbeheer al open was (U222)."""
         if "--prestaties" in args:
-            self.ga_naar("prestaties")
+            self.ga_naar("performance" if self._geavanceerd else "prestaties")     # (the page that has a row in the sidebar)
         elif "--opstarten" in args:
             self.ga_naar("opstarten")
         elif "--details" in args:

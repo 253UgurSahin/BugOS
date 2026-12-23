@@ -284,6 +284,9 @@ class Zijbalk(FilterList):
         what is on the screen where the new row is, and the row of a sub-page is not on the screen."""
         key, here = e.key(), self._shown_row()
         icons = [r for r in range(self.count()) if not self.item(r).isHidden()]
+        if self._no_row() and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.setCurrentRow(icons[0])
+            return
         if not (self.folded and self._delen and here in icons):
             super().keyPressEvent(e)
             return
@@ -298,6 +301,21 @@ class Zijbalk(FilterList):
             menu.setActiveAction(next((a for a in menu.actions() if a.isChecked()), menu.actions()[0]))
         elif key not in (k.Key_Left, k.Key_Right):
             super().keyPressEvent(e)
+
+    def _no_row(self) -> bool:
+        """The page that is open has no row here (a subject of the Store that you opened with its tile). The keyboard is on the first row
+        then: every key goes there."""
+        page = self.currentItem()
+        return page is not None and page.isHidden() and not page.data(_OUDER)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        if self._no_row() and bugos_ui.ring_zichtbaar(self):
+            p = QPainter(self.viewport())
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            first = next(self.item(r) for r in range(self.count()) if not self.item(r).isHidden())
+            bugos_ui.paint_ring(p, QRectF(self.visualItemRect(first)).adjusted(0, 1, 0, -1), 8, QColor(K["accent"]))
+            p.end()
 
     def _shown_row(self) -> int:
         """The row you see for the page that is open: folded, that of its section."""

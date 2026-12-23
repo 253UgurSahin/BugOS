@@ -111,7 +111,9 @@ def _forget_all(made: dict[int, _Item], _w: QObject | None = None) -> None:
 
 
 def _make(_kind: str, w: QObject):
-    return _List(w) if hasattr(w, "item_name") else None
+    if hasattr(w, "item_name"):
+        return _List(w)
+    return QAccessibleWidget(w, QAccessible.Role.Graphic) if w.property("is_picture") else None
 
 
 class _Focus(QObject):
@@ -124,12 +126,22 @@ class _Focus(QObject):
 _focus: _Focus | None = None
 
 
-def items(w: QWidget) -> None:
+def _install() -> _Focus:
     global _focus
     if _focus is None:
         _focus = _Focus()
         QAccessible.installFactory(_make)
-    w.installEventFilter(_focus)
+    return _focus
+
+
+def items(w: QWidget) -> None:
+    w.installEventFilter(_install())
+
+
+def picture(w: QWidget) -> None:
+    """This widget is one picture: its accessible name says of what."""
+    _install()
+    w.setProperty("is_picture", True)
 
 
 def moved(w: QWidget) -> None:

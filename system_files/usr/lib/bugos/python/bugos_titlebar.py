@@ -477,6 +477,8 @@ class BarButton(QAbstractButton):
         super().__init__(parent)
         self.glyph = glyph
         self.kind = kind
+        if kind == "step":
+            bugos_ui.ring_around(self, px(TITLE_BAR["button_radius"]), only_contrast=True)
         self.overlay = False
         self._hover = False
         self.lit = False       # see set_lit()
