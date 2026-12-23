@@ -1521,6 +1521,59 @@ _rows680.SLEEPS, _mute680.AT_WORK = _slept680
 bugos_ui.Melding.toon = _toon680
 klopt(_closed680 < 3 and _ended680 == 7 and not _asked680,
       f"B680: the window closes, and its program ends, while a preview waits for that drive ({_closed680:.1f} s, {_ended680}, {_asked680})")
+# B637: and of a drawing that asks for hours of work, with more pictures of both kinds that wait for their turn. It lets go of them all.
+(TMP / "B637").mkdir()
+_program637 = f"""
+import os, sys, time
+from pathlib import Path
+sys.path[:0] = [{str(PY)!r}, {str(ROOT / "tools")!r}]
+import bugos_ui
+import bugos_kiezer as bk
+import hostile_pictures
+from fake_silent_drive import SilentDrive
+from PySide6.QtTest import QTest
+app = bugos_ui.maak_app("bugos-kiezer-test", "bugos-kiezer", ["test"])
+folder, away = Path({str(TMP / "B637")!r}), Path({str(_music680)!r})
+drive = SilentDrive(away.parent, Path({str(TMP / "proc 3")!r}))
+drive.start()
+drive.mount()
+for name in ("1.svg", "2.svg"):
+    (folder / name).write_bytes(hostile_pictures.svg())
+
+def readers():   # the programs that read a picture for this one
+    found = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            found += [stat] if stat.read_text().rsplit(")", 1)[1].split()[1] == str(os.getpid()) else []
+        except OSError:
+            pass
+    return len(found)
+
+window = bk.KiesVenster(None, bk.Opdracht("open", "B637", folder, map_vast=True))
+window.show()
+previews = window.voorbeelden
+for path in (folder / "1.svg", folder / "2.svg", *(away / name for name in ("a.jpg", "b.jpg", "c.jpg", "d.jpg"))):
+    previews._vraag(str(path))
+def at_work(wanted, seconds):   # (readers, drawings that are being read, pictures on that drive that wait for their turn)
+    end = time.monotonic() + seconds
+    while (now := (readers(), previews.drawings.activeThreadCount(), len(previews.away._todo))) != wanted and time.monotonic() < end:
+        QTest.qWait(20)
+    return now
+
+before = at_work((1, 1, 2), 10)
+began = time.monotonic()
+window.reject()
+took = time.monotonic() - began
+print(before, took < 0.5, at_work((0, 0, 0), 3), flush=True)
+sys.exit(7)
+"""
+try:
+    _run637 = subprocess.run([sys.executable, "-c", _program637], capture_output=True, text=True, timeout=40)
+    _said637 = _run637.returncode, _run637.stdout.strip() or _run637.stderr[-600:]
+except subprocess.TimeoutExpired as _e:
+    _said637 = "it never ended", _e.stdout
+klopt(_said637 == (7, "(1, 1, 2) True (0, 0, 0)"),
+      f"B637: the window closes at once, with a drawing that takes hours and pictures on that drive, and nothing goes on with them ({_said637})")
 
 # B681: Qt leaves a shortcut that leads nowhere, or to itself, out of the list without a word: a folder with only such shortcuts said that it
 # was empty. And one shortcut to a drive that does not answer, and that folder and every one after it said so too. It is as in Files now (B630).
