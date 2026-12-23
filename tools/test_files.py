@@ -5196,6 +5196,52 @@ klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in 
       and _out702[3][4] != "files", f"B702: for Tab the columns are one place, also deeper down ({_out702}, the list: {_outlist702})")
 
 
+# B716: beside the columns a photo that takes longer than a moment to read never came: right after Qt had asked for it, it was stopped. What you
+# leave before it is there does stop, also for a folder or for a file that has no picture.
+_d716 = TMP / "B716"
+(_d716 / "Trips").mkdir(parents=True)
+(_d716 / "c.txt").write_text("x")
+_photo113(_d716 / "a.png", 0xCC0000)
+_photo113(_d716 / "b.png", 0x0000CC)
+_w716, _read716 = b.Bestanden(_d716, None), []
+_w716.resize(900, 460)
+_w716.show()
+_w716.zet_weergave("kolommen")
+_side716 = _w716.kolommen.voorbeeld
+_until479(lambda: _w716.sorteer.rowCount(_w716.kolommen.rootIndex()) == 4)
+
+
+def _slowly716(path: str, stopped):
+    """This photo takes 0.8 s."""
+    _read716.append(f"{Path(path).name} stopped" if stopped.wait(0.8) else Path(path).name)
+    return _side716._read(path, stopped)
+
+
+def _click716(name: str) -> None:
+    view = _w716.kolommen.open_columns()[0]
+    at = next(i for i in (view.model().index(row, 0, view.rootIndex()) for row in range(4)) if i.data(PAD_ROL).endswith("/" + name))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, view.visualRect(at).center())
+
+
+def _seen716() -> str:
+    picture = _side716.beeld.pixmap().toImage()
+    return picture.pixelColor(picture.width() // 2, picture.height() // 2).name()
+
+
+_side716.pictures._make = _slowly716
+_click716("a.png")
+klopt(_until479(lambda: _seen716() == "#cc0000") and _read716 == ["a.png"],
+      f"B716: a photo that takes 0.8 s to read comes beside the columns ({_seen716()}, {_read716})")
+for _next716 in ("Trips", "c.txt", "b.png"):
+    _click716("c.txt")
+    _read716.clear()
+    _click716("a.png")
+    _click716(_next716)
+    _until479(lambda: _read716)
+    klopt(_read716 == ["a.png stopped"] and (_next716 != "b.png" or _until479(lambda: _seen716() == "#0000cc")),
+          f"B716: go on to {_next716}, and the reading of the photo before it stops ({_read716}, {_seen716()})")
+_w716.close()
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

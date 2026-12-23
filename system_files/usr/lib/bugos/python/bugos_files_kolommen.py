@@ -375,7 +375,6 @@ class Kolommen(QColumnView):
 
     def _huidig(self, index: QModelIndex, _vorige: QModelIndex | None = None) -> None:
         self.tekenaar.pad_nu = index.data(PAD_ROL) or ""
-        self.voorbeeld.pictures.stop()   # (another file, or another folder)
         self._ververs_kolommen()
         self._path_follows(index)
 
@@ -395,6 +394,7 @@ class Kolommen(QColumnView):
 
     def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:  # noqa: N802
         self.going_in.stop()
+        self.voorbeeld.pictures.stop()   # the one that you leave (first: Qt asks for the preview of the new one below)
         self._go_to(current)
         super().currentChanged(current, previous)
         self.behind = self.sliding.isActive()
