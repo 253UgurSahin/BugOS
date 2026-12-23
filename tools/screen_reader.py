@@ -13,7 +13,7 @@ from contextlib import contextmanager
 import shiboken6
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QAccessibleEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QListWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QListWidget
 
 
 @contextmanager
@@ -61,3 +61,10 @@ def wrong_rows(rows: QListWidget, *keys) -> list[str]:
             if rows.currentRow() == was or set(names) != {on}:
                 wrong.append(f"{was} > {on}: {names}")
     return wrong
+
+
+def list_labels(box: QComboBox) -> list[str]:
+    """What the screen reader hears that a drop-down list is for: the names of the labels that belong to it. On Linux Qt gives the
+    value of a list as its name ("A4"), whatever setAccessibleName said, and leaves the rest to those labels (B689)."""
+    about = QAccessible.queryAccessibleInterface(box)
+    return [label.text(QAccessible.Text.Name) for label, _kind in about.relations(QAccessible.RelationFlag.Label)]

@@ -291,6 +291,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.keuze.voeg(self.volgen)
             lay.addWidget(self.keuze)
             self.welke = DropDown()
+            self.welke.setAccessibleName(t("Quarantaine", "Quarantine"))
             self.welke.addItem(t("Nieuwe, lege quarantaine", "New, empty quarantine"), "")
             for p in q.bewaarde(q.slug(doel.naam)):
                 self.welke.addItem(t(f"Verder met bewaard: {p.name}", f"Continue saved: {p.name}"), p.name)
@@ -347,6 +348,7 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
             self.log_opslaan.hide()
             log_kop.addWidget(self.log_opslaan)
             self.filter = DropDown()
+            self.filter.setAccessibleName(t("Tonen", "Show"))
             self.filter.addItem(t("Tegengehouden", "Blocked"), "geblokkeerd")
             self.filter.addItem(t("Alles behalve lezen", "Everything but reading"), "belangrijk")
             self.filter.addItem(t("Alles", "Everything"), "alles")

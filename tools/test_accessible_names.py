@@ -8,6 +8,7 @@ password field. Then every interactive widget that can be seen is checked:
 - buttons (also icon-only and round ones), switches, check boxes, sliders, combo boxes, text fields, lists and
   custom clickable tiles or rows (anything that takes keyboard focus) have an accessible name: what Orca reads.
   Qt gives a button with text its text as the name; an icon-only button, a slider or a tile needs setAccessibleName;
+- of a drop-down list Qt on Linux tells only the value: what it is for comes from the one label that belongs to it (B689);
 - a button on the right of a row says of which row it is, in its name or its description: a list of apps has a button
   "More" in every row, and hearing "More" eleven times does not help (B410);
 - a custom widget that takes keyboard focus has a role a screen reader understands (not a bare 'client' pane);
@@ -39,6 +40,7 @@ import tempfile
 from pathlib import Path
 
 import muziek_maker
+from screen_reader import list_labels
 
 ROOT = Path(__file__).resolve().parent.parent
 SYS = ROOT / "system_files"
@@ -56,6 +58,7 @@ APPS = [
     ("calculator", "bugos-rekenmachine", []), ("characters", "bugos-tekens", []), ("backup", "bugos-backup", []),
     ("cloud-backup", "bugos-cloud-backup", []), ("disks", "bugos-disks", []), ("welcome", "bugos-welcome", []),
     ("switch", "bugos-switch", []), ("quarantine", "bugos-quarantaine", []), ("windows", "bugos-windows", []),
+    ("quarantine-app", "bugos-quarantaine", ["--venster", "true"]), ("password", "password", []),
     ("android", "bugos-android", []), ("print", "bugos-print", ["--preview"]),
     ("app-stopped", "bugos-app-stopped", ["--preview"]),
     ("network-sign-in", "bugos-network-sign-in", ["--preview"]),
@@ -140,7 +143,7 @@ def zoek_gaten(top) -> tuple[list[str], list[str], int]:
     """(controls without a name or that do not say of which row they are, custom widgets with a generic role or without the
     keyboard, how many controls were checked)."""
     from PySide6.QtGui import QAccessible
-    from PySide6.QtWidgets import QAbstractButton, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QComboBox, QWidget
     from bugos_shell import Rij
     from bugos_widgets import Schuif
     zonder, rol, geteld = [], [], 0
@@ -156,6 +159,8 @@ def zoek_gaten(top) -> tuple[list[str], list[str], int]:
         naam = iface.text(QAccessible.Text.Name).strip() if iface is not None else ""
         if not naam:
             zonder.append(beschrijf(w))
+        if isinstance(w, QComboBox) and (len(for_ := list_labels(w)) != 1 or not for_[0].strip()):
+            zonder.append(f"{beschrijf(w)}: you hear {naam!r}, and what the list is for from {for_ or 'nothing'}")
         row = w.parentWidget()
         while row is not None and not isinstance(row, Rij):
             row = row.parentWidget()
@@ -282,6 +287,9 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
             pages: dict = {}     # name -> how to go there
             if naam in ("music", "videos"):
                 w.wacht_op_zoeken()
+            if naam == "quarantine-app":    # its two lists: a quarantine that you kept, and what the log shows
+                w.welke.show()
+                w.log_kaart.show()
             if naam == "music":     # B570: its lists, with something in them
                 import bugos_music_lists as ml
                 w.search_stations = lambda *_a, **_k: [ml.Station("Two FM", "http://127.0.0.1:1/2")]
@@ -338,6 +346,13 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                     wacht(50)
                     neem(zoek_gaten(d), f"[{d.windowTitle()}] ")
                     d.close()
+            if naam == "text-editor":
+                from bugos_teksteditor_dialogs import FontDialog
+                d = FontDialog(w, "", "", 11, "Inter")
+                d.show()
+                wacht(50)
+                neem(zoek_gaten(d), "[Font] ")
+                d.close()
             for theme, how in (("light", {"donker": False}), ("dark", {"donker": True}),
                                ("contrast theme", {"donker": False, "contrast": "desert"})):
                 bugos_ui.zet_thema(**how)
@@ -363,8 +378,17 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
     QDialog.exec = lambda self: (self.show(), kijk(self))[1]
     if programma == "kiezer":
         app = bugos_ui.maak_app("bugos-kiezer", "bugos-kiezer", ["bugos-kiezer"])  # noqa: F841 (kept alive)
-        import bugos_kiezer
-        bugos_kiezer.kies_bestand(None, "Open a file", str(Path.home() / "Documents"))
+        from bugos_kiezer import KiesVenster
+        from bugos_kiezer_onderdelen import Filter, Keuze, Opdracht
+        encoding = Keuze("encoding", "Encoding", [("utf8", "Unicode (UTF-8)"), ("l1", "Western Europe")], "utf8")
+        KiesVenster(None, Opdracht("open", "Open a file", Path.home() / "Documents", keuzes=[encoding],
+                                   filters=[Filter("Letters", ((0, "*.odt"),)), Filter("All files", ((0, "*"),))])).exec()
+    elif programma == "password":
+        app = bugos_ui.maak_app("bugos-password", "bugos-settings", ["bugos-password"])  # noqa: F841
+        from bugos_wachtwoord import Account
+        from bugos_wachtwoord_venster import WachtwoordVenster
+        people = [Account(1000, "sam", "Sam", "", True), Account(1001, "kim", "Kim", "", False)]
+        WachtwoordVenster("Change the clock", "Settings asks this.", people, 1000).exec()
     elif programma == "open-with":
         app = bugos_ui.maak_app("bugos-open-with", "bugos-files", ["bugos-open-with"])  # noqa: F841
         import bugos_open_with

@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 from pdf_maker import maak_pdf  # noqa: E402
+from screen_reader import list_labels  # noqa: E402
 
 fouten = 0
 
@@ -1711,6 +1712,7 @@ for _focus in (False, True):
     _places.append(_panel.value())
 klopt(_list.currentText() == "Nederland" and not bs.veranderd and min(_places) > 0,
       f"B524: the wheel over a list scrolls the form and does not choose another answer ({_list.currentText()}, {_places})")
+klopt(list_labels(_list) == ["land"], f"B689: a screen reader hears once what a list in a form is for ({list_labels(_list)})")
 for _b in list(wf.bladen()):
     wf.sluit_blad(_b)
 for _b in list(wf.bladen()):

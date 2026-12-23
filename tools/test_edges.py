@@ -857,9 +857,29 @@ def _without_arrow(name: str, source: str) -> list[str]:
             or isinstance(n, ast.ClassDef) and n.name != "DropDown" and any(_name_of(b) in own for b in n.bases)]
 
 
+def _without_name(name: str, source: str) -> list[str]:
+    """B689: a drop-down list that no setAccessibleName names, in the function that makes it (self.x: anywhere). What it is for is not
+    in the list itself, and a screen reader would read only its value."""
+    tree = ast.parse(source)
+    around = {}
+    for f in ast.walk(tree):     # (from the outside to the inside, so the function closest to the call stays)
+        if isinstance(f, ast.FunctionDef):
+            around.update({id(n): f for n in ast.walk(f)})
+    into = {id(n.value): ast.unparse(n.targets[0]) for n in ast.walk(tree) if isinstance(n, ast.Assign)}
+    found = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and _name_of(n.func) in ("DropDown", "Keuzelijst"):
+            var = into.get(id(n), "")
+            named = {ast.unparse(c.func.value) for c in ast.walk(tree if "." in var else around.get(id(n), tree))
+                     if isinstance(c, ast.Call) and _name_of(c.func) == "setAccessibleName" and isinstance(c.func, ast.Attribute)}
+            found += [f"{name}:{n.lineno}"] if var not in named else []
+    return found
+
+
 _left = set()
 _html = []
 _lists = []
+_unnamed = []
 for _p in sorted(_vm.BRONNEN.rglob("*")):
     if not _p.is_file() or "__pycache__" in _p.parts:
         continue
@@ -868,6 +888,7 @@ for _p in sorted(_vm.BRONNEN.rglob("*")):
         _html += _guessed(_p.name, _p.read_text(encoding="utf-8"))
         _left |= _menus_left(_p.stem, _p.read_text(encoding="utf-8"))
         _lists += _without_arrow(_p.name, _p.read_text(encoding="utf-8"))
+        _unnamed += _without_name(_p.name, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".qml":
         _html += _qml_guessed(_p.name, _p.read_text(encoding="utf-8"))
     elif _p.suffix == ".sh" or _kop.startswith(b"#!/usr/bin/bash"):     # notify-send with a variable, and no note_text
@@ -878,6 +899,7 @@ klopt(not _html, f"texts: Qt and the notifications take no name from outside for
 klopt(_left == _KEPT, f"menus: one that a function makes goes away when it closes, with for_once (not: {sorted(_left - _KEPT)}; "
       f"gone from this test: {sorted(_KEPT - _left)})")
 klopt(not _lists, f"drop-down lists: each is a DropDown, which draws its arrow (not: {', '.join(_lists) or '-'})")
+klopt(not _unnamed, f"drop-down lists: each gets a name for the screen reader (not: {', '.join(_unnamed) or '-'})")
 
 from bugos_base import note_text  # noqa: E402
 _text = '<b>Song</b> & <a href="https://example.org">more</a>\n&lt; \u202e'

@@ -465,9 +465,34 @@ def for_once(menu: QMenu) -> QMenu:
 
 class DropDown(QComboBox):
     """A drop-down list ("Paper", "File type"). The style sheet gives the place of the arrow a size of its own, and then Qt draws
-    no arrow there: without one it looked like a text field, and you did not know that you could choose (B676)."""
+    no arrow there: without one it looked like a text field, and you did not know that you could choose (B676).
 
-    def initStyleOption(self, option) -> None:  # noqa: N802 (Qt name)
+    A screen reader hears what the list is for from the label beside it (setBuddy), or else from setAccessibleName."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._name = QLabel("", self)   # heard, never seen
+        self._name.hide()
+
+    def setAccessibleName(self, name: str) -> None:  # noqa: N802 (Qt name)
+        """On Linux Qt tells a screen reader the value of a list ("A4") in place of this name, and leaves what the list is for to the
+        labels that belong to it (B689). So the name goes to a label too, and to the field of a list that you can type in."""
+        super().setAccessibleName(name)
+        self._name.setAccessibleName(name)
+        if self.lineEdit() is not None:
+            self.lineEdit().setAccessibleName(name)
+
+    def showEvent(self, e) -> None:  # noqa: N802
+        """With a label of its own on the screen the list needs no other one: you would hear the name twice."""
+        super().showEvent(e)
+        self._name.setBuddy(None)
+        if not QAccessible.queryAccessibleInterface(self).relations(QAccessible.RelationFlag.Label):
+            self._name.setBuddy(self)
+            # In Python (not in Qt) setBuddy makes the label the parent of the list, and this label is inside the list. In that circle
+            # PySide 6.12 went around for ever at the next view() or lineEdit().
+            self.setParent(self.parentWidget())
+
+    def initStyleOption(self, option) -> None:  # noqa: N802
         """What is painted: a value that does not fit ends in "…". (Qt cuts it off.)"""
         super().initStyleOption(option)
         room = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxEditField, self).width()

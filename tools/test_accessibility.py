@@ -18,7 +18,8 @@ What we check:
   - the page: every row, rows hidden (and logged) for what the image cannot do, an empty card hidden with its heading,
     and the screen reader's Windows key + Ctrl + Enter (bugos-panel);
   - messages that appear on their own (toasts, banners, the password window) are said by the screen reader;
-  - in a list with hidden rows (the sidebar, a list you have searched) the screen reader hears the row you are on.
+  - in a list with hidden rows (the sidebar, a list you have searched) the screen reader hears the row you are on;
+  - of a drop-down list it hears what the list is for, and not only its value (B689).
 
 Usage:  QT_QPA_PLATFORM=offscreen python3 tools/test_accessibility.py
 """
@@ -566,6 +567,41 @@ pick.lijst.setCurrentRow(1)
 wrong = screen_reader.wrong_rows(pick.lijst, DOWN, DOWN, DOWN, DOWN, UP, UP)
 check(not wrong, f"screen reader: in a list you have searched it hears the row you are on ({wrong})")
 pick.reject()
+
+# --------------------------------------------- what the screen reader hears that a drop-down list is for (B689) ---
+import shiboken6  # noqa: E402
+from bugos_ui import DropDown  # noqa: E402
+from PySide6.QtWidgets import QLabel  # noqa: E402
+
+window = QWidget()
+lay = QVBoxLayout(window)
+beside = QLabel("Paper")
+paper, colour, size = lists = DropDown(), DropDown(), DropDown()
+size.setEditable(True)
+for box, name in zip(lists, ("Paper", "Colour", "Size")):
+    box.addItems(["1", "2"])
+    box.setAccessibleName(name)
+    lay.addWidget(box)
+beside.setBuddy(paper)
+lay.addWidget(beside)
+window.show()
+heard = [screen_reader.list_labels(box) for box in lists]
+check(heard == [["Paper"], ["Colour"], ["Size"]],
+      f"screen reader: a drop-down list says once what it is for, also with a label beside it ({heard})")
+check(QAccessible.queryAccessibleInterface(size.lineEdit()).text(QAccessible.Text.Name) == "Size",
+      "screen reader: and so does the field of a list in which you can type")
+other = QWidget()
+QVBoxLayout(other).addWidget(colour)
+colour.setAccessibleName("Ink")
+other.show()
+heard = screen_reader.list_labels(colour)
+check(heard == ["Ink"], f"screen reader: also with another name and in another window ({heard})")
+check(all(not x.isVisible() for box in lists for x in box.findChildren(QLabel)), "screen reader: you see nothing of that name")
+owners = [shiboken6.dump(box).split("parent.")[1].split("PySide6.QtWidgets.")[1].split(" ")[0] for box in lists]
+check(owners == ["QLabel", "QWidget", "QWidget"],
+      f"screen reader: in Python too such a list belongs to its window, not to the label inside it: PySide would hang ({owners})")
+window.close()
+other.close()
 
 # ------------------------------------------------- what is on the right of a row follows its title (B410) ---
 # (Of which row a button is: tools/test_accessible_names.py looks at that in every window.)
