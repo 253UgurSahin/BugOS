@@ -1318,19 +1318,54 @@ klopt(_stages.pop("ctx", "") == "scratch" and _stages.pop("basis", "") == "${BAS
       f"X021: Containerfile: Fedora's updates come first, and everything is built on that ({_stages})")
 
 
-def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("fedora", "fedora-multimedia", "fedora-cisco-openh264")):
+_RULES, _STORE = (f"/{x}/selinux/targeted/active/modules/100" for x in ("var/lib", "etc"))
+_SUBS = "/etc/selinux/targeted/contexts/files/file_contexts.subs_dist"
+# The list of places that SELinux treats alike, as rpm-ostree makes it for the base image from the one of Fedora's package.
+_SUBS_BASE = """/run/lock /var/lock
+# https://github.com/projectatomic/rpm-ostree/pull/1754
+# /var/home            /home
+/sbin /usr/bin
+# https://github.com/projectatomic/rpm-ostree/pull/1754
+/home /var/home
+# https://github.com/coreos/rpm-ostree/pull/1795
+/usr/lib/opt /opt
+"""
+
+
+def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("fedora", "fedora-multimedia", "fedora-cisco-openh264"),
+             base: dict | None = None, brings: dict | None = None, seen: dict | None = None):
     """(how it ended, what dnf5 upgrade was asked, what did not get in, was the boot loader's list made again, what is left in /boot
     and of the initramfs) of build_files/updates.sh, with stand-ins for rpm, dnf5 and bootupctl. 'installed': a line 'name version'
-    per package."""
+    per package. base: the files of packages that the base image changed; brings: what the update puts there: a path and its text, or a
+    Path that it is a link to, or None: not there. seen: gets what is there afterwards."""
     code = (ROOT / "build_files" / "updates.sh").read_text(encoding="utf-8")
     tmp = Path(tempfile.mkdtemp(dir=TMP))
-    places = {"/boot": "boot", "/usr/share/bugos": "share", "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img",
-              "/etc/yum.repos.d/*.repo": "repos/*.repo"}
-    paths = set(re.findall(r"(?<![\w.])/[\w./*-]+", re.sub(r"^\s*#.*", "", code, flags=re.M)))
-    if paths != {*places, "/usr/share/bugos/security-updates-left"}:   # it deletes in /boot: never run it here when it names a folder
-        return -1, [], f"other paths than this test knows: {sorted(paths)}", False, []   # that is not in the list
-    for d in ("boot/loader/entries", "modules/7.3.10", "bin", "repos"):
+    base, brings = {_SUBS: _SUBS_BASE, **(base or {})}, brings or {}
+    places = {"/boot": "boot", "/usr/share/bugos": "share", "/usr/share/bugos/security-updates-left": "share/security-updates-left",
+              "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img", "/etc/yum.repos.d/*.repo": "repos/*.repo",
+              **{x: x[1:] for x in ("/var/lib/selinux", _RULES, _STORE, f"{_SUBS[:-10]}.pre", "/usr/libexec/selinux/varrun-convert.sh",
+                                    "/usr/libexec/selinux/binsbin-convert.sh")}}
+    path = re.compile(r"(?<![\w.}])/[\w./*-]+")
+    paths = set(path.findall(re.sub(r"^\s*#.*", "", code, flags=re.M))) - {"/dev/null", "/rpm-ostree/", "/var/home", "/var/home/someone"}
+    if not paths <= {*places}:   # it deletes: never run it here when it names a place that is not in the list
+        return -1, [], f"other paths than this test knows: {sorted(paths - {*places})}", False, []
+    for d in ("boot/loader/entries", "modules/7.3.10", "bin", "repos", "new", _STORE[1:], "usr/libexec/selinux"):
         (tmp / d).mkdir(parents=True)
+
+    def put(where: Path, files: dict) -> None:
+        for file, what in files.items():
+            f = where / file[1:]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(what, Path):
+                f.symlink_to(what)
+            elif what is not None:
+                f.write_text(what)
+
+    put(tmp, base)
+    put(tmp / "new", brings)
+    (tmp / "changed").write_text("".join(f"{'missing  ' if what is None else 'S.5......'}    {tmp}{file}\n" for file, what in base.items())
+                                 + f"missing     /var/lib/dbus\nS.5......    {tmp}/usr/lib64/a.pyc\n")
+    dropped = " ".join(f"'{tmp}{file}'" for file, what in brings.items() if what is None)
     for repo in repos:
         (tmp / "repos" / f"{repo}.repo").write_text(f"[{repo}]\nname=x\nenabled=1\n")
     for f in ("boot/symvers.xz", "modules/7.3.10/initramfs.img"):
@@ -1343,20 +1378,31 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
                 echo "package kmod-nvidia is not installed"; exit 1; }} ;;
             "-qa --qf %{{NAME}} %{{VERSION}}\\n") cat "{tmp}/installed" ;;
             "-qa --qf %{{NAME}},") cut -d" " -f1 "{tmp}/installed" | tr "\\n" "," ;;
+            "-Va "*) cat "{tmp}/changed"; exit 1 ;;
             *) echo "rpm: $*" >&2; exit 9 ;; esac""",
         "dnf5": f"""case "$1" in
-            upgrade) printf "%s\\n" "$@" >"{tmp}/upgrade"; exit {upgrade} ;;
+            upgrade) printf "%s\\n" "$@" >"{tmp}/upgrade"; rm -f {dropped}
+                cp -a --remove-destination "{tmp}/new/." "{tmp}/"; exit {upgrade} ;;
             -q) printf "%s\\n" "$@" >"{tmp}/list"; cat "{tmp}/left" ;; esac""",
-            "bootupctl": f'echo "$*" >"{tmp}/bootupctl"'}.items():
+            "semodule": f'echo "semodule $*" >>"{tmp}/rules"',
+        "matchpathcon": f"""if grep -qx "/home /var/home" "{tmp}{_SUBS}" && ! grep -q "^/var/home" "{tmp}{_SUBS}"; then
+            echo unconfined_u:object_r:user_home_dir_t:s0; else echo system_u:object_r:default_t:s0; fi""",
+        "../usr/libexec/selinux/varrun-convert.sh": f'echo "varrun $*" >>"{tmp}/rules"; exit 1',   # nothing to do
+        "../usr/libexec/selinux/binsbin-convert.sh": f'echo "binsbin $*" >>"{tmp}/rules"',
+        "bootupctl": f'echo "$*" >"{tmp}/bootupctl"'}.items():
         (tmp / "bin" / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
         (tmp / "bin" / name).chmod(0o755)
-    for path, here in places.items():
-        code = code.replace(path, f"{tmp}/{here}")
+    code = path.sub(lambda m: f"{tmp}/{places[m[0]]}" if m[0] in places else m[0], code)
     r = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"})
     asked, listed = ([x for x in (tmp / f).read_text().splitlines() if x.startswith("--exclude") or x.startswith("--setopt")]
                      if (tmp / f).exists() else None for f in ("upgrade", "list"))
     if r.returncode == 0 and asked != listed:
         return -1, asked, f"the list of what is left was asked with something else: {listed}", False, []
+    if seen is not None:
+        for f in (f for d in ("etc", "usr", "var") for f in (tmp / d).rglob("*") if f.is_symlink() or f.is_file()):
+            seen[f"/{f.relative_to(tmp)}"] = f.readlink() if f.is_symlink() else f.read_text()
+        seen["rules"] = (tmp / "rules").read_text() if (tmp / "rules").exists() else ""
+        seen["said"] = r.stderr
     said, boot = tmp / "share/security-updates-left", tmp / "bootupctl"
     return (r.returncode, asked, said.read_text() if said.exists() else None,
             boot.exists() and boot.read_text() == "backend generate-update-metadata\n",
@@ -1379,6 +1425,39 @@ if (ROOT / "build_files" / "updates.sh").exists():
     klopt(_r[0] == 0 and _r[2] == _missing, f"X021: a security update that another package keeps back is written down ({_r})")
     _r = _updates(_plain, upgrade=1)
     klopt(_r[0] == 1, f"X021: Fedora's servers do not answer: the build stops ({_r})")
+    # B743: the base image changes files of Fedora's packages, so that they fit a system that comes as one image. An update of such a
+    # package put its own file back, and SELinux knew no home folder any more: signing in to a new account could not write there.
+    _seen: dict = {}
+    _r = _updates(_plain, seen=_seen, base={
+        "/usr/lib/kernel/install.conf": "layout=ostree\n", "/usr/lib/systemd/system/a.service": Path("/dev/null"),
+        "/etc/sudoers": "of the base\n", "/usr/lib/old.conf": "of the base\n", "/usr/bin/chsh": None}, brings={
+        _SUBS: "/run/lock /var/lock\n/var/home            /home\n/sbin /usr/bin\n/new/place /usr/bin\n", "/usr/lib/old.conf": None,
+        "/usr/lib/kernel/install.conf": "layout=bls\n", "/usr/lib/systemd/system/a.service": "[Service]\n", "/usr/bin/chsh": "x",
+        "/usr/bin/other": "of the package", f"{_RULES}/base/cil": "new rules"})
+    klopt(_r[0] == 0 and _seen[_SUBS] == """/run/lock /var/lock
+# /var/home            /home
+/sbin /usr/bin
+/new/place /usr/bin
+# https://github.com/projectatomic/rpm-ostree/pull/1754
+# /var/home            /home
+# https://github.com/projectatomic/rpm-ostree/pull/1754
+/home /var/home
+# https://github.com/coreos/rpm-ostree/pull/1795
+/usr/lib/opt /opt
+""", f"B743: SELinux's list of places is the new one of the package, with what the base image changed in it ({_r}, {_seen.get(_SUBS)!r})")
+    klopt([_seen.get(x) for x in ("/usr/lib/kernel/install.conf", "/usr/lib/systemd/system/a.service", "/etc/sudoers", "/usr/bin/other")]
+          == ["layout=ostree\n", Path("/dev/null"), "of the base\n", "of the package"],
+          "B743: the other files that the base image changed are changed again after the update, and only those")
+    klopt(_r[0] == 0 and not {"/usr/bin/chsh", "/usr/lib/old.conf"} & {*_seen},
+          "B743: what the base image left out of a package stays out, and what the package does not have any more too")
+    klopt(_seen.get(f"{_STORE}/base/cil") == "new rules" and not [x for x in _seen if x.startswith("/var/lib/selinux")]
+          and _seen["rules"].splitlines() == ["semodule -B -n -s targeted", "varrun targeted", "binsbin targeted"],
+          f"B743: SELinux's new rules come where the image has them, and are used ({_seen['rules']!r})")
+    _r = _updates(_plain, seen=(_seen := {}))
+    klopt(_r[0] == 0 and _seen[_SUBS] == _SUBS_BASE and _seen["rules"] == "", "B743: no update of SELinux's rules: nothing changes there")
+    _r = _updates(_plain, seen=(_seen := {}), base={_SUBS: "/sbin /usr/bin\n"}, brings={_SUBS: "/var/home /home\n"})
+    klopt(_r[0] == 1 and any(x.startswith("SELinux does not know what a home folder is") for x in _seen["said"].splitlines()),
+          f"B743: when SELinux does not know the home folders, the build stops and says so ({_r}, {_seen['said'][-200:]!r})")
 else:
     klopt(False, "X021: build_files/updates.sh is there")
 

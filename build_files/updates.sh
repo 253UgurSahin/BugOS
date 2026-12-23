@@ -25,7 +25,62 @@ for repo in fedora-multimedia fedora-cisco-openh264; do
     fi
 done
 
+# The base image changes files of Fedora's packages, so that they fit a system that comes as one image: where the home folders are
+# for SELinux, how a kernel is put in place, which units stay off. An update of such a package puts its own file back (rpm leaves
+# only configuration in /etc alone). So: remember them now, and do it again afterwards. Without this SELinux knew no home folder
+# any more, and signing in to a new account could not write there (B743). What packages have in these places is not in the image.
+KEPT="$(mktemp -d)"
+LEFT_OUT=()
+rpm -Va --nodeps --noscripts --nomtime --nomode --nouser --nogroup --nolinkto --nordev --nocaps >"$KEPT.list" || true
+while read -r state file; do
+    if [ "$state" = missing ]; then
+        LEFT_OUT+=("$file")
+    else
+        cp -a --parents "$file" "$KEPT"
+    fi
+done < <(awk -v skip='\\.pyc$|^/(afs|boot|run|var|usr/local|usr/etc)(/|$)' \
+    '{ file = substr($0, index($0, "/")) } file !~ skip { print $1, file }' "$KEPT.list")
+
 dnf5 upgrade -y --refresh "${WITHOUT[@]}"
+
+while read -r file; do
+    { [ -e "$file" ] || [ -L "$file" ]; } || continue    # the package does not have it any more
+    diff -q --no-dereference "$KEPT$file" "$file" >/dev/null && continue
+    if [[ $file == *file_contexts.subs_dist ]]; then
+        # The new list of the package, with the changes of the base image: rpm-ostree names the reason before each of them.
+        sed 's|^/var/home[[:space:]]|# &|' "$file" >"$KEPT.new"
+        awk '/^#/ && index($0, "/rpm-ostree/") { print; getline; print }' "$KEPT$file" >>"$KEPT.new"
+        cat "$KEPT.new" >"$file"
+    else
+        cp -a --remove-destination "$KEPT$file" "$file"
+    fi
+    echo "Changed again, as the base image has it: $file"
+done < <(find "$KEPT" ! -type d -printf '/%P\n')
+for file in "${LEFT_OUT[@]}"; do
+    if [ -f "$file" ] || [ -L "$file" ]; then
+        rm -f "$file"
+        echo "Left out again, as in the base image: $file"
+    fi
+done
+rm -rf "$KEPT" "$KEPT.list" "$KEPT.new"
+
+# SELinux's rules: the package has them in /var, and what an image has there does not come to a computer that updates. So the base
+# image keeps them in /etc (store-root in semanage.conf), and there the new ones have to go; else the old ones stay in use.
+RULES=/var/lib/selinux/targeted/active/modules/100
+STORE=/etc/selinux/targeted/active/modules/100
+if [ -d "$RULES" ]; then
+    rm -rf "$STORE"
+    cp -a "$RULES" "$STORE"
+    rm -rf /var/lib/selinux /etc/selinux/targeted/contexts/files/file_contexts.pre
+    semodule -B -n -s targeted
+    # What the package does after its own update as well. (They end with 1 when there is nothing to do, which is normal.)
+    /usr/libexec/selinux/varrun-convert.sh targeted || true
+    /usr/libexec/selinux/binsbin-convert.sh targeted || true
+fi
+if [[ "$(matchpathcon -n /var/home/someone)" != *:user_home_dir_t:* ]]; then
+    echo "SELinux does not know what a home folder is: signing in would go wrong. See file_contexts.subs_dist above." >&2
+    exit 1
+fi
 
 # What another package keeps back (it needs the older version, most of the time for a few days). That is no reason to keep all
 # the other updates from everybody: build.yml publishes this BugOS, and then fails with this list. It is asked of the same

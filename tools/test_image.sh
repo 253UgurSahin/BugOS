@@ -104,6 +104,14 @@ klopt '[ "$(wc -w <<<"$kernels")" = 1 ]' "kernel: there is one ($kernels)"
 klopt '[ -f /usr/share/bugos/security-updates-left ]' "updates: the build brought Fedora's updates ($(wc -l </usr/share/bugos/security-updates-left) lines of security updates did not get in)"
 klopt '[ "$(jq -r ".versions[] | .name + \"/\" + .rpm_evr" /usr/lib/bootupd/updates/EFI.json | sort)" = "$(cd /usr/lib/efi && printf "%s\n" */* | sort)" ]' \
     "boot loader: bootupd has the versions that are in the image ($(jq -r .version /usr/lib/bootupd/updates/EFI.json))"
+# An update of a package puts back what the base image changed in it (updates.sh, B743). For SELinux that is where things are in an
+# image: with another label it refuses what the sign-in screen does in the folder of a new account. And its rules are the ones of the
+# package that is in the image now, not those of the base image: the package has them in /var, and that does not come to a computer.
+labels="$(matchpathcon -n /var/home/someone /home/someone/.ssh /usr/etc/systemd/system/x.service /usr/lib/opt/x | cut -d: -f3 | xargs)"
+klopt '[ "$labels" = "user_home_dir_t ssh_home_t systemd_unit_file_t usr_t" ]' "SELinux: knows the home folders and the other places of an image ($labels)"
+rules="$(rpm -q --qf '[%{FILEDIGESTS}  %{FILENAMES}\n]' selinux-policy-targeted |
+    sed -nE 's#^([0-9a-f]{64}  )/var/lib(/selinux/targeted/active/modules/100/)#\1/etc\2#p')"
+klopt '[ "$(wc -l <<<"$rules")" -gt 1000 ] && sha256sum -c --quiet <<<"$rules"' "SELinux: the rules of the package are the ones in use ($(wc -l <<<"$rules") files)"
 
 # 3. App-starters en hun pictogrammen
 for d in /usr/share/applications/bugos-*.desktop; do
