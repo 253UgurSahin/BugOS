@@ -5965,6 +5965,15 @@ actual: the window stood still for two seconds, and again with "Show less": ever
 evidence: tools/test_os_settings.py: 0.74 s and failing before, 0.05 s after; on the open page 1.9 s before, 0.06 s after.
 fixed in: dc41af4
 
+## B755 [low] [fixed] No Power mode in the first session of a new installation
+
+case: C-06   screen: Settings, Power; the first start after installing   build: 0a48864 (published 2026.12.21)   browser: BugOS 2026.12.21 (virtual machine on GitHub, KVM)
+steps: install BugOS and start it for the first time, with internet.
+expected: Power mode is there, as after every other start.
+actual: TuneD did not start: it needs ostree's lock for a moment, and the switch to signed updates, which starts in the same second, keeps that lock for minutes. After 45 seconds systemd stopped TuneD, and the first session had no Power mode.
+evidence: the log of the update test on GitHub (run 51441045916: tuned.service failed with 'timeout', bootc waiting for the lock); tools/test_os_system.sh, two checks.
+fixed in: 6787c0e
+
 ## To check
 Seen in this round, small, and not repaired yet:
 - Photos writes "57 %" with a space in English.
