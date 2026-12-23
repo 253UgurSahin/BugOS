@@ -1427,8 +1427,8 @@ def pdf_tool() -> QPushButton:
     return out_of(bar, bar.knoppen["text"], sheet_of(APPS["pdf"]["PdfLezer"]))
 
 
-def signature() -> QPushButton:
-    button = APPS["pdf"]["HandtekeningVak"](SimpleNamespace(handtekening=None))
+def signature(drawn=None) -> QPushButton:
+    button = APPS["pdf"]["HandtekeningVak"](SimpleNamespace(handtekening=drawn))
     button.setMinimumWidth(230)
     button.sheet = sheet_of(APPS["pdf"]["PdfLezer"])
     return button
@@ -1478,6 +1478,7 @@ SWITCHES = {
     "Match case in Text Editor": lambda: search_option("hoofdletters"),
     "Wrap around in Text Editor": lambda: search_option("teruglopen"),
     "shape of Crop in Photos": crop_shape, "tool of the PDF reader": pdf_tool, "signature in the PDF reader": signature,
+    "your own signature": lambda: signature(([[(0.0, 1.0), (0.3, 0.0), (0.6, 1.0), (1.0, 0.0)]], 3.0)),     # (dark ink: B713)
     "Contents of the PDF reader": pdf_part_of_sidebar, "tool of Capture": capture_tool,
     "view of Files": lambda: bar_button("action"), "open menu in a title bar": lambda: bar_button("menu"),
     "open tab in a title bar": Tab,

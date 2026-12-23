@@ -874,7 +874,8 @@ class Voortgang(QWidget):
 
 
 class HandtekeningVak(QPushButton):
-    """Your saved signature, ready to place: click it, then click on the page. Without one: draw it first."""
+    """Your saved signature, ready to place: click it, then click on the page. Without one: draw it first. Its ink is dark, as on the page:
+    it stands on white paper in every theme."""
 
     def __init__(self, lezer: PdfLezer):
         super().__init__()
@@ -900,6 +901,9 @@ class HandtekeningVak(QPushButton):
             p.setPen(QColor(bugos_ui.row_colors(self.isChecked())["tekst2"]))
             p.drawText(vak, Qt.AlignmentFlag.AlignCenter, t("Teken je handtekening", "Draw your signature"))
         else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("white"))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(4, 4, -4, -4), 6, 6)     # (around it you see whether it is chosen)
             strokes, ratio = h
             m = pe.signature_mark(0, 0, 0, strokes, ratio, height=40.0)
             s = min(vak.width() / m.w, vak.height() / m.h)
