@@ -438,6 +438,26 @@ klopt(w.info.isVisible() and _v["camera"] == "Canon EOS 80D" and "2024" in _v["d
       and _v["maat"] == "60 × 40" and _v["map"] == "~/Afbeeldingen/vakantie",
       f"i: de gegevens (camera, datum, afmetingen, map) ({_v})")
 klopt(ft.lees_instellingen()["info"] is True, "de gegevens open: onthouden")
+# B722: a low window, a long name and all the facts.
+_was, _long = w.size(), MAP / f"IMG_{'long_name_without_spaces_' * 3}.jpg"
+_long.write_bytes(camera)
+w._herlaad()
+w.toon(_long)
+for _height in (700, 480, w.minimumHeight()):
+    w.resize(900, _height)
+    for _ in range(5):
+        QTest.qWait(10)
+    _words = [x for pair in w.info_velden.values() for x in pair if x.isVisibleTo(w.info)]
+    _buttons = [b for b in w.info.findChildren(QPushButton) if b.isVisible()]
+    _boxes = sorted((b.mapTo(w.info, QPoint(0, 0)).y(), b.height()) for b in _buttons)
+    klopt(w.height() == _height and all(x.height() >= x.heightForWidth(x.width()) and x.sizeHint().width() <= x.width() for x in _words)
+          and len(_boxes) == 2 and _boxes[0][0] + _boxes[0][1] < _boxes[1][0] and _boxes[1][0] + _boxes[1][1] < w.info.height(),
+          f"B722: Details in a window of {_height} px: every line is there completely, and the buttons are apart "
+          f"({w.height()}, {[(x.height(), x.heightForWidth(x.width())) for x in _words]}, {_boxes})")
+_long.unlink()
+w._herlaad()
+w.toon(MAP / "IMG_0010.jpg")
+w.resize(_was)
 QTest.keyClick(w, Qt.Key.Key_I)
 klopt(not w.info.isVisible(), "nog eens i: weg")
 
