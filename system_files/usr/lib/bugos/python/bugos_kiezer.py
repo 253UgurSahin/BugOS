@@ -35,7 +35,7 @@ from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
-from bugos_files_links import folder_look, item_kind, nowhere_text, row_kind, target_of, why_nowhere
+from bugos_files_links import folder_look, gone_text, item_kind, nowhere_text, row_kind, target_of, why_nowhere
 from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
@@ -397,6 +397,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         prullenbak (daar kies je geen bestand uit), en zonder lege nieuwe schijven (inrichten hoort in Bestanden).
 
         drives: what DriveWatch read in the background; without it they are read now."""
+        self.look_if_there()
         if self.folders.not_for_qt(str(self.huidig)):
             self.ga_naar(self.huidig, geschiedenis=False)
         if drives is None:
@@ -521,8 +522,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         if self.not_answering([pad], lambda _late: self.ga_naar(pad)):
             return False
         if not is_folder(pad):
-            self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
-                              .format(naam=pad.name or pad), "fout")
+            self.melding.toon(gone_text(pad), "fout")
             return False
         if not allowed(pad, os.R_OK | os.X_OK):
             # Bijvoorbeeld de thuismap van een ander account: niet 'deze map is leeg' laten zien (zoals Bestanden).
@@ -557,6 +557,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.omhoog_knop.setEnabled(pad.parent != pad)
         self.look_names()
         self.ververs_leeg()
+        self.look_if_there()
         return True
 
     def plek_nu(self) -> tuple:
@@ -708,6 +709,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         if pad == str(self.huidig):
             self._na_laden()
             self.look_names(soon=True)
+            self.look_if_there()
 
     def _na_laden(self) -> None:
         """De map is gelezen (of het duurde langer dan 350 ms: een lege map meldt zich niet altijd)."""
@@ -992,8 +994,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             return
         if not is_folder(pad.parent):
             if not self._leads_nowhere([pad.parent]):
-                self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
-                                  .format(naam=pad.parent.name or pad.parent), "fout")
+                self.melding.toon(gone_text(pad.parent), "fout")
             return
         if not allowed(pad.parent, os.W_OK | os.X_OK):
             self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",

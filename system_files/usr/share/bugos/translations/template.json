@@ -3821,7 +3821,7 @@
   "The first time, BugOS downloads Proton, the game layer of Steam (about 1 GB). This takes a few minutes; you can keep working.": "",
   "The first time, BugOS prepares everything for Windows programs. This takes a few minutes; you can keep working.": "",
   "The first time, this takes a few minutes.": "",
-  "The folder '{naam}' does not exist (any more).": "",
+  "The folder '{name}' does not exist.": "",
   "The graphics card resets after a restart.": "",
   "The height of the bar and its icons.": "",
   "The installer is starting slowly. Please wait a moment.": "",

@@ -21,10 +21,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from bugos_base import is_damaged
-from bugos_files_links import ASKED, FILE, FOLDER, NOWHERE, SILENT, folder_filter, silent_text, waiting_text
-from bugos_files_plekken import PAD_ROL
+from bugos_files_links import ASKED, FILE, FOLDER, NOWHERE, SILENT, folder_filter, gone_text, silent_text, waiting_text
+from bugos_files_plekken import PAD_ROL, schijf_van
 from bugos_files_silent import (
-    PATIENCE, SLEEPS, answer_of, answers_within, ask, drive_of, follow, is_there, listen, no_answer, places, silent, silent_for,
+    PATIENCE, SLEEPS, answer_of, answers_within, ask, drive_of, follow, is_folder, is_there, listen, no_answer, places, silent, silent_for,
 )
 from bugos_reader import Reader
 from PySide6.QtCore import (
@@ -437,11 +437,38 @@ class Folders(QObject):
 # ================================================================ the window ===
 
 class WaitsForDrives:
-    """For a window that shows files: what to do with something on a drive that does not answer. The window never stands still for it."""
+    """For a window that shows files: what to do with something on a drive that does not answer. The window never stands still for it. And with
+    the folder that is open, when that goes away."""
 
     reader: Reader
     _wait_turn: object = None     # what we are waiting for
     _second_time: bool = False    # the drive answered, and we do now what you asked before
+    in_folder = True              # (Files also shows the trash, the drives and the top of a drive)
+    _open_one: tuple = ()         # the folder that is open: its path, its drive and its number on that drive
+
+    def look_if_there(self, _read: str = "") -> None:
+        """Another program can give the folder that is open another name, throw it away, or put another one in its place. Qt goes on showing what was
+        in it. Call this when it opens, when it was read, every few seconds and when you come back to the window."""
+        if not self.in_folder:
+            return
+        folder, before, found = self.huidig, self._open_one, ask(self.huidig)
+        if isinstance(found, os.stat_result):
+            self._open_one = (folder, found.st_dev, found.st_ino)
+            if before[:1] == (folder,) and before != self._open_one:
+                self.ververs()
+        elif isinstance(found, (FileNotFoundError, NotADirectoryError)):
+            if before == (folder, None):   # it was gone the last time already
+                self._leave(folder)
+            else:                          # a program that writes it anew takes it away for a moment
+                self._open_one = (folder, None)
+                QTimer.singleShot(300, self, self.look_if_there)
+
+    def _leave(self, folder: Path) -> None:
+        """To the nearest one above it that is there. When its drive is gone the list of drives says so (vul_zijbalk)."""
+        drive = schijf_van(folder, self.lijst_schijven)
+        if drive is None or is_folder(drive.wortel):
+            self.ga_naar(next(above for above in folder.parents if is_folder(above)), geschiedenis=False)
+            self.melding.toon(gone_text(folder))
 
     def not_answering(self, paths: Sequence[Path], again: Callable[[list[Path]], None] | None = None, itself: bool = False) -> list[Path]:
         """Those that the window cannot go on with, because their drive does not answer; it says so. A drive can also be asleep: again(those)

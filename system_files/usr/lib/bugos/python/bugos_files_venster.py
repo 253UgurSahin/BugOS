@@ -331,6 +331,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
         self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
+        self.model.directoryLoaded.connect(self.look_if_there, Qt.ConnectionType.QueuedConnection)
         self.model.folders.slow.connect(self.ververs_staat)
         self.model.not_for_qt.connect(lambda p: self.ga_naar(Path(p)), Qt.ConnectionType.QueuedConnection)
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
@@ -589,6 +590,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.WindowActivate:
             self.ververs_plak()  # er kan in een ander programma iets gekopieerd zijn
+            self.look_if_there()
         elif e.type() == getattr(QEvent.Type, "DevicePixelRatioChange", None) and hasattr(self, "zoom_balk"):
             self.zoom_thumbnails()   # moved to a screen with another scale (HiDPI): thumbnails of the right size
         return super().event(e)

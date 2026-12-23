@@ -5515,6 +5515,80 @@ _wrong728 = {who: seen for who, seen in _visits728.items()
              if seen != ("ok", ["ok"] * 3, ["ok", [".note"], "ok"], ["ok", ".secret", ["B728", ".secret"], "ok"] if who[1] == "kolommen" else [])}
 klopt(len(_visits728) == 6 and not _wrong728, f"B728: a hidden folder is only in the list while you are in it, or with Ctrl+H ({_wrong728 or 'all six'})")
 
+# B727: another program gave the folder that is open another name, or threw it away, and Files went on showing the files that had been in it (with a
+# network drive "This folder is empty"). And it did not see that another folder has its name now.
+_d727 = TMP / "B727"
+
+
+def _away727(do, want: tuple) -> tuple:
+    _sh.rmtree(_d727, ignore_errors=True)
+    (_d727 / "Trip" / "Rome").mkdir(parents=True)
+    (_d727 / "Trip" / "Rome" / "old.txt").write_text("x")
+    w = b.Bestanden(_d727 / "Trip" / "Rome", None)
+    w.show()
+
+    def names() -> list[str]:
+        root = w.lijst.rootIndex()
+        return [w.sorteer.index(row, 0, root).data() for row in range(w.sorteer.rowCount(root))]
+
+    def seen() -> tuple:
+        return w.huidig.name, names(), w.melding.tekst.text() if w.melding.isVisible() else ""
+
+    _until479(lambda: names() == ["old.txt"])
+    do()
+    _until479(lambda: seen() == want, 6000)
+    look = seen()
+    w.close()
+    return look
+
+
+def _swap727() -> None:
+    """Another folder gets its name."""
+    (_d727 / "next").mkdir()
+    (_d727 / "next" / "new.txt").write_text("x")
+    (_d727 / "Trip" / "Rome").rename(_d727 / "old")
+    (_d727 / "next").rename(_d727 / "Trip" / "Rome")
+
+
+_says727 = "De map 'Rome' bestaat niet (meer)."
+_ways727 = {   # what another program does, and where you are then
+    "renamed": (lambda: (_d727 / "Trip" / "Rome").rename(_d727 / "Trip" / "Milan"), ("Trip", ["Milan"], _says727)),
+    "deleted": (lambda: _sh.rmtree(_d727 / "Trip" / "Rome"), ("Trip", [], _says727)),
+    "the one above it renamed": (lambda: (_d727 / "Trip").rename(_d727 / "Travel"), ("B727", ["Travel"], _says727)),
+    "another one with its name": (_swap727, ("Rome", ["new.txt"], "")),
+}
+_drive727, _seen727 = SilentDrive(TMP / "B727 nas", TMP / "B727 proc"), {}
+for _who727 in ("Qt reads", "Files reads"):
+    if _who727 == "Files reads":
+        _drive727.start()
+        _drive727.mount()
+        _drive727.on.set()
+    for _what727, (_do727, _want727) in _ways727.items():
+        _look727 = _away727(_do727, _want727)
+        if _look727 != _want727:
+            _seen727[_who727, _what727] = _look727
+klopt(not _seen727, f"B727: the folder that is open goes away: you are in the nearest one above it, and Files says why ({_seen727 or 'all eight'})")
+# On a drive that only does not answer you stay where you are; and a program that writes the folder anew takes it away for a moment.
+(TMP / "B727 nas" / "Rome").mkdir(parents=True)
+(TMP / "B727 nas" / "Rome" / "old.txt").write_text("x")
+_w727 = b.Bestanden(TMP / "B727 nas" / "Rome", None)
+_w727.show()
+_until479(lambda: _w727.sorteer.rowCount(_w727.lijst.rootIndex()) == 1)
+_drive727.on.clear()
+_until479(lambda: False, 4000)
+_stays727 = [_w727.huidig.name, _w727.sorteer.rowCount(_w727.lijst.rootIndex())]
+_drive727.error = _errno.EHOSTDOWN
+_drive727.on.set()
+_until479(lambda: False, 4000)
+_stays727 += [_w727.huidig.name]
+_w727.close()
+_drive727.error = 0
+_drive727.stop()
+_moment727 = _away727(lambda: (_sh.rmtree(_d727 / "Trip" / "Rome"), _settle(), (_d727 / "Trip" / "Rome").mkdir(),
+                               (_d727 / "Trip" / "Rome" / "new.txt").write_text("x")), ("Rome", ["new.txt"], ""))
+klopt(_stays727 == ["Rome", 1, "Rome"] and _moment727 == ("Rome", ["new.txt"], ""),
+      f"B727: ... but not when its drive is only silent, or when it is written anew ({_stays727}, {_moment727})")
+
 # Another job waits, and the window that you close in the middle of it goes away when all names are done.
 for _i479 in range(300):
     (_old_photos / _bytes479(b"foto \xe9 %d.txt" % _i479)[0]).write_text("x")

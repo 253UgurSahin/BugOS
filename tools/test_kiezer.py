@@ -505,6 +505,23 @@ klopt(gezien["B728"] == (True, [".note", "Trip"]), f"B728: ... and the hidden fi
 shutil.rmtree(DOWN / "B728")
 
 
+# B727: another program threw away the folder that is open, or gave it another name, and its files stayed on the screen.
+def gone_folder(v) -> None:
+    wacht_tot(lambda: namen_in_beeld(v) == ["old.txt"])
+    v.huidig.rename(v.huidig.with_name("Milan"))
+    gezien["B727"] = wacht_tot(lambda: v.huidig.name == "B727" and namen_in_beeld(v) == ["Milan"], 6000), v.melding.isVisible(), v.melding.tekst.text()
+    v.reject()
+
+
+(DOWN / "B727" / "Rome").mkdir(parents=True)
+(DOWN / "B727" / "Rome" / "old.txt").write_text("x")
+tijdens(gone_folder)
+bk.kies_bestand(None, "Gone", str(DOWN / "B727" / "Rome"))
+klopt(gezien.get("B727") == (True, True, "De map 'Rome' bestaat niet (meer)."),
+      f"B727: the folder that is open goes away: you are in the one above it, and the window says why ({gezien.get('B727')})")
+shutil.rmtree(DOWN / "B727")
+
+
 # d. Opslaan: de naam met de stam gekozen, de extensie van het filter erachter, 'Vervangen?' (nee, dan ja).
 gevraagd: list = []
 bk.vraag_ja = lambda *a, **k: gevraagd.append(a[1]) or len(gevraagd) > 1

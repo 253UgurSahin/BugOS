@@ -19,6 +19,7 @@ from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis, vastgezet, zet_vast,
                                  zit_in)
+from bugos_files_links import gone_text
 from bugos_files_rows import WaitsForDrives
 from bugos_files_silent import allowed, is_file, is_folder, is_there, real
 from bugos_files_acties import prullenbak_inhoud
@@ -330,6 +331,7 @@ class Navigeren(WaitsForDrives):
         other drives, each with its size at the right (so two drives with almost the same name can be told apart).
 
         drives: what DriveWatch read in the background; without it they are read now."""
+        self.look_if_there()
         if self.in_folder and self.model.folders.not_for_qt(str(self.huidig)):
             self.ga_naar(self.huidig, geschiedenis=False)
         if drives is None:
@@ -499,7 +501,7 @@ class Navigeren(WaitsForDrives):
                                     f"'{pad.name}' was opened by {delen[3]}. Ask them to remove it safely, then plug it "
                                     "in again."), "let_op")
                 return
-            self.melding.toon(t(f"De map '{pad.name}' bestaat niet (meer).", f"The folder '{pad.name}' does not exist."), "fout")
+            self.melding.toon(gone_text(pad), "fout")
             return
         if not allowed(pad, os.R_OK | os.X_OK):
             # Bijv. de thuismap van een ander account: niet 'deze map is leeg' laten zien (U510).
@@ -543,6 +545,7 @@ class Navigeren(WaitsForDrives):
         self.markeer_zijbalk()
         self.look_names()
         self.ververs_staat()
+        self.look_if_there()
 
     def plek_nu(self) -> Path:
         """Waar zijn we? (voor de terug- en vooruitknop)"""

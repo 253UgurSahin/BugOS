@@ -113,5 +113,9 @@ def silent_text(paths: Collection[str | Path]) -> str:
     return t("{n} items staan op een schijf die niet reageert.", "{n} items are on a drive that is not responding.").format(n=len(paths))
 
 
+def gone_text(folder: Path) -> str:
+    return t("De map '{name}' bestaat niet (meer).", "The folder '{name}' does not exist.").format(name=folder.name or folder)
+
+
 def waiting_text() -> str:
     return t("Wachten op de schijf…", "Waiting for the drive…")
