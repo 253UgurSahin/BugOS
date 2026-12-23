@@ -149,10 +149,16 @@ for name, scheme in bugos_ui.CONTRAST_SCHEMES.items():
     check(not low, f"{name}: the title bar is 7:1 as well ({low})")
 
 # --- C. The BugOS apps --------------------------------------------------------------------------------------------
+from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 os.environ["BUGOS_THEMA"] = "contrast:night-sky"
 app = bugos_ui.maak_app("bugos-settings", "bugos-settings", ["test-contrast"])
+# Letters without smooth edges: every pixel of a word then has the colour of that word. With smooth edges a thin letter has not one
+# pixel of its own colour, and which letter that is depends on the font settings of the computer that runs this test.
+letters = app.font()
+letters.setStyleStrategy(QFont.StyleStrategy.NoAntialias)
+app.setFont(letters)
 check(bugos_ui.CONTRAST == "night-sky" and bugos_ui.DONKER and not bugos_ui.ZWART_AAN
       and bugos_ui.K["achter"] == bugos_ui.CONTRAST_THEMES["night-sky"]["achter"],
       "BUGOS_THEMA=contrast:night-sky: the app opens in Night sky (dark, no true black)")
