@@ -1871,6 +1871,25 @@ os.environ.update(PATH=oud_pad, LC_ALL="nl_NL.UTF-8")
 klopt(not _up.huidige_notes.isHidden() and _up.huidige_notes.kop.text().startswith("Nieuw in jouw versie (BugOS ")
       and sum(not r.isHidden() for r in _up.huidige_notes.regels) == 3,
       f"what's new in your version: the first three lines, the rest behind 'Show all' ({_up.huidige_notes.kop.text()!r})")
+# A big update: Settings goes on when you open its whole list (B754). Every line that came made the page count again.
+_up.huidige_notes.zet("Long", {"version": "", "built": "", "more": 525, "subjects": [f"Area {i}: this works better now" for i in range(200)]})
+_was_shown = venster.isVisible()
+venster.ga_naar("updates")
+venster.show()   # only a page on the screen has something to count
+settle()
+_long_times = []
+for _ in range(3):
+    _t0 = time.monotonic()
+    _up.huidige_notes.meer.click()
+    app.processEvents()
+    _long_times.append(time.monotonic() - _t0)
+    _all_shown = all(r.isVisibleTo(_up) for r in _up.huidige_notes.regels)
+    _up.huidige_notes.meer.click()
+    app.processEvents()
+klopt(_all_shown and min(_long_times) < 0.6 and sum(r.isVisibleTo(_up) for r in _up.huidige_notes.regels) == 3
+      and "525" in _up.huidige_notes.klein.text(),
+      f"what's new: a list of 200 lines opens and closes at once ({min(_long_times):.2f} s; {_up.huidige_notes.klein.text()!r})")
+venster.setVisible(_was_shown)
 
 # 4. Update details (for advanced users): reached from Updates, the versions, history, packages and apps.
 from bugos_shell import Rij as _Rij  # noqa: E402

@@ -35,9 +35,13 @@ class ChangesList(QWidget):
         lay.setSpacing(4)
         self.kop = label("", "kop3")
         lay.addWidget(self.kop)
-        self.regels_lay = QVBoxLayout()
+        # The lines have a box of their own, which is hidden while they change: next to each other on the open page every
+        # single line made the whole page count again, and 200 of them held up Settings for a second or more (B754).
+        self.lines = QWidget()
+        self.regels_lay = QVBoxLayout(self.lines)
+        self.regels_lay.setContentsMargins(0, 0, 0, 0)
         self.regels_lay.setSpacing(3)
-        lay.addLayout(self.regels_lay)
+        lay.addWidget(self.lines)
         self.klein = label("", "klein")
         lay.addWidget(self.klein)
         self.meer = Knop("", "stil")
@@ -88,8 +92,10 @@ class ChangesList(QWidget):
         self._toon_regels()
 
     def _toon_regels(self) -> None:
+        self.lines.hide()
         for i, r in enumerate(self.regels):
             r.setVisible(self.open or i < self.FIRST)
+        self.lines.setVisible(bool(self.regels))
         verborgen = len(self.regels) - self.FIRST
         self.meer.setVisible(verborgen > 0)
         self.meer.setText(t("Minder tonen", "Show less") if self.open else
