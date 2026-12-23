@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_android as a  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
 
 GEBRUIK = __doc__.split("De Winkel")[0]
 
@@ -220,6 +221,7 @@ def venster(apk: str) -> int:
     from PySide6.QtCore import QProcess, QTimer
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
     import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
+    from bugos_files_links import silent_text
 
     class Android(QWidget):
         def __init__(self):
@@ -350,7 +352,7 @@ def venster(apk: str) -> int:
             Winkel, Instellingen): geen tweede venster, want dan stonden er twee knoppen 'Android klaarzetten' en kon
             je twee keer om je wachtwoord gevraagd worden (U208). Dit venster neemt de .apk over."""
             self.ververs()
-            if args and Path(args[0]).is_file():
+            if args and may_be_file(args[0]):
                 self.apk = args[0]
                 if self.proces is None:
                     QTimer.singleShot(0, self.vraag_apk)
@@ -462,6 +464,9 @@ def venster(apk: str) -> int:
         # ------------------------------------------------------------------ keuzes
         def vraag_apk(self) -> None:
             pad, self.apk = self.apk, ""
+            if silent.silent([Path(pad)], patience=silent.ANSWER):
+                self.toon(silent_text([pad]), "let_op")
+                return
             if not a.is_apk(pad):
                 self.toon(t("Dit is geen Android-app (.apk).", "This is not an Android app (.apk)."), "fout")
                 return
@@ -496,6 +501,11 @@ def venster(apk: str) -> int:
     return uitvoeren(app, Android())
 
 
+def may_be_file(path: str) -> bool:
+    """A file, or on a drive that does not answer (yet): the window says so."""
+    return silent.ask(path, os.path.isfile) is not False
+
+
 def main(args: list[str]) -> int:
     if args[:1] in (["-h"], ["--help"]):
         print(GEBRUIK)
@@ -504,7 +514,7 @@ def main(args: list[str]) -> int:
                             "stop", "verwijderen"):
         return cli(args)
     # Geen opdracht, of een bestand (dubbelklik op een .apk): het venster. Iets anders: de uitleg.
-    if args and not Path(args[0]).is_file():
+    if args and not may_be_file(args[0]):
         print(GEBRUIK, file=sys.stderr)
         return 2
     return venster(args[0] if args else "")

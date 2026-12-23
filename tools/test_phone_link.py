@@ -834,6 +834,37 @@ for taken in (True, False):
         picker.refresh(); settle()
         out["refused"].append([row.uitleg.text(), row.button.text()])
 pl.request_pairing = really
+# B737: the file is on a network drive that is off: there was no window at all.
+sys.path.insert(0, sys.argv[3])
+import bugos_files_silent as silent
+from fake_silent_drive import SilentDrive
+nas = f.parent / "nas"
+nas.mkdir()
+(nas / "far.jpg").write_bytes(b"x" * 4096)
+drive = SilentDrive(nas, f.parent / "proc737")
+drive.start()
+drive.mount()
+drive.on.clear()
+pl.save({"phone_link": True, "nearby": "mine"})
+began = time.monotonic()
+usable = ns.usable_files([str(nas / "far.jpg"), str(f.parent)])
+picker = ns.SharePicker(usable)
+settle()
+row = picker.rows["a1b2c3d4_phone"]
+out["silent"] = [usable == [str(nas / "far.jpg")], picker.detail.text()]
+sent, really = [], pl.share
+pl.share = lambda *what: sent.append(what) or True
+row.button.click(); settle()
+out["silent"] += [row.uitleg.text(), row.button.text(), list(sent), time.monotonic() - began < 3, list(drive.questions)]
+drive.on.set()
+while silent.silent_for(nas):
+    time.sleep(0.02)
+picker.refresh(); settle()
+out["silent"].append(picker.detail.text())
+row.button.click(); settle()
+out["silent"].append(sent == [("a1b2c3d4_phone", usable)])
+pl.share = really
+drive.stop()
 out["share_file"] = fb.share_possible([f])
 out["share_folder"] = fb.share_possible([f, f.parent])
 out["usable"] = ns.usable_files([str(f), str(f.parent), "/nope"])
@@ -843,8 +874,8 @@ f_sample = TMP / "holiday.jpg"
 f_sample.write_bytes(b"x" * 2048)
 env = {**os.environ, "BUGOS_INSTELLINGEN_VOORBEELD": "1", "QT_QPA_PLATFORM": "offscreen"}
 env.pop("DBUS_SESSION_BUS_ADDRESS", None)
-r = subprocess.run([sys.executable, "-c", SAMPLE_SCRIPT, str(PY), str(f_sample)], capture_output=True, text=True,
-                   env=env, timeout=300)
+r = subprocess.run([sys.executable, "-c", SAMPLE_SCRIPT, str(PY), str(f_sample), str(Path(__file__).resolve().parent)], capture_output=True,
+                   text=True, env=env, timeout=300)
 line = next((x for x in r.stdout.splitlines() if x.startswith("JSON ")), "")
 out = json.loads(line[5:]) if line else {}
 if not out:
@@ -889,6 +920,9 @@ check(out.get("button") == [True, True], f"B324: picker: the keyboard stays on T
 check([x[1] for x in out.get("refused", [])] == ["Cancel", "Try again", "Try again", "Try again"]
       and out["refused"][0][0].startswith(("Waiting for", "Confirm code")) and out["refused"][1][0] == "Not paired",
       f"B329: picker: a refused pairing is told at once, not after a minute ({out.get('refused')})")
+says = "'far.jpg' is on a drive that is not responding."
+check(out.get("silent") == [True, says, says, "Try again", [], True, [], "4.1 kB", True],
+      f"B737: picker: a file on a drive that does not answer: it says so and sends nothing; it does when the drive is back ({out.get('silent')})")
 check(out.get("share_file") is True and out.get("share_folder") is False and out.get("usable") == [str(f_sample)],
       "Files: Share for files only (KDE Connect cannot send a folder)")
 menu_code = (PY / "bugos_files_bewerken.py").read_text()

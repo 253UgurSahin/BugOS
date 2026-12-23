@@ -13,11 +13,14 @@ on the computer is changed by opening it; 'Turn on' sets Nearby sharing to My de
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
 
+import bugos_files_silent as silent
 import bugos_phone_link as pl
+from bugos_files_links import silent_text
 from bugos_settings_onderdelen import keep_focus, op_achtergrond
 from bugos_ui import LIJN, Groep, Knop, Rij, TitleBar, label, leeg_groep, lijn_icoon, start, t, zet_label_icoon
 from PySide6.QtCore import QSize, Qt, QTimer
@@ -39,15 +42,8 @@ def size_text(n: int) -> str:
 
 
 def usable_files(paths: list[str]) -> list[str]:
-    """Existing regular files only: KDE Connect cannot send a folder."""
-    out = []
-    for p in paths:
-        try:
-            if Path(p).is_file():
-                out.append(str(Path(p).resolve()))
-        except OSError:
-            continue
-    return out
+    """Existing regular files only: KDE Connect cannot send a folder. (And what is on a drive that does not answer: the window says so.)"""
+    return [str(silent.real(p)) for p in paths if silent.ask(p, os.path.isfile) is not False]
 
 
 def candidates(cfg: dict, found: list) -> list:
@@ -129,10 +125,11 @@ class SharePicker(QWidget):
         top.addWidget(icon, 0, Qt.AlignmentFlag.AlignTop)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        total = sum(Path(f).stat().st_size for f in files if Path(f).exists())
         name = Path(files[0]).name if len(files) == 1 else t("{n} bestanden", "{n} files").format(n=len(files))
         self.heading = label(name, "kop2")
-        self.detail = label(size_text(total), "sub")
+        self.detail = label("", "sub")
+        self.away: list[str] = []
+        self.show_size()
         texts.addWidget(self.heading)
         texts.addWidget(self.detail)
         top.addLayout(texts, 1)
@@ -166,6 +163,13 @@ class SharePicker(QWidget):
         self.refresh()
 
     # ---------------------------------------------------------------------------------------------- reading ---
+    def show_size(self) -> None:
+        """How big they are together, or that they are on a drive that does not respond."""
+        found = {f: silent.ask(f) for f in self.files}
+        self.away = [f for f, facts in found.items() if silent.no_answer(facts)]
+        self.detail.setText(silent_text(self.away) if self.away
+                            else size_text(sum(facts.st_size for facts in found.values() if isinstance(facts, os.stat_result))))
+
     @staticmethod
     def load() -> dict:
         since = time.time()
@@ -180,6 +184,8 @@ class SharePicker(QWidget):
     def show_data(self, data) -> None:
         if not data:
             return
+        if self.away:
+            self.show_size()
         self.cfg, self.running, self.found, self.tracking = (data["cfg"], data["running"], data["devices"],
                                                              data["tracking"])
         for dev_id, send in list(self.sends.items()):
@@ -290,6 +296,10 @@ class SharePicker(QWidget):
         send = self.sends.setdefault(d.id, {"device": d, "job": None, "percent": 0})
         send.update(state="sending", since=time.time(), job=None, percent=0, why="")
         send.pop("asked", None)
+        if away := silent.silent(self.files):     # (KDE Connect would wait for that drive, with everything else that it does)
+            send.update(state="failed", why=silent_text(away))
+            self.show_devices()
+            return
         self.show_devices()
 
         def done(ok) -> None:

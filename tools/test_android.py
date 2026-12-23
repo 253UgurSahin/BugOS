@@ -1239,6 +1239,40 @@ def stap_geen_apk(w):
 
 stappen["stap"] = stap_geen_apk
 mod.venster(str(apk("geen.apk", echt=False)))
+
+# B737: a file on a network drive that is off. There was no window, and an open one stood still for good.
+import shutil as _shutil  # noqa: E402
+
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+NAS = TMP / "nas"
+NAS.mkdir()
+_shutil.copy(apk("Verweg.apk"), NAS / "Verweg.apk")
+drive = SilentDrive(NAS, TMP / "proc737")
+drive.start()
+drive.mount()
+
+
+def step_silent(w):
+    says = "'Verweg.apk' staat op een schijf die niet reageert."
+    klopt(wacht(lambda: w.melding.isVisible(), 3) and (w.melding.soort, w.melding.tekst.text()) == ("let_op", says) and w.proces is None,
+          f"B737: window: an app on a drive that does not answer: it says so ({w.melding.tekst.text()!r})")
+    drive.on.set()
+    wacht(lambda: not silent.silent_for(NAS), 3)
+    drive.on.clear()
+    w.melding.hide()
+    w.tweede_start([str(NAS / "Verweg.apk")])
+    klopt(wacht(lambda: w.melding.isVisible(), 5) and w.melding.tekst.text() == says and not drive.questions,
+          f"B737: and a second one, for the window that is open ({w.melding.tekst.text()!r}, asked {drive.questions})")
+
+
+stappen["stap"] = step_silent
+drive.on.clear()
+drive.questions.clear()
+_began = time.monotonic()
+klopt(mod.main([str(NAS / "Verweg.apk")]) == 0 and not drive.questions, f"B737: there is a window ({time.monotonic() - _began:.1f} s, asked {drive.questions})")
+drive.stop()
 schoon_android()
 
 
