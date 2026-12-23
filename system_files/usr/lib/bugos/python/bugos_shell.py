@@ -10,8 +10,9 @@ import sys
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QColor, QIcon
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSlider, QAccessibleWidget, QDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
-    QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractButton, QAbstractSlider, QAccessibleWidget, QBoxLayout, QDialog, QFrame, QGraphicsDropShadowEffect,
+    QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout,
+    QWidget,
 )
 
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
@@ -170,6 +171,12 @@ class Rij(QFrame):
             breed += self.badge.sizeHint().width() + 8   # the badge shares the title's line
         return breed
 
+    def _text_width(self, title_most: int) -> int:
+        """The least width of the text: its title up to title_most (a longer one breaks), and the longest word of the
+        line under it (that one never breaks)."""
+        line = 0 if self.uitleg.isHidden() else self.uitleg.minimumSizeHint().width()
+        return max(min(self._titel_breedte(), bugos_ui.px(title_most)), line)
+
     def add_badge(self, badge: QWidget) -> QWidget:
         """A small label right after the title, on the same line (Settings puts 'Beta' there)."""
         blok = self.layout().itemAt(1).layout()
@@ -191,8 +198,7 @@ class Rij(QFrame):
         if not self._kan_stapelen():
             return super().minimumSizeHint()
         m = self.layout().contentsMargins()
-        tekst = min(self._titel_breedte(), bugos_ui.px(200))
-        breed = m.left() + m.right() + 24 + 14 + max(tekst, self.rechts.minimumSizeHint().width())
+        breed = m.left() + m.right() + 24 + 14 + max(self._text_width(200), self.rechts.minimumSizeHint().width())
         return QSize(breed, super().minimumSizeHint().height())
 
     def resizeEvent(self, e) -> None:  # noqa: N802
@@ -207,7 +213,7 @@ class Rij(QFrame):
         titel = self._titel_breedte()
         vast = m.left() + m.right() + 24 + 14
         rechts = 14 + self.rechts.sizeHint().width() + (30 if self.pijl else 0)
-        nodig = vast + min(titel, bugos_ui.px(240)) + rechts
+        nodig = vast + self._text_width(240) + rechts
         # Weer naast elkaar pas als er duidelijk ruimte is (een schuifbalk breed extra). Zonder die marge schommelde
         # een pagina op sommige maten (Scherm bij 840 x 700): naast elkaar -> past -> geen schuifbalk -> breder ...
         # en met de schuifbalk 10 px smaller -> onder elkaar -> te hoog -> schuifbalk: de regels sprongen steeds.
@@ -342,12 +348,15 @@ if "PySide6.QtWebEngineCore" not in sys.modules:
 
 
 class Melding(QFrame):
-    """Een korte melding bovenin een pagina, eventueel met een knop ('Ongedaan maken'). Verdwijnt vanzelf."""
+    """Een korte melding bovenin een pagina, eventueel met een knop ('Ongedaan maken'). Verdwijnt vanzelf. When there is
+    too little room next to the button for the text, the button goes under it."""
+
+    TEXT_LEAST = 180   # the room the text gets next to the button (or its whole length, when that is less)
 
     def __init__(self):
         super().__init__()
         self.setObjectName("melding")
-        lay = QHBoxLayout(self)
+        lay = self.lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         lay.setContentsMargins(16, 9, 8, 9)
         lay.setSpacing(12)
         self.tekst = label("", narrowest=bugos_ui.px(LONG_WORD))
@@ -362,6 +371,27 @@ class Melding(QFrame):
         self.klok.timeout.connect(self.hide)
         self.hide()
 
+    def _margins(self) -> int:
+        m = self.lay.contentsMargins()
+        return m.left() + m.right()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        button = 0 if self.knop.isHidden() else self.knop.sizeHint().width()
+        return QSize(max(self.tekst.minimumSizeHint().width(), button) + self._margins(),
+                     super().minimumSizeHint().height())
+
+    def fit(self) -> None:
+        room = self.width() - self._margins() - self.lay.spacing() - self.knop.sizeHint().width()
+        text = min(self.tekst.fontMetrics().horizontalAdvance(self.tekst.text()), bugos_ui.px(self.TEXT_LEAST))
+        below = not self.knop.isHidden() and room < text
+        ways = QBoxLayout.Direction
+        self.lay.setDirection(ways.TopToBottom if below else ways.LeftToRight)
+        self.lay.setAlignment(self.knop, Qt.AlignmentFlag.AlignRight if below else Qt.AlignmentFlag(0))
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self.fit()
+
     def toon(self, tekst: str, soort: str = "info", knop: str = "", actie=None, seconden: int = 7) -> None:
         self.setProperty("soort", soort)
         self.style().unpolish(self)
@@ -369,6 +399,7 @@ class Melding(QFrame):
         self.tekst.setText(visible_name(tekst))
         self.knop.setText(knop)
         self.knop.setVisible(bool(knop))
+        self.fit()
         self.actie = actie
         self.show()
         announce(self, self.tekst.text())
