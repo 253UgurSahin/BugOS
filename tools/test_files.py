@@ -5373,6 +5373,29 @@ app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
 klopt([look[1:] for look in (_low708, *_large708)] == [("Vertical", True, True), ("", True, True), ("Vertical", True, True)],
       f"B708: ... and in a low window, or with large letters, you can scroll to its end ({_low708}, {_large708})")
 
+# B715: with Files open, the headings of the list and the lines between the columns kept the colours of the theme before.
+_same715 = {}
+for _dark715, _contrast715 in ((True, ""), (False, ""), (False, "desert"), (True, "aquatic")):
+    for _mode715 in ("details", "kolommen"):
+        _seen715 = []
+        for _before715 in (True, False):        # open while the theme changes, and opened after it
+            if _before715:
+                bugos_ui.zet_thema(not _dark715, app, contrast="")
+            w = b.Bestanden(_d708, None)
+            w.resize(940, 500)
+            w.show()
+            w.zet_weergave(_mode715)
+            _until479(lambda: w.sorteer.rowCount(w.weergave().rootIndex()) == 2)
+            _settle()
+            bugos_ui.zet_thema(_dark715, app, contrast=_contrast715)
+            _settle()
+            _seen715.append(w.weergave().grab().toImage())
+            w.close()
+        _same715[f"{_mode715}, {_contrast715 or ('dark' if _dark715 else 'light')}"] = _seen715[0] == _seen715[1]
+bugos_ui.zet_thema(False, app, contrast="")
+klopt(len(_same715) == 8 and all(_same715.values()),
+      f"B715: the list and the columns follow a change of theme while Files is open ({_same715})")
+
 # B732: in the columns the bar with Open, Copy, Cut, Rename and Delete lay over the last files, also over the one that you had just clicked, and over
 # the last lines of the preview in a low window. The tiles and the list make room for it.
 _d732 = TMP / "B732"

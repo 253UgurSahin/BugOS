@@ -183,6 +183,9 @@ class Details(QTreeView):
         kop.sectionClicked.connect(self._kop_geklikt)
         kop.sectionResized.connect(lambda section, _old, _new: section != NAAM and self.fit_name_column())
 
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(stijl())   # (a new one: the headings and the lines between the columns; the rows draw themselves with K)
+
     def drawRow(self, p: QPainter, option, index: QModelIndex) -> None:  # noqa: N802
         """The ring of the keyboard is around the whole row. (Qt's own for that, setAllColumnsShowFocus, is always there: also after a click,
         and around the first row when nothing is chosen.)"""

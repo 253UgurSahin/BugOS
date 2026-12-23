@@ -376,6 +376,9 @@ class Kolommen(QColumnView):
         fill.addWidget(self.voorbeeld)
         self.updatePreviewWidget.connect(self._voorbeeld)
 
+    def thema_veranderd(self) -> None:
+        self.setStyleSheet(stijl())   # (a new one: the lines between the columns; the rows draw themselves with K)
+
     def setSelectionModel(self, model) -> None:  # noqa: N802
         super().setSelectionModel(model)
         model.currentChanged.connect(self._huidig)
