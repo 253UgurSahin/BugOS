@@ -2,7 +2,7 @@
   "version": 1,
   "base_url": "http://localhost:8080",
   "round": "r2",
-  "written": "2026-12-21T09:36:30.924Z",
+  "written": "2026-12-22T17:18:09.095Z",
   "widths": [
     390,
     768,
@@ -43,12 +43,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 276,
+        "lcp_ms": 424,
         "cls": 0,
-        "ttfb_ms": 12,
-        "load_ms": 206,
-        "requests": 18,
-        "transfer_bytes": 872920
+        "ttfb_ms": 14,
+        "load_ms": 572,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -76,12 +76,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 232,
+        "lcp_ms": 328,
         "cls": 0,
-        "ttfb_ms": 5,
-        "load_ms": 177,
-        "requests": 26,
-        "transfer_bytes": 1355667
+        "ttfb_ms": 13,
+        "load_ms": 335,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -109,12 +109,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 248,
+        "lcp_ms": 348,
         "cls": 0,
-        "ttfb_ms": 4,
-        "load_ms": 174,
-        "requests": 18,
-        "transfer_bytes": 872920
+        "ttfb_ms": 5,
+        "load_ms": 227,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -142,12 +142,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 236,
+        "lcp_ms": 332,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 191,
-        "requests": 26,
-        "transfer_bytes": 1355667
+        "ttfb_ms": 5,
+        "load_ms": 271,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -175,12 +175,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 244,
+        "lcp_ms": 576,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 166,
-        "requests": 18,
-        "transfer_bytes": 872920
+        "ttfb_ms": 16,
+        "load_ms": 709,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -208,12 +208,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 220,
+        "lcp_ms": 932,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 142,
-        "requests": 26,
-        "transfer_bytes": 1355667
+        "ttfb_ms": 64,
+        "load_ms": 774,
+        "requests": 10,
+        "transfer_bytes": 373082
       },
       "axe": [],
       "overflow_px": 0,
@@ -241,12 +241,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 204,
+        "lcp_ms": 796,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 157,
-        "requests": 18,
-        "transfer_bytes": 874019
+        "ttfb_ms": 4,
+        "load_ms": 563,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -274,12 +274,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 192,
+        "lcp_ms": 252,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 146,
-        "requests": 26,
-        "transfer_bytes": 1356766
+        "ttfb_ms": 7,
+        "load_ms": 216,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -307,12 +307,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 168,
+        "lcp_ms": 244,
         "cls": 0,
         "ttfb_ms": 3,
-        "load_ms": 96,
-        "requests": 18,
-        "transfer_bytes": 874019
+        "load_ms": 161,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -340,12 +340,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 228,
+        "lcp_ms": 1116,
         "cls": 0,
-        "ttfb_ms": 4,
-        "load_ms": 168,
-        "requests": 26,
-        "transfer_bytes": 1356766
+        "ttfb_ms": 19,
+        "load_ms": 920,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -373,12 +373,12 @@
       "redirected_to": null,
       "theme": "light",
       "perf": {
-        "lcp_ms": 176,
+        "lcp_ms": 768,
         "cls": 0,
-        "ttfb_ms": 2,
-        "load_ms": 102,
-        "requests": 18,
-        "transfer_bytes": 874019
+        "ttfb_ms": 14,
+        "load_ms": 685,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -406,12 +406,12 @@
       "redirected_to": null,
       "theme": "dark",
       "perf": {
-        "lcp_ms": 232,
+        "lcp_ms": 220,
         "cls": 0,
-        "ttfb_ms": 2,
-        "load_ms": 166,
-        "requests": 26,
-        "transfer_bytes": 1356766
+        "ttfb_ms": 13,
+        "load_ms": 163,
+        "requests": 10,
+        "transfer_bytes": 374203
       },
       "axe": [],
       "overflow_px": 0,
@@ -439,12 +439,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 32,
+        "lcp_ms": 252,
         "cls": 0,
-        "ttfb_ms": 4,
-        "load_ms": 17,
+        "ttfb_ms": 8,
+        "load_ms": 146,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
@@ -472,12 +472,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 36,
+        "lcp_ms": 72,
         "cls": 0,
         "ttfb_ms": 3,
-        "load_ms": 21,
+        "load_ms": 46,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
@@ -505,12 +505,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 36,
+        "lcp_ms": 148,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 18,
+        "ttfb_ms": 13,
+        "load_ms": 64,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
@@ -538,12 +538,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 44,
+        "lcp_ms": 60,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 19,
+        "ttfb_ms": 9,
+        "load_ms": 43,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
@@ -571,12 +571,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 40,
+        "lcp_ms": 76,
         "cls": 0,
-        "ttfb_ms": 5,
-        "load_ms": 21,
+        "ttfb_ms": 6,
+        "load_ms": 45,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
@@ -604,12 +604,12 @@
       "redirected_to": null,
       "theme": "",
       "perf": {
-        "lcp_ms": 40,
+        "lcp_ms": 96,
         "cls": 0,
-        "ttfb_ms": 3,
-        "load_ms": 22,
+        "ttfb_ms": 2,
+        "load_ms": 58,
         "requests": 1,
-        "transfer_bytes": 3913
+        "transfer_bytes": 3912
       },
       "axe": [],
       "overflow_px": 0,
