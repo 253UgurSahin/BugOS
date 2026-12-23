@@ -274,7 +274,7 @@ class Schuif(QSlider):
                                            QStyle.SubControl.SC_SliderHandle, self)
         begin = groef.x() + knop.width() / 2
         breedte = max(1, groef.width() - knop.width())
-        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), int(x - begin), int(breedte))
+        return QStyle.sliderValueFromPosition(opt.minimum, opt.maximum, int(x - begin), int(breedte))
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton and self.maximum() > self.minimum():
@@ -287,7 +287,61 @@ class Schuif(QSlider):
         before = self.value()
         super().keyPressEvent(e)
         if self.value() != before:
-            self.gesprongen.emit(self.value())
+            self._jumped()
+
+    def _jumped(self) -> None:
+        self.gesprongen.emit(self.value())
+
+
+class TimeSlider(Schuif):
+    """The slider of a Tijdbalk. Its value is in whole seconds, because a screen reader says that number (B570). What you see and
+    what you do with the mouse goes by the millisecond: in a video of a few seconds, a second is a long way on the screen."""
+    dragged = Signal(int)       # in milliseconds, and so is gesprongen
+
+    def __init__(self):
+        super().__init__()
+        self.place = self.length = 0       # in milliseconds
+        self.setSingleStep(5)
+        self.setPageStep(30)
+
+    def set_length(self, ms: int) -> None:
+        self.length, self.place = ms, min(self.place, ms)
+        self.setRange(0, ms // 1000)
+
+    def set_place(self, ms: int) -> None:
+        self.place = ms
+        self.setValue(ms // 1000)
+        self.update()
+
+    def initStyleOption(self, option) -> None:  # noqa: N802
+        super().initStyleOption(option)
+        option.maximum, option.sliderPosition = self.length, self.place
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() != Qt.MouseButton.LeftButton or not self.length:
+            e.ignore()
+            return
+        self.setSliderDown(True)
+        self.mouseMoveEvent(e)
+        self.gesprongen.emit(self.place)
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if not self.isSliderDown():
+            e.ignore()
+            return
+        self.set_place(self._waarde_bij(e.position().x()))
+        self.dragged.emit(self.place)
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.setSliderDown(False)
+
+    def wheelEvent(self, e) -> None:  # noqa: N802
+        e.ignore()          # (in Videos that is the volume, wherever you are)
+
+    def _jumped(self) -> None:
+        self.set_place(self.value() * 1000)
+        self.gesprongen.emit(self.place)
 
 
 class Tijdbalk(QWidget):
@@ -303,15 +357,13 @@ class Tijdbalk(QWidget):
         for lab in (self.nu, self.totaal):
             lab.setMinimumWidth(self.nu.fontMetrics().horizontalAdvance("00:00:00"))
         self.nu.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.schuif = Schuif()
+        self.schuif = TimeSlider()
         self.schuif.setObjectName("tijdschuif")
-        self.schuif.setRange(0, 0)
+        self.schuif.set_length(0)
         self.schuif.setAccessibleName(t("Waar je bent in het nummer", "Position"))
         self.schuif.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.schuif.setSingleStep(5000)
-        self.schuif.setPageStep(30000)
-        self.schuif.sliderMoved.connect(lambda v: self.nu.setText(tijd_tekst(v)))
-        self.schuif.sliderReleased.connect(lambda: self._ga(self.schuif.value()))
+        self.schuif.dragged.connect(lambda ms: self.nu.setText(tijd_tekst(ms)))
+        self.schuif.sliderReleased.connect(lambda: self._ga(self.schuif.place))
         self.schuif.gesprongen.connect(self._ga)
         lay.addWidget(self.nu)
         lay.addWidget(self.schuif, 1)
@@ -330,7 +382,7 @@ class Tijdbalk(QWidget):
     def _duur(self, ms: int) -> None:
         if self.is_live:
             return
-        self.schuif.setRange(0, max(0, ms))
+        self.schuif.set_length(max(0, ms))
         self.totaal.setText(tijd_tekst(ms))
 
     def live(self, aan: bool) -> None:
@@ -338,7 +390,7 @@ class Tijdbalk(QWidget):
         self.is_live = aan
         self.schuif.setEnabled(not aan)
         if aan:
-            self.schuif.setRange(0, 0)
+            self.schuif.set_length(0)
             self.totaal.setText(t("Live", "Live"))
         elif self.speler is not None:
             self._duur(int(self.speler.duration()))
@@ -348,9 +400,7 @@ class Tijdbalk(QWidget):
             self.nu.setText(tijd_tekst(ms))
             return
         if not self.schuif.isSliderDown():
-            self.schuif.blockSignals(True)
-            self.schuif.setValue(ms)
-            self.schuif.blockSignals(False)
+            self.schuif.set_place(ms)
             self.nu.setText(tijd_tekst(ms))
 
     def _ga(self, ms: int) -> None:
@@ -359,7 +409,7 @@ class Tijdbalk(QWidget):
         self.nu.setText(tijd_tekst(ms))
 
     def leeg(self) -> None:
-        self.schuif.setRange(0, 0)
+        self.schuif.set_length(0)
         self.nu.setText("0:00")
         self.totaal.setText("0:00")
 

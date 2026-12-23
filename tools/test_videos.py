@@ -47,6 +47,7 @@ def klopt(voorwaarde: bool, wat: str) -> None:
         fouten += 1
 
 
+import bugos_ui  # noqa: E402
 import bugos_videos as vd  # noqa: E402
 from painted import is_pill, luminance, mark_on, ratio  # noqa: E402
 
@@ -266,6 +267,7 @@ from PySide6.QtDBus import QDBusError  # noqa: E402
 from PySide6.QtGui import (QAccessible, QAction, QColor, QEnterEvent, QFont, QImage, QKeyEvent,  # noqa: E402
                            QMouseEvent)
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 app = rk.maak_app("bugos-videos", "bugos-videos.desktop", ["test"])
@@ -507,6 +509,31 @@ klopt(all(x in _seen_393 for x in ("/videos/Tom & Jerry", "Salt & pepper", "Q&A 
 
 v.speler.pause()
 wacht(lambda: v.speler.playbackState() == P.PausedState, 2)
+_bar, _at = v.tijdbalk.schuif, []
+for ms in (1200, 1800):
+    v.speler.setPosition(ms)
+    wacht(lambda: abs(v.speler.position() - ms) < 150, 2)
+    _image = v.grab(QRect(_bar.mapTo(v, _bar.rect().topLeft()), _bar.size())).toImage()
+    _row = _bar.height() // 2 - bugos_ui.px(5)       # (only the knob is that high)
+    _knob = [x for x in range(_image.width()) if luminance(_image.pixelColor(x, _row).name()) > 0.5]
+    _at.append((QAccessible.queryAccessibleInterface(_bar).valueInterface().currentValue(), sum(_knob) // max(1, len(_knob))))
+klopt([s for s, _x in _at] == [1, 1] and 10 < _at[0][1] < _at[1][1] - 20,
+      f"B570: a screen reader hears the place in whole seconds, and on the screen it also moves in between ({_at})")
+QTest.mouseClick(_bar, Qt.MouseButton.LeftButton, pos=_bar.rect().center())
+klopt(wacht(lambda: abs(v.speler.position() - 3000) <= 300, 2) and v.tijdbalk.nu.text() in ("0:02", "0:03"),
+      f"a click halfway the time bar goes there ({v.speler.position()}, {v.tijdbalk.nu.text()})")
+_at = [QPoint(_bar.width() * part // 100, _bar.height() // 2) for part in (10, 50, 90)]
+QTest.mousePress(_bar, Qt.MouseButton.LeftButton, pos=_at[0])
+_told = [wacht(lambda: v.speler.position() < 1000, 2)]
+for spot in _at[1:]:
+    QTest.mouseMove(_bar, spot)
+    _told.append(v.tijdbalk.nu.text())
+wacht(lambda: False, 0.1)
+_told.append(v.speler.position() < 1000)
+QTest.mouseRelease(_bar, Qt.MouseButton.LeftButton, pos=_at[2])
+klopt(wacht(lambda: abs(v.speler.position() - 5400) <= 200, 2) and _told[0] and _told[1] in ("0:02", "0:03")
+      and _told[2:] == ["0:05", True], f"dragging: the time goes along, and the video goes there when you let go ({_told}, "
+      f"{v.speler.position()})")
 v.speler.setPosition(2000)
 wacht(lambda: abs(v.speler.position() - 2000) < 200, 2)
 v.spring(10_000)
@@ -539,7 +566,6 @@ v.melding("There is no video in there.", "let_op")
 klopt(v.osd.text() == "There is no video in there." and said == [(True, "There is no video in there.")],
       f"a message on the picture is said by the screen reader as well ({said})")
 rk.announce = real_announce
-import bugos_ui  # noqa: E402
 
 fades = []   # B415: with "Animation effects" on it fades away, with that off it is gone at once
 for speed in (1.0, 0.0):
@@ -567,6 +593,13 @@ def wheel(*parts: int) -> int:
 v.volume.zet(50)
 _levels = [wheel(120), wheel(*[12] * 9), wheel(12), wheel(*[-12] * 10), wheel(-240), wheel(60, -60, -50)]
 klopt(_levels == [55, 55, 60, 55, 45, 45], f"the wheel: 5 % for each notch, and the small movements of a touchpad add up to one (B610) ({_levels})")
+v._toon_balken(blijf=True)
+_told = [(_bar.value(), v.volume.waarde)]
+QTest.wheelEvent(v.windowHandle(), QPointF(_bar.mapTo(v, _bar.rect().center())), QPoint(0, 120))
+app.processEvents()
+_told.append((_bar.value(), v.volume.waarde))
+klopt(_told[0][0] == _told[1][0] and _told[1][1] == _told[0][1] + 5, "B570: on the time bar the wheel is for the volume too: "
+      f"it moved the knob, and not the video ({_told})")
 v.volume.zet(oud_vol)
 v.doek.wiel.emit(-1)
 toets(v, Qt.Key.Key_M, tekst="m")
@@ -714,7 +747,6 @@ klopt(wacht(lambda: not v.s_balk.window_buttons.isHidden(), 2), "out of full scr
 v.wissel_vol_scherm()
 klopt(wacht(lambda: v.isFullScreen(), 2), "full screen again")
 v._toon_balken()
-from PySide6.QtTest import QTest  # noqa: E402
 
 QTest.mouseDClick(v.s_balk, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                   QPoint(v.s_balk.width() // 2, 19))
@@ -943,9 +975,7 @@ for _theme in ("", *bugos_ui.CONTRAST_THEMES):
           f"another video' are clear ({', '.join(f'{x:.1f}' for x in _seen)}:1)")
     # On the dark film: how far you are, and the button of the playlist while that is open.
     _line = v.tijdbalk.schuif
-    _line.blockSignals(True)
-    _line.setValue((_line.minimum() + _line.maximum()) // 2)
-    _line.blockSignals(False)
+    _line.set_place(_line.length // 2)
     v.queue, _queue = [a1], v.queue
     v.toggle_panel()
     app.processEvents()
