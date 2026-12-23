@@ -824,6 +824,7 @@ def muis(soort) -> None:
     QApplication.sendEvent(v.doek, e)
 
 
+v.speler.setPosition(0)   # the film is six seconds long: on a busy computer it ended just before the click
 v.speler.play()
 wacht(lambda: v.speler.playbackState() == P.PlayingState, 2)
 muis(QEvent.Type.MouseButtonPress)
