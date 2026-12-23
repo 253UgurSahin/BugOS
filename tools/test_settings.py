@@ -931,7 +931,7 @@ import bugos_cloud as _cloud  # noqa: E402
 
 _was301 = (bi.VOORBEELD, mod.CONFIG, _cloud.SETTINGS)
 bi.VOORBEELD, mod.CONFIG = False, TMP / "backup-days"
-mod.CONFIG.mkdir()
+mod.CONFIG.mkdir(parents=True)      # the test folder was cleared above; whether something made it again differs per computer
 _cloud.SETTINGS = mod.CONFIG / "cloud-backup.json"
 
 
