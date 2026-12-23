@@ -171,7 +171,9 @@ def crawl_page(key: str, page, rec: Recorder, rij_class) -> list[dict]:
                     or (key, section_en) in DYNAMIC_SECTIONS:
                 return
             state_only = bool(STATE_DESCRIPTIONS & {key, (key, section_en), (key, title["en"])})
-            desc = None if state_only else rec.pair(w.uitleg.text())
+            line = w.uitleg.text()
+            what, _, keys = line.partition(" · ")   # 'What it does · Windows key + R': without the keys, you can change those
+            desc = None if state_only else rec.pair(what if keys.startswith("Windows key") else line)
             out.append({"kind": "row", "title": title, "description": desc, "section": state["section"]})
             return
         if isinstance(w, QLabel) and w.property("rol") in HEADING_ROLES:

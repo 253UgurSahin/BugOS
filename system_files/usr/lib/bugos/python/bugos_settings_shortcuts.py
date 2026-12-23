@@ -89,6 +89,11 @@ def show_keys(page: Blad, shows: dict) -> None:
     op_achtergrond(page, sc.components, answer)
 
 
+def in_words(keys: str) -> str:
+    """The keys that show_keys() gives, as the line under the title of a row: 'Windows key + L'."""
+    return keys.replace("Win", t("Windows-toets", "Windows key"), 1) if keys else t("Geen sneltoets", "No shortcut")
+
+
 class KeyCaptureDialog(QDialog):
     """'Press the new shortcut': records one key combination (a lone Windows key counts when it is let go). Save is there
     once something was pressed. By themselves Enter saves it, Esc cancels, and Backspace or Delete is 'No shortcut'. Another

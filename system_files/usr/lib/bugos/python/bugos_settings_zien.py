@@ -11,6 +11,7 @@ from bugos_ui import Groep, Knop, Rij, bestaat, label, px, schermmaat, sectie, s
 from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, Regelaar, beta_row, in_order, log_hidden, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from bugos_settings_outside import Outside
+from bugos_settings_shortcuts import in_words, show_keys
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QScrollArea, QSlider, QVBoxLayout, QWidget
 
@@ -100,7 +101,9 @@ class ZienPagina(Blad):
             k = Knop(tekst, "gewoon")
             k.clicked.connect(lambda _c=False, s=stap: self.zoom(s))
             kl.addWidget(k)
-        g2.voeg(Rij("oog", t("Zoom", "Zoom"), t("Windows-toets en + of −", "Windows key and + or −"), knoppen))
+        self.zoom_row = Rij("oog", t("Zoom", "Zoom"), t("Windows-toets en + of −", "Windows key and + or −"), knoppen)
+        g2.voeg(self.zoom_row)
+        self.zoom_keys = {"Win + =": "Win + =", "Win + -": "Win + -"}   # the standard ones, and what they are now
         # ---- colour filters (KWin's colour blindness correction and invert effects)
         self.filter_kaart = self.kaart(t("Kleurfilters", "Colour filters"))
         self.filter_kop = self.lay.itemAt(self.lay.indexOf(self.filter_kaart) - 1).widget()
@@ -119,8 +122,7 @@ class ZienPagina(Blad):
                                                                 self.melding.toon(t("Dat lukte niet.",
                                                                                     "That did not work."), "fout")))
         self.omkeren_rij = beta_row(Rij("verversen", t("Kleuren omkeren", "Invert colours"),
-                                        t("Windows-toets + Ctrl + I", "Windows key + Ctrl + I"),
-                                        omkeren), "zien", "invert-colours")
+                                        in_words("Win + Ctrl + I"), omkeren), "zien", "invert-colours")
         self.filter_kaart.voeg(self.omkeren_rij)
         # ---- hearing
         self.horen_kaart = self.kaart(t("Horen", "Hearing"))
@@ -170,9 +172,8 @@ class ZienPagina(Blad):
                                     self.osk), "zien", "on-screen-keyboard")
         g3.voeg(self.osk_rij)
         self.lezer = schuifje(False, lambda aan: self.zet(lambda a: bi.zet_toetshulp("schermlezer", a), aan))
-        self.lezer_rij = Rij("geluid", t("Schermlezer", "Screen reader"),
-                             t("Leest voor wat op het scherm staat · Windows-toets + Ctrl + Enter",
-                               "Reads aloud what is on the screen · Windows key + Ctrl + Enter"), self.lezer)
+        self.lezer_rij = Rij("geluid", t("Schermlezer", "Screen reader"), "", self.lezer)
+        self.show_reader_keys("Win + Ctrl + Enter")
         g3.voeg(self.lezer_rij)
         # The quick menu has these four too. (The screen reader is a service of your session.)
         self.quick = Follow(self, lambda: tegelijk(bi.grote_tekst, bi.grote_aanwijzer, lambda: bi.toetshulp("plaktoetsen"),
@@ -191,6 +192,19 @@ class ZienPagina(Blad):
                             lambda: bi.toetshulp("stuitertoetsen"), lambda: bi.toetshulp("muistoetsen"),
                             bi.schermtoetsenbord_keuzes, bi.schermtoetsenbord)
         op_achtergrond(self, lees, self.toon)
+        show_keys(self, {"Win + Ctrl + I": lambda keys: self.omkeren_rij.zet_uitleg(in_words(keys)),
+                         "Win + Ctrl + Enter": self.show_reader_keys,
+                         **{one: lambda keys, one=one: self.show_zoom_keys(one, keys) for one in self.zoom_keys}})
+
+    def show_reader_keys(self, keys: str) -> None:
+        what = t("Leest voor wat op het scherm staat", "Reads aloud what is on the screen")
+        self.lezer_rij.zet_uitleg(f"{what} · {in_words(keys)}" if keys else what)
+
+    def show_zoom_keys(self, standard: str, keys: str) -> None:
+        self.zoom_keys[standard] = keys
+        now = list(self.zoom_keys.values())
+        self.zoom_row.zet_uitleg(t("Windows-toets en + of −", "Windows key and + or −") if now == list(self.zoom_keys) else
+                                 " · ".join(map(in_words, filter(None, now))) or in_words(""))
 
     def show_quick(self, answer) -> None:
         for switch, on in zip((self.tekst, self.aanwijzer, self.plak, self.lezer), answer or ()):

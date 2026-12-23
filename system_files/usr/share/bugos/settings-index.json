@@ -2323,10 +2323,6 @@
     "en": "Invert colours",
     "nl": "Kleuren omkeren"
    },
-   "description": {
-    "en": "Windows key + Ctrl + I",
-    "nl": "Windows-toets + Ctrl + I"
-   },
    "section": {
     "en": "Colour filters",
     "nl": "Kleurfilters"
@@ -2497,8 +2493,8 @@
     "nl": "Schermlezer"
    },
    "description": {
-    "en": "Reads aloud what is on the screen · Windows key + Ctrl + Enter",
-    "nl": "Leest voor wat op het scherm staat · Windows-toets + Ctrl + Enter"
+    "en": "Reads aloud what is on the screen",
+    "nl": "Leest voor wat op het scherm staat"
    },
    "section": {
     "en": "Keyboard and reading aloud",
@@ -2686,10 +2682,6 @@
    "title": {
     "en": "Lock the screen",
     "nl": "Scherm vergrendelen"
-   },
-   "description": {
-    "en": "Windows key + L",
-    "nl": "Windows-toets + L"
    },
    "section": {
     "en": "Screen lock",

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLineEdit, QTimeEdit, QVBoxLayout, QWidget,
 )
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
+from bugos_settings_shortcuts import in_words, show_keys
 
 
 # ============================================================ tijd en taal ===
@@ -758,8 +759,8 @@ class InloggenPagina(Blad):
                     self.slot_slaap))
         nu = Knop(t("Nu op slot", "Lock now"), "gewoon", "lijn:slot")
         nu.clicked.connect(lambda _c=False: bi.vergrendel())
-        g2.voeg(Rij("computer", t("Scherm vergrendelen", "Lock the screen"), t("Windows-toets + L", "Windows key + L"),
-                    nu))
+        self.lock_row = Rij("computer", t("Scherm vergrendelen", "Lock the screen"), in_words("Win + L"), nu)
+        g2.voeg(self.lock_row)
         self.g3 = self.kaart(t("Andere mensen", "Other people"))
         self.vul_mensen([])
         # Wie geen beheerder is, mag het ook proberen: dan vraagt BugOS het wachtwoord van een beheerder (zoals Windows).
@@ -791,6 +792,7 @@ class InloggenPagina(Blad):
 
     def ververs(self) -> None:
         op_achtergrond(self, lambda: tegelijk(bi.gebruiker, bi.slot_na, bi.slot_na_slapen, bi.mensen), self.toon)
+        show_keys(self, {"Win + L": lambda keys: self.lock_row.zet_uitleg(in_words(keys))})
         self.fingerprint.refresh()
 
     def toon(self, uitkomst) -> None:

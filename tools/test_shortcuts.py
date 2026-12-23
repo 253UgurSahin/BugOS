@@ -515,7 +515,8 @@ from bugos_ui import Chip, Rij  # noqa: E402
 from PySide6.QtGui import QKeySequence  # noqa: E402
 
 standard = [keys for _icon, _names, keys in cm.SNELTOETSEN]
-ok(sorted(sc.BY_KEYS) == sorted(standard), "every shortcut on the Keyboard page has its action in the shortcut service")
+ok(sorted(sc.BY_KEYS) == sorted([*standard, "Win + =", "Win + -", "Win + Ctrl + I"]),
+   "every shortcut on the Keyboard page, and those that Accessibility names, have their action in the shortcut service")
 
 
 def qt_name(keys: str) -> str:
@@ -588,6 +589,35 @@ give("Alt + Shift + PrtSc", META | ALT | 0x01000004)
 games, contrast = on_page("spelen"), on_page("contrast")
 ok(games.get("Keyboard shortcut") == "Win + P" and contrast.get("Keyboard shortcut") == "Win + Alt + Enter",
    f"Gaming and Contrast themes: the keys as they are now ({games}, {contrast})")
+
+
+def under_the_title(key: str, *titles: str) -> list[str]:
+    """The lines of these rows on a page (B690)."""
+    settings.ga_naar("start")
+    settings.ga_naar(key)
+    settle()
+    found = {r.titel.text(): r.uitleg.text() for r in settings.paginas[key].findChildren(Rij)}
+    return [found[title] for title in titles]
+
+
+SEEING = ("Zoom", "Invert colours", "Screen reader")
+reads = "Reads aloud what is on the screen"
+give("Win + L", META | 0x4C)
+ok(under_the_title("inloggen", "Lock the screen") == ["Windows key + L"]
+   and under_the_title("zien", *SEEING) == ["Windows key and + or −", "Windows key + Ctrl + I", f"{reads} · Windows key + Ctrl + Enter"],
+   "B690: Sign-in options and Accessibility: the standard keys, when nothing was changed")
+give("Win + L", META | 0x51)
+give("Win + =", META | 0x3D, META | 0x01000016)
+give("Win + -", CTRL | ALT | 0x2D)
+give("Win + Ctrl + I")
+give("Win + Ctrl + Enter", META | 0x52)
+seen = [*under_the_title("inloggen", "Lock the screen"), *under_the_title("zien", *SEEING)]
+ok(seen == ["Windows key + Q", "Windows key + = · Ctrl + Alt + -", "No shortcut", f"{reads} · Windows key + R"],
+   f"B690: these rows name the keys as they are now ({seen})")
+for keys in ("Win + =", "Win + -", "Win + Ctrl + Enter"):
+    give(keys)
+seen = under_the_title("zien", *SEEING)
+ok(seen == ["No shortcut", "No shortcut", reads], f"B690: and that there are none ({seen})")
 bi._VB["sneltoetsen"] = []   # no shortcut service, or one that does not know these yet
 kept = on_page("toetsenbord")
 ok(kept.get(names_of["Win + I"]) == "Win + I" and "" not in kept.values(),
