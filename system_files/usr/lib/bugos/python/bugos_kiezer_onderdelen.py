@@ -24,6 +24,7 @@ from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, thuis, toon_naam, xdg_map
+from bugos_files_silent import allowed, ask, is_folder, is_there, no_answer
 from bugos_files_tegels import Sorteerder, teken_map
 from PySide6.QtCore import QMimeDatabase, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
@@ -198,7 +199,7 @@ def vrije_naam_bij(doel: Path, bezet: set[Path]) -> Path:
     i = 2
     while True:
         kandidaat = doel.with_name(fit_name(stam, ext, f" ({i})"))
-        if kandidaat not in bezet and not kandidaat.exists() and not kandidaat.is_symlink():
+        if kandidaat not in bezet and not is_there(kandidaat):
             return kandidaat
         i += 1
 
@@ -257,15 +258,21 @@ def schrijf_config(data: dict) -> None:
         pass
 
 
+def _remembered(sleutel: str) -> Path | None:
+    mappen = lees_config().get("mappen")
+    pad = mappen.get(sleutel) if sleutel and isinstance(mappen, dict) else None
+    return Path(pad) if isinstance(pad, str) and pad else None
+
+
+def _opens(folder: Path | None) -> bool:
+    return folder is not None and is_folder(folder) and allowed(folder, os.R_OK | os.X_OK)
+
+
 def laatste_map(sleutel: str) -> Path | None:
     """Waar was je de vorige keer (voor deze app en dit doel)? None als dat er niet (meer) is: een stick die eruit
     is, of een map die je intussen weggooide."""
-    mappen = lees_config().get("mappen")
-    pad = mappen.get(sleutel) if sleutel and isinstance(mappen, dict) else None
-    if not isinstance(pad, str) or not pad:
-        return None
-    p = Path(pad)
-    return p if p.is_dir() and os.access(p, os.R_OK | os.X_OK) else None
+    p = _remembered(sleutel)
+    return p if _opens(p) else None
 
 
 def onthoud_map(sleutel: str, map_: Path) -> None:
@@ -296,20 +303,23 @@ def zet_weergave(w: str) -> None:
     schrijf_config(data)
 
 
+def _wishes(o: Opdracht) -> tuple[Path | None, Path | None]:
+    last = _remembered(o.sleutel)
+    return (o.map_, last) if o.map_vast else (last, o.map_)
+
+
 def begin_map(o: Opdracht) -> Path:
     """Waar het venster opent.
     - Portal (map_vast): de map van de app gaat voor (Firefox en LibreOffice onthouden zelf waar je was).
     - BugOS-apps: waar je de vorige keer voor DIT doel was (sleutel), anders de map die de app voorstelt.
     - Anders: Documenten bij opslaan, Downloads bij openen (daar staat wat je net binnenhaalde)."""
-    volgorde = (o.map_, laatste_map(o.sleutel)) if o.map_vast else (laatste_map(o.sleutel), o.map_)
-    for kandidaat in volgorde:
-        try:
-            if kandidaat is not None and Path(kandidaat).is_dir() and os.access(kandidaat, os.R_OK | os.X_OK):
-                return Path(kandidaat)
-        except OSError:
-            continue   # een map op een netwerkschijf die niet meer antwoordt: dan de volgende
     std = xdg_map("DOCUMENTS", "Documents") if o.soort in ("bewaar", "bewaar_meer") else xdg_map("DOWNLOAD", "Downloads")
-    return std if std.is_dir() else thuis()
+    return next((p for p in _wishes(o) if _opens(p)), std if is_folder(std) else thuis())
+
+
+def begin_wish(o: Opdracht) -> Path | None:
+    """The same, but a folder whose drive does not answer counts too: that drive can be slow or asleep."""
+    return next((p for p in _wishes(o) if p is not None and (no_answer(ask(p)) or _opens(p))), None)
 
 
 def krimp(lijst: QComboBox) -> QComboBox:
@@ -472,7 +482,7 @@ class RijTekenaar(QStyledItemDelegate):
         try:
             is_map, grootte, datum = self.info(index)
         except Exception:  # noqa: BLE001  (een regel die net verdween: dan alleen de naam)
-            is_map, grootte, datum = os.path.isdir(pad), -1, 0
+            is_map, grootte, datum = is_folder(pad), -1, 0
         # Het plaatje links: een map, een voorbeeldje (foto's) of een klein papiertje.
         s = r.height() - 10
         plek = QRectF(r.left() + 10, r.top() + 5, s, s)

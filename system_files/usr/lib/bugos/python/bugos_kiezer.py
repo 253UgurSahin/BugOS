@@ -35,17 +35,21 @@ from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
+from bugos_files_links import folder_look, item_kind
 from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, vastgezet, zit_in
+from bugos_files_rows import WaitsForDrives
+from bugos_files_silent import allowed, is_file, is_folder, is_there
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
-    GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, ezelsbrug,
+    GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, begin_wish, ezelsbrug,
     filters_uit_qt, has_ending, krimp, laatste_map, lees_config, met_extensie, mime_past, naam_fout, naar_uri,
     onthoud_map, past, split_ending, standaard_knop, standaard_titel, vrije_naam_bij, weergave, zet_weergave,
 )
 from bugos_settings_onderdelen import Doorloop
+from bugos_speler import Reader
 from PySide6.QtCore import QDir, QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -61,6 +65,7 @@ _OUDE_VOORBEELDEN: list[Voorbeelden] = []
 
 def _laat_voorbeelden_los(v: Voorbeelden) -> None:
     v.pool.clear()   # wat nog moest beginnen, hoeft niet meer
+    v.away.clear()
     _OUDE_VOORBEELDEN[:] = [o for o in _OUDE_VOORBEELDEN if o.pool.activeThreadCount() > 0]
     if v.pool.activeThreadCount() > 0:
         _OUDE_VOORBEELDEN.append(v)
@@ -73,9 +78,12 @@ def kiezer_stijl() -> str:
 
 # ================================================================ het venster ===
 
-class KiesVenster(RepairsNames, QDialog):
+class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
     """Het venster zelf. BugOS-apps: exec() (zie kies_bestand). De portal: show() en het signaal 'klaar', zodat
-    meer apps tegelijk een venster kunnen hebben en 'Close' van de portal altijd binnenkomt."""
+    meer apps tegelijk een venster kunnen hebben en 'Close' van de portal altijd binnenkomt.
+
+    All those apps wait with the window when it waits for a drive, so it asks a drive that can be silent nothing itself (B680): is_folder
+    and the others of bugos_files_silent do that, and not_answering says it when no answer comes."""
 
     klaar = Signal(object)   # Uitkomst, of None bij Annuleren / sluiten
 
@@ -108,6 +116,7 @@ class KiesVenster(RepairsNames, QDialog):
         self._voorkeur = weergave()      # wat je zelf koos (of ''); één keer lezen, niet bij elke nieuwe maat
         self._dicht = False              # na done(): seinen van het model of de keuze doen dan niets meer
         self.klus: Klus | None = None    # Repair names, and Undo of that (bugos_files_names)
+        self.reader = Reader(self)       # for not_answering (bugos_files_rows)
         titel = o.titel or standaard_titel(o.soort)
         if o.app_naam:
             # Via de portal: de app staat ook in de titel ('Opslaan als – LibreOffice Writer'). Dit venster staat los
@@ -138,6 +147,9 @@ class KiesVenster(RepairsNames, QDialog):
             self.naam.setFocus()
         else:
             self.lijst.setFocus()       # een letter typen springt naar een bestand (QListView.keyboardSearch)
+        wish = begin_wish(o)
+        if wish is not None and wish != self.huidig:
+            self.ga_naar(wish, geschiedenis=False)   # (or it says that the drive does not answer, and goes there when it wakes up)
 
     # ------------------------------------------------------------ opbouw
     def _bouw(self) -> None:
@@ -446,7 +458,8 @@ class KiesVenster(RepairsNames, QDialog):
             for s, _n, _i, pad in plekken():
                 if f"plek:{s}" == sleutel:
                     try:
-                        pad.mkdir(parents=True, exist_ok=True)   # een nieuw account heeft soms nog geen 'Video's'
+                        if not is_there(pad):   # een nieuw account heeft soms nog geen 'Video's'
+                            pad.mkdir(parents=True, exist_ok=True)
                     except OSError:
                         pass
                     self.ga_naar(pad)
@@ -502,17 +515,16 @@ class KiesVenster(RepairsNames, QDialog):
 
     # ------------------------------------------------------------ rondlopen
     def ga_naar(self, pad: Path, geschiedenis: bool = True) -> bool:
-        """Naar een map. False (met een melding) als dat niet kan: hij is er niet, of je mag er niet in kijken."""
+        """Naar een map. False (met een melding) als dat niet kan: hij is er niet, of je mag er niet in kijken, or its drive does not
+        answer (then it goes there after all when that drive wakes up in time)."""
         pad = Path(pad)
-        try:
-            is_map = pad.is_dir()
-        except OSError:
-            is_map = False
-        if not is_map:
+        if self.not_answering([pad], lambda _late: self.ga_naar(pad)):
+            return False
+        if not is_folder(pad):
             self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
                               .format(naam=pad.name or pad), "fout")
             return False
-        if not os.access(pad, os.R_OK | os.X_OK):
+        if not allowed(pad, os.R_OK | os.X_OK):
             # Bijvoorbeeld de thuismap van een ander account: niet 'deze map is leeg' laten zien (zoals Bestanden).
             self.melding.toon(t("In '{naam}' mag je niet kijken.", "You may not look in '{naam}'.").format(
                 naam=pad.name or pad), "let_op")
@@ -546,6 +558,10 @@ class KiesVenster(RepairsNames, QDialog):
         self.look_names()
         self.ververs_leeg()
         return True
+
+    def plek_nu(self) -> tuple:
+        """What you see and did. (While we wait for a drive: as long as this stays the same, you did not go on with something else.)"""
+        return self.huidig, self.naam.text(), self.gekozen()
 
     def terug(self) -> None:
         if self.terug_lijst:
@@ -710,7 +726,8 @@ class KiesVenster(RepairsNames, QDialog):
             if idx.isValid():
                 self.lijst.setCurrentIndex(idx)
                 self.lijst.scrollTo(idx)
-            self.o.naam = ""
+            if idx.isValid() or not self.waits():
+                self.o.naam = ""
 
     def ververs_leeg(self) -> None:
         """Staat er niets (meer) in beeld? Dan zeggen waarom: een lege map, niets van deze soort, of niets gevonden."""
@@ -762,12 +779,14 @@ class KiesVenster(RepairsNames, QDialog):
         job.start()
 
     # ------------------------------------------------------------ kiezen
-    def gekozen(self) -> list[Path]:
-        """De aangeklikte tegels (elk pad één keer, zoals in Bestanden)."""
+    def gekozen(self, folders: bool | None = None) -> list[Path]:
+        """De aangeklikte tegels (elk pad één keer, zoals in Bestanden). folders: only the folders (True) or the files (False) of them, by
+        what the list knows."""
         sel = self.lijst.selectionModel()
         if sel is None:
             return []
-        paden = [i.data(PAD_ROL) for i in sel.selectedIndexes() if i.column() == 0 and i.data(PAD_ROL)]
+        paden = [i.data(PAD_ROL) for i in sel.selectedIndexes() if i.column() == 0 and i.data(PAD_ROL)
+                 and (folders is None or folder_look(item_kind(i)) == folders)]
         return [Path(p) for p in dict.fromkeys(paden)]
 
     def keuze_veranderd(self) -> None:
@@ -776,8 +795,7 @@ class KiesVenster(RepairsNames, QDialog):
         voor het opslaan gaf, blijft staan terwijl je een map zoekt."""
         if self._dicht or self.naam_rij.isHidden():
             return
-        mappen = self.o.soort in ("map", "bewaar_meer")
-        namen = [p.name for p in self.gekozen() if p.is_dir() == mappen]
+        namen = [p.name for p in self.gekozen(folders=self.o.soort in ("map", "bewaar_meer"))]
         if not namen:
             if self.o.soort != "bewaar" and self._selectie_tekst and self.naam.text() == self._selectie_tekst:
                 self.naam.clear()
@@ -804,14 +822,18 @@ class KiesVenster(RepairsNames, QDialog):
                                                                | Qt.KeyboardModifier.ShiftModifier) \
                 and time.monotonic() - self._laatste_muis < 0.5:
             return   # Ctrl/Shift+klik is meer kiezen, niet openen (zoals in Bestanden, U520)
-        pad = Path(index.data(PAD_ROL) or "")
-        if pad.is_dir():
+        pad, sel = Path(index.data(PAD_ROL) or ""), self.lijst.selectionModel()
+        self._activate(pad, self.gekozen() if sel is not None and sel.isSelected(index) else [pad])
+
+    def _activate(self, pad: Path, gekozen: list[Path]) -> None:
+        if self.not_answering([pad] if self.o.soort != "open" else gekozen, lambda _late: self._activate(pad, gekozen)):
+            return
+        if is_folder(pad):
             # Ook bij 'een map kiezen' opent dubbelklik de map (zoals Windows); kiezen doe je met de rode knop.
             self.ga_naar(pad)
             return
         if self.o.soort == "open":
-            sel = self.lijst.selectionModel()
-            bestanden = [p for p in self.gekozen() if p.is_file()] if sel is not None and sel.isSelected(index) else []
+            bestanden = [p for p in gekozen if is_file(p)]
             self._klaar(bestanden if self.o.meer and len(bestanden) > 1 else [pad])
         elif self.o.soort == "bewaar":
             self.naam.setText(pad.name)
@@ -865,12 +887,12 @@ class KiesVenster(RepairsNames, QDialog):
     def _in_veld(self) -> str:
         """What the name field says. Spaces around it do not count, unless there is something with exactly that name."""
         tekst = self.naam.text() if not self.naam_rij.isHidden() else ""
-        return tekst if tekst and os.path.lexists(self._pad_van(tekst)) else tekst.strip()
+        return tekst if tekst and is_there(self._pad_van(tekst)) else tekst.strip()
 
     def _namen_uit(self, tekst: str) -> list[str]:
         """'"a.txt" "b c.txt"' (meer aangeklikt) -> ['a.txt', 'b c.txt']; een gewone naam blijft één naam (ook
         '"Best of" 2025' als dat er is)."""
-        if tekst.startswith('"') and not os.path.lexists(self._pad_van(tekst)):
+        if tekst.startswith('"') and not is_there(self._pad_van(tekst)):
             return [n for n in re.findall(r'"([^"]+)"', tekst) if n]
         return [tekst] if tekst else []
 
@@ -890,7 +912,9 @@ class KiesVenster(RepairsNames, QDialog):
         tekst = self._in_veld()
         if tekst:
             doel = self._pad_van(tekst)
-            if os.path.isdir(doel):
+            if self.not_answering([doel], lambda _late: self.enter_in_naam()):
+                return
+            if is_folder(doel):
                 if self.ga_naar(doel):
                     self._na_typen_map()
                 return
@@ -904,7 +928,7 @@ class KiesVenster(RepairsNames, QDialog):
         s = self.o.soort
         if s in ("open", "bewaar") and tekst:
             doel = self._pad_van(tekst)
-            if os.path.isdir(doel):
+            if is_folder(doel):
                 # Een map getypt (of de naam van een map): daarheen, nog niet klaar. Zo kies je nooit per ongeluk een
                 # map als 'bestand'.
                 if self.ga_naar(doel):
@@ -918,18 +942,19 @@ class KiesVenster(RepairsNames, QDialog):
             self._kies_map(tekst)
 
     def _kies_open(self, tekst: str) -> None:
-        gekozen = self.gekozen()
-        bestanden = [p for p in gekozen if p.is_file()]
-        if tekst and tekst != self._selectie_tekst:
-            # Zelf een naam (of plek) getypt: die gaat voor wat er aangeklikt is.
-            bestanden = [self._pad_van(n) for n in self._namen_uit(tekst)]
-            ontbreekt = [p for p in bestanden if not p.is_file()]
-            if ontbreekt:
-                self.melding.toon(t("Dat bestand is er niet: {naam}", "That file does not exist: {naam}").format(
-                    naam=ontbreekt[0].name or str(ontbreekt[0])), "fout")
-                return
+        typed = bool(tekst) and tekst != self._selectie_tekst
+        # Zelf een naam (of plek) getypt: die gaat voor wat er aangeklikt is.
+        gekozen = [self._pad_van(n) for n in self._namen_uit(tekst)] if typed else self.gekozen()
+        if self.not_answering(gekozen, lambda _late: self.kies()):
+            return
+        bestanden = [p for p in gekozen if is_file(p)]
+        if typed and len(bestanden) < len(gekozen):
+            ontbreekt = next(p for p in gekozen if p not in bestanden)
+            self.melding.toon(t("Dat bestand is er niet: {naam}", "That file does not exist: {naam}").format(
+                naam=ontbreekt.name or str(ontbreekt)), "fout")
+            return
         if not bestanden:
-            mappen = [p for p in gekozen if p.is_dir()]
+            mappen = [p for p in gekozen if is_folder(p)]
             if len(mappen) == 1:
                 self.ga_naar(mappen[0])   # een map aangeklikt en 'Openen': erin, zoals in Windows
                 return
@@ -943,7 +968,7 @@ class KiesVenster(RepairsNames, QDialog):
             self.melding.toon(t("Geef het bestand eerst een naam.", "Give the file a name first."), "let_op")
             return
         pad = self._pad_van(tekst)
-        if not os.path.lexists(pad):
+        if not is_there(pad):
             pad = self._pad_van(tekst.strip('"'))
         if self.o.extensie and not (self.o.keep_ending and has_ending(pad.name)):
             pad = met_extensie(pad, self.huidig_filter())
@@ -955,19 +980,21 @@ class KiesVenster(RepairsNames, QDialog):
             self.melding.toon(t("Opslaan kan zo niet: {reden}.", "Cannot save like this: {reden}.").format(
                 reden=t("de naam is te lang", "the name is too long")), "fout")
             return
-        if not pad.parent.is_dir():
+        if self.not_answering([pad.parent], lambda _late: self.kies()) or self.not_answering([pad], lambda _late: self.kies()):
+            return
+        if not is_folder(pad.parent):
             self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
                               .format(naam=pad.parent.name or pad.parent), "fout")
             return
-        if not os.access(pad.parent, os.W_OK | os.X_OK):
+        if not allowed(pad.parent, os.W_OK | os.X_OK):
             self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",
                                 "You cannot save here. Choose another folder."), "fout")
             return
-        if pad.is_dir():   # with the extension of the filter behind it, the name can be the name of a folder
+        if is_folder(pad):   # with the extension of the filter behind it, the name can be the name of a folder
             self.melding.toon(t("'{naam}' is een map. Kies een andere naam.",
                                 "'{naam}' is a folder. Choose another name.").format(naam=pad.name), "fout")
             return
-        if pad.exists() or pad.is_symlink():
+        if is_there(pad):
             ja = vraag_ja(self, t("Vervangen?", "Replace?"),
                           t("'{naam}' bestaat al. Wil je het vervangen? Het oude bestand gaat dan weg.",
                             "'{naam}' already exists. Do you want to replace it? The old file will be gone.").format(
@@ -985,16 +1012,18 @@ class KiesVenster(RepairsNames, QDialog):
         if tekst:
             mappen = (self.gekozen() if tekst == self._selectie_tekst else []) \
                 or [self._pad_van(n) for n in self._namen_uit(tekst)]
-            ontbreekt = [p for p in mappen if not p.is_dir()]
-            if ontbreekt:
-                self.melding.toon(t("Die map is er niet: {naam}", "That folder does not exist: {naam}").format(
-                    naam=ontbreekt[0].name or str(ontbreekt[0])), "fout")
-                return
         else:
-            mappen = [p for p in self.gekozen() if p.is_dir()] or [self.huidig]
+            mappen = self.gekozen(folders=True) or [self.huidig]
+        if self.not_answering(mappen, lambda _late: self.kies()):
+            return
+        ontbreekt = [p for p in mappen if not is_folder(p)]
+        if ontbreekt:
+            self.melding.toon(t("Die map is er niet: {naam}", "That folder does not exist: {naam}").format(
+                naam=ontbreekt[0].name or str(ontbreekt[0])), "fout")
+            return
         if self.o.soort == "bewaar_meer":
             doel = mappen[0]
-            if not os.access(doel, os.W_OK | os.X_OK):
+            if not allowed(doel, os.W_OK | os.X_OK):
                 self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",
                                     "You cannot save here. Choose another folder."), "fout")
                 return
@@ -1008,13 +1037,15 @@ class KiesVenster(RepairsNames, QDialog):
 
     def nieuwe_map(self) -> None:
         """Een nieuwe map in de open map (de naam vraagt BugOS eerst), en dan meteen erin."""
-        if not os.access(self.huidig, os.W_OK | os.X_OK):
+        if self.not_answering([self.huidig], lambda _late: self.nieuwe_map()):
+            return
+        if not allowed(self.huidig, os.W_OK | os.X_OK):
             self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",
                                 "You cannot save here. Choose another folder."), "fout")
             return
         naam = vraag_tekst(self, t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
                            vrije_naam(self.huidig / t("Nieuwe map", "New folder")).name, t("Maken", "Make"))
-        if self.afgebroken or not naam or not naam.strip():
+        if self.afgebroken or not naam or not naam.strip() or self.not_answering([self.huidig]):
             return
         naam = naam.strip()
         if "/" in naam or naam.strip(".") == "":   # '.' en '..' zouden een map ernaast of erboven maken
@@ -1098,6 +1129,7 @@ class KiesVenster(RepairsNames, QDialog):
 
     def done(self, code: int) -> None:  # noqa: N802
         self._dicht = True
+        self.stop_waiting()
         if self.klus is not None:   # it stops after the name that it is busy with
             self.klus.stop()
             self.klus.wait()
@@ -1120,16 +1152,11 @@ def _filters(filters) -> list[Filter]:
 
 def _map_en_naam(map_, naam: str = "") -> tuple[Path | None, str]:
     """Net als bij Qt mag 'map_' ook een bestand zijn ('…/Schermafbeelding.png'): dan is dat de map en de naam.
-    Een pad dat (nog) niet bestaat telt als bestand als het een extensie heeft, anders als map."""
+    Een pad dat (nog) niet bestaat telt als bestand als het een extensie heeft, anders als map. So does one on a drive that does not answer."""
     if not map_:
         return None, naam
     p = Path(os.path.expanduser(str(map_)))
-    try:
-        is_map = p.is_dir()
-        bestand = p.is_file() or (not p.exists() and bool(p.suffix))
-    except OSError:
-        is_map, bestand = False, False
-    if is_map or not bestand or naam:
+    if naam or is_folder(p) or not (p.suffix or is_file(p)):
         return p, naam
     return p.parent, p.name
 

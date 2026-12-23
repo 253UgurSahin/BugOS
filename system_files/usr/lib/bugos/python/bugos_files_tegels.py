@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 from collections import OrderedDict
 import os
+import threading
 import zipfile
 from pathlib import Path
 
@@ -235,6 +236,36 @@ class LookAgain(QRunnable):
             pass
 
 
+class AwayPool:
+    """A QThreadPool for drives that can be silent (bugos_files_silent): nothing waits for its threads, also not when the program ends."""
+
+    def __init__(self):
+        self._todo: list[QRunnable] = []
+        self._threads, self._lock = 0, threading.Lock()
+
+    def start(self, task: QRunnable, _priority: int = 0) -> None:
+        """The newest first, and two at a time."""
+        with self._lock:
+            self._todo.append(task)
+            if self._threads == 2:
+                return
+            self._threads += 1
+        threading.Thread(target=self._work, daemon=True, name="bugos-preview").start()
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self._todo:
+                    self._threads -= 1
+                    return
+                task = self._todo.pop()
+            task.run()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._todo.clear()
+
+
 class Voorbeelden(QObject):
     """Voorbeeldjes laden op de achtergrond en onthouden."""
 
@@ -255,8 +286,7 @@ class Voorbeelden(QObject):
         self.bezig: set[str] = set()
         self.pool = QThreadPool()
         self.pool.setMaxThreadCount(2)
-        self.away = QThreadPool()   # for drives that can be silent (bugos_files_silent): the others never wait for one of those
-        self.away.setMaxThreadCount(2)
+        self.away = AwayPool()   # (the others never wait for a drive that can be silent)
         self.seinen = Seinen()
         self.seinen.klaar.connect(self._klaar)
         self.seinen.changed.connect(self._changed)
@@ -320,7 +350,7 @@ class Voorbeelden(QObject):
             self.volgnummer = getattr(self, "volgnummer", 0) + 1
             self._pool_for(pad).start(VoorbeeldTaak(pad, self.seinen, self.generatie, self.maat), self.volgnummer)
 
-    def _pool_for(self, *paths: str) -> QThreadPool:
+    def _pool_for(self, *paths: str) -> QThreadPool | AwayPool:
         return self.away if any(map(drive_of, paths)) else self.pool
 
     def zet_maat(self, maat: int) -> None:
@@ -373,13 +403,9 @@ class Voorbeelden(QObject):
 
     def stop(self) -> None:
         self.look.stop()
-        for pool, patience in ((self.pool, 1500), (self.away, 200)):   # (a drive that does not answer may not hold up closing)
-            pool.clear()
-            pool.waitForDone(patience)
-
-    def waiting(self) -> bool:
-        """After stop(): is there a thread that still waits for a drive?"""
-        return any(pool.activeThreadCount() for pool in (self.pool, self.away))
+        self.away.clear()
+        self.pool.clear()
+        self.pool.waitForDone(1500)
 
 
 # ================================================================ tekenen ===

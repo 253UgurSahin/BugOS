@@ -4653,7 +4653,6 @@ klopt(_kept630 == [("Rest (2).jpg", "../gone/x", "mine"), (None, "Er staat al ie
 # what it is, one after the other, in one thread for all folders: one shortcut to such a drive, or the folder where it is open, and that
 # folder and every one after it said "This folder is empty". Here the drive is a folder that the list of drives calls a network drive, and
 # whatever asks it something waits until it is on. The window itself may not ask it anything at all in that time.
-import builtins as _builtins  # noqa: E402
 import threading as _threading  # noqa: E402
 
 import bugos_files_appdata as _ad630  # noqa: E402
@@ -4662,6 +4661,7 @@ import bugos_files_move as _move630  # noqa: E402
 import bugos_files_programs as _games630  # noqa: E402
 import bugos_files_rows as _own630  # noqa: E402
 import bugos_files_silent as _mute630  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
 
 _net630 = _l630 / "with a drive"
 _nas630 = _net630 / "nas"
@@ -4673,36 +4673,8 @@ _nas630 = _net630 / "nas"
 for _name630, _to630 in {"Music": f"{_nas630}/music", "Song.txt": "nas/music/song.txt", "Old": "../gone/x", "Here": "Folder"}.items():
     os.symlink(_to630, _net630 / _name630)
 os.symlink("with a drive", _l630 / "by another name")
-_proc630 = _l630 / "proc"
-(_proc630 / "self").mkdir(parents=True)
-_no_drive630 = "22 1 0:20 / / rw - ext4 /dev/sda1 rw\n"
-_mounts630 = _no_drive630 + "36 22 0:50 / {} rw - cifs //nas/all rw\n".format(str(_nas630).replace(" ", "\\040"))
-_env630 = os.environ.get("BUGOS_PROC")
-_on630, _questions630, _lag630 = _threading.Event(), [], [0.0]
-_ways630 = [str(_nas630), *(str(_net630 / n) for n in ("Music", "Song.txt", "Tunes"))]   # (the shortcuts too, for what follows them)
-_ways630 += [w.replace("with a drive", "by another name") for w in _ways630]
-_os630 = {name: getattr(os, name) for name in ("stat", "lstat", "access", "scandir", "listdir", "statvfs", "readlink", "open")}
-_open_real630 = _builtins.open
-
-
-def _wait_for_drive630(name: str, path, follow: bool = True) -> None:
-    path = os.fspath(path) if isinstance(path, (str, os.PathLike)) else ""
-    if not any((path == way and (follow or way.endswith("/nas"))) or path.startswith(way + "/") for way in _ways630):
-        return
-    if _on630.is_set():
-        time.sleep(_lag630[0])
-    elif _threading.current_thread() is _threading.main_thread():
-        _questions630.append(f"{name} {path.removeprefix(str(_net630) + '/')}")
-    else:
-        _on630.wait(30)
-
-
-def _slow630(name: str, real):
-    def asks(path=".", *a, **k):
-        itself = name in ("lstat", "readlink") or name == "open" and a[0] & os.O_NOFOLLOW
-        _wait_for_drive630(name, path, not itself and k.get("follow_symlinks", True))
-        return real(path, *a, **k)
-    return asks
+_drive630 = SilentDrive(_nas630, _l630 / "proc")
+_on630, _questions630 = _drive630.on, _drive630.questions
 
 
 def _looks630() -> list:
@@ -4711,22 +4683,14 @@ def _looks630() -> list:
     return [[venster.sorteer.headerData(c, Qt.Orientation.Horizontal, r) for r in roles] for c in range(4)] + [_rows630(c) for c in range(4)]
 
 
-def _mounted630(there: bool) -> None:
-    (_proc630 / "self" / "mountinfo").write_text(_mounts630 if there else _no_drive630)
-    _mute630._seen = (0.0, "", {})   # (Files looks at that list once a second)
-
-
-_can630 = (os.supports_follow_symlinks, os.supports_dir_fd, os.supports_fd)   # (shutil looks in there)
-for _name630, _call630 in _os630.items():
-    setattr(os, _name630, _slow630(_name630, _call630))
-    for _set630 in _can630:
-        if _call630 in _set630:
-            _set630.add(getattr(os, _name630))
-_builtins.open = _slow630("open()", _open_real630)
+for _path630 in (*_all630.iterdir(), _l630 / "there"):   # (one date for all: the clock can pass a minute between the two looks)
+    os.utime(_path630, (1700000000, 1700000000), follow_symlinks=False)
+_drive630.start()
 _open630(_all630, 4)
+venster.ververs()
+_until479(lambda: len(set(_rows630(3).values()) - {""}) == 1, 3000)
 _by_qt630, _qt630 = _looks630(), venster.model.files is venster.model.qt
-os.environ["BUGOS_PROC"] = str(_proc630)
-_mounted630(True)
+_drive630.mount()
 
 # The folder shows what is there. What is on that drive is there too, and says that it does not answer.
 _silent630, _folder630, _text630 = "Schijf reageert niet", "Bestandsmap", "Plain text document"
@@ -4907,13 +4871,13 @@ _other_no630 = _doing630(venster.weggooien)
 # A slow drive is no silent one: no message that is not true, and everything that it knows is there in the end.
 _on630.set()
 _own630.SLEEPS, _mute630.AT_WORK = _slept630
-_lag630[0] = 0.35
+_drive630.lag = 0.35
 _until479(lambda: not _mute630.silent_for(_nas630), 2000)
 time.sleep(0.4)
 _mute630._heard.clear()   # (it said nothing for a while)
 _slow_open630 = _doing630(lambda: venster.ga_naar(_nas630 / "music"), lambda: len(_rows630()) == 2, 8000)[1]
 _slowly630 = (venster.huidig == _nas630 / "music", sorted(_rows630()), _says479()["page"], venster.vrij.text() != "")
-_lag630[0] = 0.0
+_drive630.lag = 0.0
 # A copy of a file with empty parts asks Qt what kind of drive this is, and Qt would let the window wait too.
 with open(_nas630 / "disk.img", "wb") as _file:
     _file.truncate(1 << 20)
@@ -4926,10 +4890,10 @@ klopt(_other630 == {"nas": _silent630, "Tunes": _silent630, "Folder": _folder630
       f"B630: also by another path; a slow drive only takes longer ({_other630}, {_other_no630}, {_slow_open630}, {_slowly630}, {_holes630}, {_questions630})")
 
 # Qt reads the folders again when no such drive is open. When one is opened in the folder that you look at, Files takes over by itself.
-_mounted630(False)
+_drive630.mount(False)
 _open630(_net630, 7)
 _who630 = [venster.model.files is venster.model.qt]
-_mounted630(True)
+_drive630.mount()
 _on630.clear()
 venster.vul_zijbalk([])
 _there630(kind=_silent630)
@@ -4943,7 +4907,7 @@ _second630.voorbeelden._vraag(str(_nas630 / "music" / "a.jpg"))
 _settle(20)
 _second630.close()
 _closed630 = (time.monotonic() - _began630 < 4, _second630.huidig == thuis, _start_message630 in (_waiting630, "'music' staat op een schijf die niet reageert."),
-              _second630.voorbeelden.waiting())
+              _second630.voorbeelden.away._threads == 1)
 _third630 = b.Bestanden(*b.start_pad([str(_nas630 / "music" / "song.txt")]))   # (a file: its folder, when the drive wakes up)
 _third630.show()
 _at_home630 = _third630.huidig == thuis
@@ -4955,12 +4919,8 @@ klopt(_who630 == [True, True, _silent630] and _closed630 == (True,) * 4 and _fil
       f"B630: who reads the folders, and starting with a folder or a file on such a drive ({_who630}, {_closed630}, {_start_message630!r}, "
       f"{_file630}, {_questions630})")
 
-_until479(lambda: not _mute630.silent_for(_nas630) and not _second630.voorbeelden.waiting(), 3000)
-_builtins.open = _open_real630
-for _name630, _call630 in _os630.items():
-    setattr(os, _name630, _call630)
-os.environ.pop("BUGOS_PROC") if _env630 is None else os.environ.update(BUGOS_PROC=_env630)
-_mute630._seen = (0.0, "", {})
+_until479(lambda: not _mute630.silent_for(_nas630) and not _second630.voorbeelden.away._threads, 3000)
+_drive630.stop()
 _own630.SLEEPS, _mute630.AT_WORK = _slept630
 venster.melding.toon = _show630
 _open630(_all630, 4)

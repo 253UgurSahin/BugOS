@@ -137,10 +137,7 @@ def main() -> int:
     # Elk venster luistert naar de dienst: vraagt een app later 'Toon in map' voor de map die dit venster laat zien,
     # dan komt dit venster naar voren in plaats van een tweede (zoals de Verkenner van Windows).
     luister_venster(venster, token)
-    code = uitvoeren(app, venster)
-    if venster.voorbeelden.waiting():
-        os._exit(code)   # (a thread that waits for a drive that does not answer would keep the program alive)
-    return code
+    return uitvoeren(app, venster)
 
 
 if __name__ == "__main__":

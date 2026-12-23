@@ -413,7 +413,7 @@ class WaitsForDrives:
     def not_answering(self, paths: Sequence[Path], again: Callable[[list[Path]], None] | None = None, itself: bool = False) -> list[Path]:
         """Those that the window cannot go on with, because their drive does not answer; it says so. A drive can also be asleep: again(those)
         when it wakes up and you did not go on with something else. itself: see bugos_files_silent."""
-        self._stop_waiting()
+        self.stop_waiting()
         away = silent(paths, itself)
         if not away:
             return []
@@ -428,7 +428,7 @@ class WaitsForDrives:
         def then(answers: bool) -> None:
             if self._wait_turn is not turn:
                 return
-            self._stop_waiting()
+            self.stop_waiting()
             if self.plek_nu() != here:
                 return
             if not answers:
@@ -443,8 +443,11 @@ class WaitsForDrives:
         self.reader.ask(lambda: all(answers_within(p, SLEEPS, itself) for p in asleep), then)
         return away
 
-    def _stop_waiting(self) -> None:
-        if self._wait_turn is not None:
+    def waits(self) -> bool:
+        return self._wait_turn is not None
+
+    def stop_waiting(self) -> None:
+        if self.waits():
             self._wait_turn = None
             if self.melding.tekst.text() == waiting_text():
                 self.melding.hide()

@@ -1276,6 +1276,250 @@ venster().reject()
 wacht_tot(lambda: "antwoord" in uit)
 klopt(not dienst.vragen and dienst.stil_loopt(), "na de laatste vraag loopt de klok om stil te stoppen")
 
+# B680: a network drive that is off does not say "no": whoever asks it something waits, sometimes for good. This service is one program with one
+# thread, for all apps. With the last used folder on such a drive, or one that the app itself sends, that app got no window, and no other app either.
+import gc  # noqa: E402
+import threading  # noqa: E402
+
+import bugos_files_rows as _rows680  # noqa: E402
+import bugos_files_silent as _mute680  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+_net680 = TMP / "with a drive"
+_music680 = _net680 / "nas" / "music"
+(_music680 / "Live").mkdir(parents=True)
+(_music680 / "song.txt").write_text("la la")
+(_net680 / "note.txt").write_text("note")
+(THUIS / "Music").rmdir()
+for _name680, _to680 in {_net680 / "Music": _music680, _net680 / "Song.txt": _music680 / "song.txt", THUIS / "Music": _music680}.items():
+    os.symlink(_to680, _name680)
+_pl_snel.zet_vast(_music680)
+_drive680 = SilentDrive(_net680 / "nas", TMP / "proc")
+_on680, _asked680, _notes680, _toon680 = _drive680.on, _drive680.questions, [], bugos_ui.Melding.toon
+bugos_ui.Melding.toon = lambda self, text, *a, **k: (_notes680.append(text), _toon680(self, text, *a, **k))[1]
+_slept680, _rows680.SLEEPS, _mute680.AT_WORK = (_rows680.SLEEPS, _mute680.AT_WORK), 0.6, 0.3
+_waiting680 = "Wachten op de schijf…"
+
+
+def _says680(name: str) -> list[str]:
+    return [f"'{name}' staat op een schijf die niet reageert."]
+
+
+def _windows680() -> dict:
+    return {w.windowTitle(): w for w in QApplication.topLevelWidgets() if isinstance(w, bk.KiesVenster) and w.isVisible()}
+
+
+def _path680(path: Path):
+    return GLib.Variant("ay", os.fsencode(path) + b"\0")
+
+
+def _awake680(on: bool) -> None:
+    """The drive answers again, or it did not for so long that nobody waits for it any more."""
+    (_on680.set if on else _on680.clear)()
+    if not on:
+        _mute680.ask(_music680)
+    wacht_tot(lambda: not _mute680.silent_for(_music680) if on else _mute680.silent_for(_music680) > _rows680.SLEEPS, 3000)
+
+
+_drive680.start()
+_drive680.mount()
+_came680 = {}
+for _what680, _method680, _options680 in (("last folder", "OpenFile", {}), ("folder of the app", "OpenFile", {"current_folder": _path680(_music680)}),
+                                          ("file of the app", "SaveFile", {"current_file": _path680(_music680 / "song.txt")})):
+    bk.onthoud_map("org.example.App", _music680)
+    _notes680.clear()
+    _began680 = time.monotonic()
+    _a680, _b680 = roep(_method680, "A", _options680)[1], roep("OpenFile", "B", {"current_folder": basis["current_folder"]})[1]
+    _both680 = wacht_tot(lambda: len(_windows680()) == 2) and time.monotonic() - _began680 < 1.5
+    wacht_tot(lambda: len(_notes680) > 1, 2500)
+    _now680 = _windows680()
+    _came680[_what680] = (_both680, _now680["A"].huidig.name, _now680["A"].naam.text(), _now680["B"].huidig == DOCS, list(_notes680))
+    for _v680 in _now680.values():
+        _v680.reject()
+    wacht_tot(lambda: "antwoord" in _a680 and "antwoord" in _b680)
+    _awake680(True)
+    _on680.clear()
+_late680 = [_waiting680, *_says680("music")]
+klopt(_came680 == {"last folder": (True, "Downloads", "", True, _late680), "folder of the app": (True, "Downloads", "", True, _late680),
+                   "file of the app": (True, "Documents", "song.txt", True, _late680)} and not _asked680,
+      f"B680: a folder on a drive that does not answer keeps no app waiting ({_came680}, {_asked680})")
+
+
+def _window680(kind: str, **k):
+    w = bk.KiesVenster(None, bk.Opdracht(kind, "B680", sleutel="b680", **k))
+    w.show()
+    return w
+
+
+# A drive can also be asleep. The window goes to the folder as soon as it answers, unless you did something in the meantime.
+_wakes680 = {}
+for _what680, _kind680, _do680 in (("nothing", "bewaar", None), ("typed", "bewaar", lambda w: w.naam.setText("mine.txt")),
+                                   ("went on", "open", lambda w: w.ga_naar(DOCS)), ("slow", "open", None)):
+    bk.onthoud_map("b680", _music680)
+    _notes680.clear()
+    if _what680 == "slow":   # (no answer in time for the first question, and one for the next)
+        _drive680.lag = 0.2
+        _mute680._heard.clear()
+        _on680.set()
+    _v680 = _window680(_kind680, naam="song.txt" if _kind680 == "bewaar" else "")
+    _first680 = _v680.huidig.name if _what680 != "slow" else ""
+    if _do680:
+        _do680(_v680)
+    _on680.set()
+    wacht_tot(lambda: not _v680.waits() and not _mute680.silent_for(_music680), 3000)
+    even(100)
+    _here680, _line680 = (_v680.huidig.name, _v680.naam.text()), _v680.melding.isHidden()
+    _v680.terug()
+    _wakes680[_what680] = (_first680, *_here680, _v680.huidig.name, _line680, list(_notes680))
+    _v680.reject()
+    _on680.clear()
+    _drive680.lag = 0.0
+klopt(_wakes680 == {"nothing": ("Documents", "music", "song.txt", "Documents", True, [_waiting680]),
+                    "typed": ("Documents", "Documents", "mine.txt", "Documents", True, [_waiting680]),
+                    "went on": ("Downloads", "Documents", "", "Downloads", True, [_waiting680]),
+                    "slow": ("", "music", "", _wakes680["slow"][3], True, _wakes680["slow"][5])}
+      and set(_wakes680["slow"][5]) <= {_waiting680} and not _asked680,
+      f"B680: when the drive wakes up in time, the window goes there after all ({_wakes680}, {_asked680})")
+_v680 = _window680("open", naam="song.txt")   # (a program that opens it for one file: that one is chosen then)
+_on680.set()
+wacht_tot(lambda: [p.name for p in _v680.gekozen()] == ["song.txt"], 3000)
+_file680 = ([str(p) for p in _v680.gekozen()], [bk._map_en_naam(_music680 / n) for n in ("song.txt", "Live")])
+_v680.reject()
+_awake680(False)
+_file680 += ([bk._map_en_naam(_music680 / n) for n in ("song.txt", "Live")],)
+klopt(_file680 == ([str(_music680 / "song.txt")], *[[(_music680, "song.txt"), (_music680 / "Live", "")]] * 2) and not _asked680,
+      f"B680: a file on such a drive is chosen when it wakes up ({_file680}, {_asked680})")
+_awake680(True)
+_v680, _answers680 = _window680("open"), []
+_v680.klaar.connect(_answers680.append)
+_v680.ga_naar(_net680)
+wacht_tot(lambda: "Song.txt" in namen_in_beeld(_v680))
+kies_tegels(_v680, "Song.txt")
+_on680.clear()
+_v680.ja.click()
+_waits680 = _v680.waits()
+_v680.reject()
+_on680.set()
+even(300)
+klopt(_waits680 and _answers680 == [None], f"B680: Cancel while the window waits stays a cancel when the drive wakes up ({_waits680}, {_answers680})")
+
+# Everything that you choose, type or press: it says so, and the window goes on.
+_said680, _questions680 = {}, []
+bk.vraag_ja = lambda *a, **k: _questions680.append(a[1]) or False
+
+
+def _do_it680(what: str, w, do) -> None:
+    w.melding.hide()
+    _notes680.clear()
+    began, here = time.monotonic(), w.huidig
+    do()
+    even(30)
+    _said680[what] = list(_notes680) if time.monotonic() - began < 0.9 and w.isVisible() and w.huidig == here else (_notes680, w.isVisible(), w.huidig)
+
+
+def _type680(what: str, w, text: str, enter: bool) -> None:
+    w.naam.setText(text)
+    _do_it680(what, w, lambda: QTest.keyClick(w.naam, Qt.Key.Key_Return) if enter else w.ja.click())
+
+
+def _index680(w, name: str):
+    return next(w.sorteer.index(r, 0, w.lijst.rootIndex()) for r in range(w.sorteer.rowCount(w.lijst.rootIndex()))
+                if Path(w.sorteer.index(r, 0, w.lijst.rootIndex()).data(bk.PAD_ROL)).name == name)
+
+
+def _side680(w, key: str) -> None:
+    item = next(w.zijbalk.item(i) for i in range(w.zijbalk.count()) if w.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) == key)
+    _do_it680(f"sidebar {key.split(':')[0]}", w, lambda: w.zijbalk_klik(item))
+
+
+_awake680(True)
+bk.onthoud_map("b680", _net680)
+_open680, _save680, _pick680 = _window680("open", meer=True), _window680("bewaar", naam="new.txt"), _window680("map")
+for _v680 in (_open680, _save680, _pick680):
+    wacht_tot(lambda: "Music" in namen_in_beeld(_v680))
+_awake680(False)
+kies_tegels(_open680, "Song.txt")
+_do_it680("file", _open680, _open680.ja.click)
+kies_tegels(_open680, "Song.txt", "note.txt")
+_do_it680("one of two files", _open680, _open680.ja.click)
+_do_it680("double click", _open680, lambda: _open680.geactiveerd(_index680(_open680, "Music")))
+_type680("open: Enter", _open680, str(_music680 / "song.txt"), True)
+_type680("open: button", _open680, "Music", False)
+_type680("save: into it", _save680, "Music/new", False)
+_type680("save: over it", _save680, "Song.txt", False)
+_do_it680("save: double click", _save680, lambda: _save680.geactiveerd(_index680(_save680, "Song.txt")))
+kies_tegels(_pick680, "Music")
+_do_it680("folder", _pick680, _pick680.ja.click)
+_type680("folder: Enter", _pick680, str(_music680 / "Live"), True)
+_pick680.naam.clear()
+_side680(_open680, "plek:muziek")
+_side680(_open680, f"vast:{_music680}")
+_awake680(True)
+_pick680.ga_naar(_music680)
+_open680.ga_naar(_music680)
+_in680 = (_pick680.huidig, wacht_tot(lambda: "song.txt" in namen_in_beeld(_open680)))
+_awake680(False)
+_do_it680("inside: choose it", _pick680, _pick680.ja.click)
+_do_it680("inside: new folder", _pick680, _pick680.nieuwe_map)
+_on680.set()
+bk.vraag_tekst = lambda *a, **k: _awake680(False) or "Mine"   # (it falls silent while you type the name)
+wacht_tot(lambda: not _mute680.silent_for(_music680))
+_notes680.clear()
+_pick680.nieuwe_map()
+_late680 = (list(_notes680), _drive680.there("music/Mine"))
+bk.vraag_tekst = echte_vraag_tekst
+_do_it680("inside: refresh", _pick680, _pick680.ververs)
+_do_it680("inside: up", _pick680, _pick680.omhoog)
+klopt(_said680 == {"file": _says680("Song.txt"), "one of two files": _says680("Song.txt"), "double click": _says680("Music"),
+                   "open: Enter": _says680("song.txt"), "open: button": _says680("Music"), "save: into it": _says680("Music"),
+                   "save: over it": _says680("Song.txt"), "save: double click": _says680("Song.txt"), "folder": _says680("Music"),
+                   "folder: Enter": _says680("Live"), "sidebar plek": _says680("Music"), "sidebar vast": _says680("music"),
+                   "inside: choose it": _says680("music"), "inside: new folder": _says680("music"), "inside: refresh": _says680("music"),
+                   "inside: up": _says680("nas")} and _in680 == (_music680, True) and _late680 == (_says680("music"), False)
+      and not _questions680 and not _asked680,
+      f"B680: whatever is on that drive, the window says so and goes on ({_said680}, {_in680}, {_late680}, {_questions680}, {_asked680})")
+# It closes, also while it makes a preview of something on that drive. And a program that ends does not wait for that either.
+_program680 = subprocess.Popen([sys.executable, "-c", f"""
+import sys
+from pathlib import Path
+sys.path[:0] = [{str(PY)!r}, {str(ROOT / "tools")!r}]
+import bugos_ui
+import bugos_kiezer as bk
+from fake_silent_drive import SilentDrive
+app = bugos_ui.maak_app("bugos-kiezer-test", "bugos-kiezer", ["test"])
+drive = SilentDrive(Path({str(_music680.parent)!r}), Path({str(TMP / "proc 2")!r}))
+drive.start()
+drive.mount()
+window = bk.KiesVenster(None, bk.Opdracht("open", "B680", Path({str(DOCS)!r}), map_vast=True))
+window.show()
+window.voorbeelden._vraag({str(_music680 / "a.jpg")!r})
+app.processEvents()
+window.reject()
+sys.exit(7)
+"""])
+_began680 = time.monotonic()
+_open680.voorbeelden._vraag(str(_music680 / "a.jpg"))
+even(50)
+for _v680 in (_open680, _save680, _pick680):
+    _v680.reject()
+    _v680.deleteLater()
+del _v680, _open680, _save680, _pick680
+even(50)
+gc.collect()
+_closed680 = time.monotonic() - _began680
+bk.vraag_ja = echte_vraag_ja
+wacht_tot(lambda: _program680.poll() is not None, 15000)
+_ended680 = _program680.poll()
+_program680.kill()
+_awake680(True)
+wacht_tot(lambda: not _mute680._open, 2000)
+_drive680.stop()
+_pl_snel.zet_vast(_music680, False)
+_rows680.SLEEPS, _mute680.AT_WORK = _slept680
+bugos_ui.Melding.toon = _toon680
+klopt(_closed680 < 3 and _ended680 == 7 and not _asked680,
+      f"B680: the window closes, and its program ends, while a preview waits for that drive ({_closed680:.1f} s, {_ended680}, {_asked680})")
+
 # 8b. AppChooser: 'How do you want to open this file?' for a Store app (OpenURI), the bugos_open_with window.
 import bugos_open_with as ow  # noqa: E402
 
