@@ -115,7 +115,8 @@ jobs:
           OLD_DIGEST: ${{ steps.names.outputs.old_digest }}
           NEW_DIGEST: ${{ steps.names.outputs.new_digest }}
         run: |
-          set -uo pipefail
+          # +e: GitHub starts this with -e, and then the first command that says no ends the test. 'check' counts instead.
+          set +e -uo pipefail
           DISK="$RUNNER_TEMP/vm/disk.raw"
           LOGS="$RUNNER_TEMP/logs"; mkdir -p "$LOGS"
           SOCK="$RUNNER_TEMP/qga.sock"
@@ -202,16 +203,25 @@ jobs:
                 bugos-login aan sam
                 install -d -o sam -g sam /home/sam/Documents
                 echo "Dear reader" > /home/sam/Documents/letter.txt; chown sam:sam /home/sam/Documents/letter.txt
+                install -d -o sam -g sam /home/sam/.config /home/sam/.config/bugos   # has seen Welcome
+                touch /home/sam/.config/bugos/welkom-klaar; chown sam:sam /home/sam/.config/bugos/welkom-klaar
                 loginctl terminate-user plasma-setup 2>/dev/null; systemctl restart sddm'
           }
-          as_sam() { vm "runuser -u sam -- env XDG_RUNTIME_DIR=/run/user/\$(id -u sam) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u sam)/bus $1"; }
-          # desktop STEP old|new: the desktop of the account comes by itself and stays, with its files and settings.
-          desktop() {
-            local crashed
+          # as_sam COMMAND: in the session of the account, with what a program has there (the screen, the language).
+          as_sam() {
+            vm --timeout 120 "runuser -u sam -- env XDG_RUNTIME_DIR=/run/user/\$(id -u sam) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u sam)/bus \
+              systemd-run --user --quiet --collect --wait --pipe $1"
+          }
+          wait_desktop() {
             for _ in $(seq 60); do
               [ "$(vm --timeout 60 'systemctl --user -M sam@ is-active plasma-plasmashell.service')" = active ] && break
               sleep 5
             done
+          }
+          # desktop STEP old|new: the desktop of the account comes by itself and stays, with its files and settings.
+          desktop() {
+            local crashed
+            wait_desktop
             sleep 60   # everything that starts with the desktop has started, and a shell that stops has stopped
             picture "desktop-$1"
             check "step $1: the desktop of the account is there" \
@@ -235,7 +245,7 @@ jobs:
           # Updates by hand during the test: the nightly automatic update must not get in the way.
           vm bugos-updates hand
           make_account
-          for _ in $(seq 60); do as_sam "busctl --user status org.kde.KWin" >/dev/null 2>&1 && break; sleep 5; done
+          wait_desktop; sleep 20
           if [ "$(as_sam 'bugos-theme status')" = donker ]; then THEME=licht; else THEME=donker; fi   # light or dark
           as_sam "bugos-theme $THEME" || fail "the old version could not change the theme"
           desktop 1 old
