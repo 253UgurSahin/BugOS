@@ -331,6 +331,7 @@ class Notifications(QObject):
 
 class Settings(QObject):
     veranderd = Signal(str)
+    driveAnswers = Signal()
     bureaubladMap = Property(str, lambda self: str(HOME / "Desktop"), constant=True)
 
     @Slot(str, result=str)
@@ -349,7 +350,8 @@ class Settings(QObject):
         return True
 
     @Slot(bool, bool, result=str)
-    def achtergrondBeeld(self, dark, _black=False):
+    @Slot(bool, bool, bool, result=str)
+    def achtergrondBeeld(self, dark, _black=False, _own=False):
         return str(SYS / "usr/share/wallpapers/bugos/contents" / ("images_dark" if dark else "images") / "3840x2160.jpg")
 
 
