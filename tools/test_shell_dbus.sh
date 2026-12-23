@@ -572,6 +572,15 @@ if [ -x "$NEP" ]; then
     ingedrukt="$(sed -n "s/^ingedrukt //p" "$S/nep")"
     na="$(awk -v t="$ingedrukt" "\$1 > t { n++ } END { print n + 0 }" "$S/gegevens" 2>/dev/null)"
     klopt "[ -n \"\$ingedrukt\" ] && [ \"\$na\" -ge 1 ]" "Windows-toets: ingedrukt, dan gaat het startmenu open (het vraagt zijn gegevens: $na keer)"
+    # Alt+F4: KWin does nothing when a desktop or a taskbar has the keyboard (B746), so the shell answers then, and only then.
+    printf "import QtQuick\nWindow {\n    property string soort: \"achtergrond\"\n    visible: true\n    width: 90; height: 90\n    Window { id: menu; property string soort: \"midden\"; width: 50; height: 50 }\n    Timer { interval: 1500; running: true; onTriggered: menu.show() }\n    Connections { target: schil; function onCloseKey() { console.warn(\"close key\") } }\n}\n" >"$S/close.qml"
+    "$NEP" 4000 >"$S/nep2" 2>&1 &
+    nep=$!
+    for _ in $(seq 100); do grep -q klaar "$S/nep2" && break; sleep 0.05; done
+    timeout 20 "$BIN" --qml "$S/close.qml" --stop-na 3600 >/dev/null 2>"$S/close"
+    wait "$nep"
+    klopt "[ \"\$(grep -c \"close key\" \"\$S/close\")\" = 1 ]" \
+        "Alt+F4 with the keyboard on the desktop: the shell hears it, and not when a menu has it (B746)"
     [ "$fouten" -eq 0 ] || { cat "$S/nep"; grep -v "image://icon\|Takenlijst.qml\|taskmanager" "$S/fout" | head -10; }
     echo "$fouten fout(en)."
     [ "$fouten" -eq 0 ]

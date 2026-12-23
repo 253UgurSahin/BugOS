@@ -67,6 +67,16 @@ public:
             // SetPresent (2): de schil is er klaar voor. Dan even later de Windows-toets 'indrukken'.
             if (bericht.arguments().size() >= 3 && (bericht.arguments().at(2).toUInt() & 2) && !aangemeld) {
                 aangemeld = true;
+                // Alt+F4, twice (B746).
+                for (int ms : {700, 2500}) {
+                    QTimer::singleShot(ms, [bus]() mutable {
+                        QDBusMessage pressed = QDBusMessage::createSignal(QStringLiteral("/component/kwin"),
+                                                                          QStringLiteral("org.kde.kglobalaccel.Component"),
+                                                                          QStringLiteral("globalShortcutPressed"));
+                        pressed << QStringLiteral("kwin") << QStringLiteral("Window Close") << qlonglong(0);
+                        bus.send(pressed);
+                    });
+                }
                 QTimer::singleShot(800, [bus]() mutable {
                     QDBusMessage signaal = QDBusMessage::createSignal(QStringLiteral("/component/plasmashell"),
                                                                       QStringLiteral("org.kde.kglobalaccel.Component"),

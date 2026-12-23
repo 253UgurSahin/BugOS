@@ -156,6 +156,8 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
     except (KeyError, ValueError):
         ok = False
     klopt(ok, f"kwinrc: [Effect-scale] kort en zacht (Duration {schaal.get('Duration')}, InScale {schaal.get('InScale')})")
+    klopt(g.get("Effect-slide", {}).get("SlideBackground") == "false",
+          "kwinrc: the wallpaper stays where it is when you go to another virtual desktop (B746)")
     klopt(g.get("Effect-overview", {}).get("BorderActivate") == "9", "kwinrc: geen hete hoek linksboven (BorderActivate=9)")
     deco = g.get("org.kde.kdecoration2", {})
     klopt(deco == {"library": "org.bugos.decoration", "ButtonsOnLeft": "M", "ButtonsOnRight": "IAX",

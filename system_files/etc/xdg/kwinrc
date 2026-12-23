@@ -141,6 +141,10 @@ invertEnabled=true
 #                                  from SVG); Settings reads it with 'true' as the default.
 #   startupfeedback                het opstart-teken bij de muis (klaunchrc)
 
+# Another virtual desktop (Win+Ctrl+left or right): the windows slide, the wallpaper and the taskbar stay where they are.
+[Effect-slide]
+SlideBackground=false
+
 # Opening and closing windows (the effect 'scale'): a window fades in while it grows from 90% of its size, and fades
 # out while it shrinks to 94% (a smaller step on closing, so it never looks like it falls away), like Windows 11 and
 # macOS. 200 ms, which KWin multiplies by the general animation speed (kdeglobals AnimationDurationFactor: 0.85 in

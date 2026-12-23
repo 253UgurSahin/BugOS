@@ -138,6 +138,7 @@ class NepOpdracht(QObject):
 class NepSchil(QObject):
     startmenu = Signal()
     snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
+    closeKey = Signal()  # noqa: N815
     bureaublad = Signal(bool)
 
     def __init__(self):
@@ -2178,6 +2179,11 @@ _schil_cpp = (ROOT / "shell/src/schil.cpp").read_text()
 klopt('QStringLiteral("showingDesktop")' in _schil_cpp and 'QStringLiteral("showingDesktopChanged")' in _schil_cpp
       and "bureaubladTonen(!nu)" in _schil_cpp,
       "bugos-shell reads KWin's showingDesktop and follows showingDesktopChanged")
+# KWin takes the kind of a window of the shell from its name. While it shows the desktop it hides every window but a "desktop" and a
+# "dock": with names of our own the wallpaper, the icons and the taskbar went too, and Win+D gave a black screen (B746).
+klopt(all(re.search(rf'QLatin1String\("{kind}"\)\s*\?\s*QStringLiteral\("{name}"\)', _schil_cpp)
+          for kind, name in (("achtergrond", "desktop"), ("paneel", "dock"))),
+      "Show desktop: KWin knows the wallpaper as a desktop and the taskbar as a dock (B746)")
 schil.bureaublad.emit(True)
 wacht()
 roep(root, "paneelMenu", None, 100)
@@ -4008,6 +4014,12 @@ for _naam_f4, _w_f4 in (("desktop", _bb_f4), ("taskbar", _pn_f4)):
     wacht()
     klopt(_w_f4.isVisible() and (["bugos-start-data", "--aan-uit", "kiezen"], "") in opdracht.uitgevoerd,
           f"Alt+F4 on the {_naam_f4}: it stays, and the shut-down choice opens ({opdracht.uitgevoerd})")
+# KWin does not close a desktop or a taskbar (B746): then only its shortcut service says that Alt+F4 was pressed.
+opdracht.uitgevoerd.clear()
+schil.closeKey.emit()
+wacht()
+klopt(opdracht.uitgevoerd == [(["bugos-start-data", "--aan-uit", "kiezen"], "")],
+      f"Alt+F4, told by the shortcut service: the shut-down choice opens ({opdracht.uitgevoerd})")
 root.setProperty("open", "start")
 wacht()
 opdracht.uitgevoerd.clear()

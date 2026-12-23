@@ -59,6 +59,8 @@ const QStringList STARTMENU_ACTIE{QStringLiteral("plasmashell"), QStringLiteral(
 // component (its signal arrives on the same path as the Start menu's).
 const QStringList SNELLE_LIJST_ACTIE{QStringLiteral("plasmashell"), QStringLiteral("bugos quick link menu"),
                                      QStringLiteral("plasmashell"), QStringLiteral("Quick Link Menu")};
+// KWin's own action to close the window with the keyboard: Alt+F4, or the keys you chose for it.
+const QStringList CLOSE_ACTION{QStringLiteral("kwin"), QStringLiteral("Window Close")};
 // kglobalaccel: SetShortcutFlag (kglobalaccel_interface): SetPresent = 2, NoAutoloading = 4, IsDefault = 8
 // (nagegaan in de VM: vlag 8 zet de standaardtoets, 1 is geen geldige vlag).
 constexpr uint IS_DEFAULT = 8;   // KGlobalAccel::SetShortcutFlag: SetPresent=2, NoAutoloading=4, IsDefault=8 (1 bestaat niet)
@@ -87,6 +89,8 @@ void Schil::sneltoetsenAanmelden()
     auto bus = QDBusConnection::sessionBus();
     // Het signaal van kglobalaccel als de sneltoets wordt ingedrukt (ook als hij er nu nog niet is).
     bus.connect(KGLOBALACCEL, QStringLiteral("/component/plasmashell"), QStringLiteral("org.kde.kglobalaccel.Component"),
+                QStringLiteral("globalShortcutPressed"), this, SLOT(sneltoetsIngedrukt(QString, QString, qlonglong)));
+    bus.connect(KGLOBALACCEL, QStringLiteral("/component/kwin"), QStringLiteral("org.kde.kglobalaccel.Component"),
                 QStringLiteral("globalShortcutPressed"), this, SLOT(sneltoetsIngedrukt(QString, QString, qlonglong)));
     auto aanmelden = [bus]() mutable {
         auto bericht = [](const QString &methode) {
@@ -125,6 +129,13 @@ void Schil::sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, q
         Q_EMIT startmenu();
     else if (onderdeel == SNELLE_LIJST_ACTIE.at(0) && actie == SNELLE_LIJST_ACTIE.at(1))
         Q_EMIT snelleLijst();
+    else if (onderdeel == CLOSE_ACTION.at(0) && actie == CLOSE_ACTION.at(1)) {
+        // KWin closes an app or a menu itself, but does nothing when the desktop or the taskbar has the keyboard.
+        const QWindow *window = QGuiApplication::focusWindow();
+        const QString kind = window ? window->property("soort").toString() : QString();   // LaagVenster.qml
+        if (kind == QLatin1String("achtergrond") || kind.startsWith(QLatin1String("paneel")))
+            Q_EMIT closeKey();
+    }
 }
 
 QString Schil::hoofdSchermNaam() const
@@ -280,7 +291,11 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
     const bool boven = soortMetRand.endsWith(QLatin1String("-boven"));
     const QString soort = boven ? soortMetRand.chopped(6) : soortMetRand;
     const W::Anchor rand = boven ? W::AnchorTop : W::AnchorBottom;
-    l->setScope(QStringLiteral("bugos-") + soort);
+    // KWin takes the kind of the window from this name. While it shows the desktop (Win+D) it hides every window but a "desktop" and
+    // a "dock": with names of our own the wallpaper, the icons and the taskbar went too, and the screen was black (B746).
+    l->setScope(soort == QLatin1String("achtergrond") ? QStringLiteral("desktop")
+                : soort == QLatin1String("paneel") ? QStringLiteral("dock")
+                                                   : QStringLiteral("bugos-") + soort);
 #ifdef BUGOS_LAYERSHELL_SCHERM
     // De taakbalk en de achtergrond horen bij één scherm: vast aan dat scherm, niet 'waar de compositor wil'. Zonder
     // dit kwamen de taakbalken van alle schermen soms op één scherm terecht, op elkaar gestapeld (2026-11).
@@ -345,7 +360,7 @@ bool Schil::laag(QWindow *venster, const QString &soortMetRand, int marge)
         l->setAnchors(W::Anchors(W::AnchorTop | W::AnchorBottom | W::AnchorLeft | W::AnchorRight));
         l->setExclusiveZone(-1);
         // The desktop takes the keyboard when you click it, like Windows: Esc cancels a selection rectangle, Ctrl+A
-        // selects every icon (Bureaublad.qml). It never takes it by itself.
+        // selects every icon (Bureaublad.qml). KWin also gives it the keyboard when no window is left, and with Win+D.
         l->setKeyboardInteractivity(W::KeyboardInteractivityOnDemand);
     } else if (soort == QLatin1String("menu")) {
         // menu, uitleg and preview: exclusive zone -1, so the place plaats() gives is from the top left of the screen

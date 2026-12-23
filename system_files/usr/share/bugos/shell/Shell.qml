@@ -839,6 +839,7 @@ Houder {
     Connections {
         target: schil
         function onStartmenu() { root.toon("start", root.hoofdScherm) }
+        function onCloseKey() { root.aanUitKeuze() }
         // Win+X: the Start button's right-click menu on the main screen; pressed again, it closes.
         function onSnelleLijst() {
             if (root.open === "menu") {

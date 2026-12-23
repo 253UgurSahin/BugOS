@@ -273,6 +273,7 @@ class Shell(QObject):
     """Stand-in for 'schil': no layer-shell here, so the windows stay where we put them."""
     startmenu = Signal()
     snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
+    closeKey = Signal()  # noqa: N815
     bureaublad = Signal(bool)
     hoofdSchermNaam = Property(str, lambda self: QGuiApplication.primaryScreen().name(), constant=True)
 

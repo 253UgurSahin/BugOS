@@ -50,10 +50,10 @@ Window {
         NumberAnimation { target: venster.contentItem; property: "scale"; from: 0.96; to: 1; duration: Math.round(160 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic }
     }
 
-    // The compositor asks to close a shell window: Alt+F4 while the desktop, the taskbar or a menu has the keyboard
-    // (KWin sends the layer surface 'closed'). A shell window is never closed that way: the desktop went black and the
-    // taskbar stopped working. closeRequested() lets the shell answer instead: the desktop and the taskbar open the
-    // shut-down choice (as Alt+F4 on the Windows desktop), a menu closes.
+    // The compositor asks to close a shell window: Alt+F4 while a menu has the keyboard (KWin sends the layer surface
+    // 'closed'). A shell window is never closed that way: the desktop went black and the taskbar stopped working.
+    // closeRequested() lets the shell answer instead: a menu closes, the desktop and the taskbar open the shut-down choice
+    // (as Alt+F4 on the Windows desktop; KWin does not send them 'closed' for those keys, see closeKey in schil.h).
     signal closeRequested()
     onClosing: (close) => {
         close.accepted = false
