@@ -402,6 +402,9 @@ class _Icon(QIconEngine):
     def paint(self, painter, rect, mode, state):
         self.at(rect.size()).paint(painter, rect, Qt.AlignmentFlag.AlignCenter, mode, state)
 
+    def availableSizes(self, mode, state):  # noqa: N802
+        return [QSize(side, side) for side in (16, 22, 32, 48, 64, 128, 256)]   # (the icon of a window goes to KWin in each of them)
+
     def clone(self):
         return _Icon(self.path)
 

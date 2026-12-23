@@ -389,6 +389,8 @@ check(bp.icon(TMP / "icon.svg") is icon and not bp.icon(photo).pixmap(48, 48).is
 chosen, off = (icon.pixmap(QSize(64, 64), 1.0, mode).toImage().pixelColor(10, 10) for mode in (QIcon.Mode.Selected, QIcon.Mode.Disabled))
 check(chosen == QColor("red") and off.red() == off.green() == off.blue() and 100 < off.alpha() < 155,
       f"on a chosen row it has its own colours (Qt puts the accent colour over it), and it fades when it is off ({chosen.name()}, {off.getRgb()})")
+check(not icon.name() and {16, 32, 128} <= {size.width() for size in icon.availableSizes()},
+      "KWin gets the icon of a window as pictures in a few sizes, not as a name: it would read the file itself")
 none = [n for n in ("", str(TMP / "nothing.svg"), "no/path.png", "no-such-icon", "no\0icon", f"{TMP}/no\0icon") if not bp.icon(n).isNull()]
 none += [n for n in ("pdf.jpg", "pipe.png") if not bp.icon(TMP / n).pixmap(48, 48).isNull()]
 check(not none, f"no icon when there is none ({none})")
