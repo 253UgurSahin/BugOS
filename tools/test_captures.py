@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -1567,6 +1568,17 @@ def page_part(tmp: Path, bc) -> None:  # noqa: PLR0915
         on_page[lang] = (p2.save_key_row.titel.text(), p2.record_key_row.titel.text())
         p2.deleteLater()
     bugos_base.TAAL = "en"
+    # B706: the folder is on a network drive that is off.
+    p3, opened, really = sc.CapturesPage(window), [], (bugos_base.start_process, Path.mkdir)
+    bugos_base.start_process = lambda *what: opened.append(what) or True
+    Path.mkdir = lambda *_a, **_k: threading.Event().wait(5)
+    began = time.monotonic()
+    p3.open_button.click()
+    took = time.monotonic() - began
+    bugos_base.start_process, Path.mkdir = really
+    check(took < 1 and [what[0] for what in opened] == ["bugos-files"],
+          f"Open folder does not wait for a drive that does not answer ({took:.1f} s, {opened})")
+    p3.deleteLater()
     save, record = names("SaveReplay"), names("Record")
     check(save == keyboard.get("Win + Alt + G") == (on_page["nl"][0], on_page["en"][0]) == ("Clip bewaren", "Save a clip")
           and record == keyboard.get("Win + Alt + R") == (on_page["nl"][1], on_page["en"][1])

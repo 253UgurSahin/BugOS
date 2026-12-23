@@ -21,7 +21,7 @@ import bugos_config as bi
 import bugos_settings_dependencies as deps
 from bugos_settings_onderdelen import Blad, Follow, Keuzes, log_hidden, op_achtergrond, schuifje
 from bugos_settings_shortcuts import show_keys
-from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, sectie, start, t, zet_label_icoon
+from bugos_ui import LIJN, Groep, Knop, Rij, lijn_icoon, open_folder, sectie, t, zet_label_icoon
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 # A record button: a ring with a dot (the sidebar icon and the 'Record what happened' row).
@@ -453,12 +453,7 @@ class CapturesPage(Blad):
     # ------------------------------------------------------------------------------------------------ folder ---
 
     def open_folder(self) -> None:
-        folder = bc.captures_folder(self.settings)
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            bc.log(f"Settings: cannot create {folder}: {e}", warning=True)
-        if not start("xdg-open", str(folder)):
+        if not open_folder(bc.captures_folder(self.settings)):
             self.melding.toon(t("Kan de map niet openen.", "Couldn't open the folder."), "fout")
 
     def change_folder(self) -> None:

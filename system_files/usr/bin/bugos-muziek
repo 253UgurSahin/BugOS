@@ -787,7 +787,7 @@ class Muziek(QWidget):
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
         self.k_leeg_open = Knop(t("Map Muziek openen", "Open Music folder"), "hoofd", "lijn:map_open")
-        self.k_leeg_open.clicked.connect(self._open_muziekmap)
+        self.k_leeg_open.clicked.connect(lambda: bugos_ui.open_folder(muziekmap()))
         self.k_leeg_kies = Knop(t("Een andere map kiezen…", "Choose another folder…"), "gewoon", "lijn:map-plus")
         self.k_leeg_kies.clicked.connect(self.map_toevoegen)
         knoppen.addWidget(self.k_leeg_open)
@@ -1373,14 +1373,6 @@ class Muziek(QWidget):
             return
         self.zoeker.gestopt = True
         self._search_again = True
-
-    def _open_muziekmap(self) -> None:
-        m = muziekmap()
-        try:
-            m.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        start("bugos-files", str(m))
 
     # --------------------------------------------------------------------------------------------- afspelen
     def speel_lijst(self, nummers: list[mz.Nummer], begin: int = 0, shuffle: bool | None = None) -> None:

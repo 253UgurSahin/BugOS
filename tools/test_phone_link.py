@@ -752,6 +752,15 @@ out["folder"] = near.folder_row.uitleg.text()
 out["computers"] = sorted(near.device_rows)
 near.mode.knoppen["everyone"].click(); settle()
 out["mode_after"] = pl.load()["nearby"]
+# B706: the folder for what you receive is on a network drive that is off.
+import bugos_base, threading, time
+really, out["opened"] = (bugos_base.start_process, Path.mkdir), []
+bugos_base.start_process = lambda *what: out["opened"].append(what) or True
+Path.mkdir = lambda *a, **k: threading.Event().wait(5)
+began = time.monotonic()
+near.open_folder()
+out["opened"].append(time.monotonic() - began < 1)
+bugos_base.start_process, Path.mkdir = really
 f = Path(sys.argv[2])
 picker = ns.SharePicker([str(f)])
 settle()
@@ -860,6 +869,8 @@ check(out.get("mode") == "mine" and out.get("name") == "BugOS-PC" and out.get("f
       f"{out.get('folder')})")
 check(out.get("computers") == ["e5f6a7b8_studio"], f"Nearby sharing: the paired computer ({out.get('computers')})")
 check(out.get("mode_after") == "everyone", "Nearby sharing: Everyone nearby is saved")
+check([what[0] if isinstance(what, list) else what for what in out.get("opened", [])] == ["bugos-files", True],
+      f"Nearby sharing: Open folder does not wait for a drive that does not answer ({out.get('opened')})")
 check(out.get("picker") == ["a1b2c3d4_phone", "c9d0e1f2_laptop"]
       and out.get("unpaired_text") == "Not paired · asks to pair first",
       f"picker: the phone and (Everyone nearby) a laptop that is not paired; not the PC that is away "

@@ -408,8 +408,10 @@ from PySide6.QtGui import QAction, QDropEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import bugos_base  # noqa: E402
+
 gestart: list[tuple] = []
-rk.start = lambda *cmd: gestart.append(cmd) or True
+rk.start = bugos_base.start = lambda *cmd: gestart.append(cmd) or True
 gekozen_map: list[str] = []
 
 
@@ -1131,6 +1133,20 @@ sys.exit(rk.uitvoeren(app, w))
 """, 40)
 klopt((_code, _out) == (0, "True Far 2 True True []"),
       f"B566: the music is on a network drive that does not answer: the window of Music works ({_code}, {_out})")
+
+# B706: 'Open Music folder' when that folder is on such a drive. It is made when it is not there yet, and that takes for ever too.
+_code, _out = own_process("""
+import bugos_base
+w = rk.Muziek([])
+w.show()
+wait(lambda: w.zoeker is None)
+opened, there = [], threading.Event()
+bugos_base.start_process = lambda *what: opened.append(what) or True
+Path.mkdir = lambda *a, **k: there.wait()
+print(waited(w.k_leeg_open.click) < 1, opened == [("bugos-files", str(rk.muziekmap()))], flush=True)
+os._exit(0)
+""", 40)
+klopt((_code, _out) == (0, "True True"), f"B706: with a drive that does not answer the button that opens your folder works ({_code}, {_out})")
 
 # B667: the drive stops answering while a song plays from it. At the next song, at the radio and at the end Qt waited for that
 # drive, for good, and the window with it. A pipe with only the first seconds of the song does that to Qt, and `there` to Python

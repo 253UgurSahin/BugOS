@@ -16,6 +16,7 @@ import shutil
 import string
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from collections import Counter
@@ -170,6 +171,21 @@ def start_process(*cmd: str) -> subprocess.Popen | None:
 def start(*cmd: str) -> bool:
     """Start een programma los op de achtergrond. Geeft False als het niet kon."""
     return start_process(*cmd) is not None
+
+
+def open_folder(folder: Path) -> bool:
+    """Show this folder in Files, and make it first when it is not there yet. A network drive that is off never answers: the window that
+    asks does not wait for it (B706), Files says so. False: Files could not start."""
+    def make() -> None:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            log_error(f"cannot make {folder}")
+
+    maker = threading.Thread(target=make, daemon=True, name="bugos-folder")
+    maker.start()
+    maker.join(0.15)
+    return start("bugos-files", str(folder))
 
 
 def kwin_script(code: str, naam: str = "bugos") -> bool:

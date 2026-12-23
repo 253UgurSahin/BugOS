@@ -39,7 +39,7 @@ _SHARE = Path(__file__).resolve().parents[3] / "share/bugos"   # /usr/share/bugo
 # Taal en programma's starten staan in bugos_base (zonder Qt).
 
 from bugos_base import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
-    _CATALOGUS, TAAL, VERTALINGEN, _catalogus, _taal, bestaat, button_text, disk_full, draai, kde_instelling, platte_tip,
+    _CATALOGUS, TAAL, VERTALINGEN, _catalogus, _taal, bestaat, button_text, disk_full, draai, kde_instelling, open_folder, platte_tip,
     start, t, thread_run, zoeksleutel,
 )
 

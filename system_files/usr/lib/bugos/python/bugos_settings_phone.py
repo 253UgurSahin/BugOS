@@ -14,7 +14,7 @@ import bugos_phone_link as pl
 import bugos_settings_dependencies as deps
 from bugos_settings_onderdelen import Blad, Keuzes, beta_row, in_order, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
-from bugos_ui import LIJN, Groep, Knop, Rij, label, leeg_groep, sectie, start, t, vraag_ja, vraag_tekst
+from bugos_ui import LIJN, Groep, Knop, Rij, label, leeg_groep, open_folder, sectie, start, t, vraag_ja, vraag_tekst
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
@@ -350,12 +350,7 @@ class NearbySharingPage(Blad):
         op_achtergrond(self, lambda: pl.apply(cfg, before), done)
 
     def open_folder(self) -> None:
-        folder = pl.save_folder(self.state["cfg"])
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-        except OSError as e:
-            pl.log(f"Settings: cannot create {folder}: {e}", warning=True)
-        if not start("bugos-files", str(folder)):
+        if not open_folder(pl.save_folder(self.state["cfg"])):
             self.melding.toon(t("Kan de map niet openen.", "Couldn't open the folder."), "fout")
 
     def change_folder(self) -> None:
