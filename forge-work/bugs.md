@@ -5974,6 +5974,15 @@ actual: TuneD did not start: it needs ostree's lock for a moment, and the switch
 evidence: the log of the update test on GitHub (run 51441045916: tuned.service failed with 'timeout', bootc waiting for the lock); tools/test_os_system.sh, two checks.
 fixed in: 6787c0e
 
+## B756 [low] [fixed] A TGA picture without a name was not always recognised
+
+case: C-03   screen: the cover of a song, a picture that a program gives as bytes   build: 062caaa   browser: the finished image of BugOS for Nvidia on GitHub (Qt 6.11.3, KImageFormats 6.33)
+steps: read a TGA from its bytes, so without a name, where Qt finds its plugin for cursors before the one for TGA.
+expected: the picture.
+actual: nothing. The file starts with the same four bytes as a cursor, so Qt called it a cursor of 256 x 256 without a picture. On a real computer the plugins stand in the order of their names, and there it went well; in the test of the Nvidia image it did not, and that build stopped.
+evidence: tools/test_pictures.py, with either plugin first: failing before, good after; also inside the image with the newest plugins.
+fixed in: 9d51439
+
 ## To check
 Seen in this round, small, and not repaired yet:
 - Photos writes "57 %" with a space in English.
