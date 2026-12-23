@@ -10,6 +10,7 @@ drive keep all other threads waiting too, so a program that shows files has none
 from __future__ import annotations
 
 import builtins
+import io
 import os
 import threading
 import time
@@ -44,7 +45,7 @@ class SilentDrive:
             for able in (os.supports_follow_symlinks, os.supports_dir_fd, os.supports_fd):   # (shutil looks in there)
                 if real in able:
                     able.add(watched)
-        builtins.open = self._watched("open()", self._open)
+        builtins.open = io.open = self._watched("open()", self._open)   # (pathlib has the second one)
         self.mount(False)
 
     def mount(self, there: bool = True) -> None:
@@ -55,7 +56,7 @@ class SilentDrive:
     def stop(self) -> None:
         """Everything as it was. Whoever still waits goes on."""
         self.on.set()
-        builtins.open = self._open
+        builtins.open = io.open = self._open
         for name, real in self._real.items():
             setattr(os, name, real)
         if self._proc is None:

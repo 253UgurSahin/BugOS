@@ -25,6 +25,7 @@ import threading
 from pathlib import Path
 
 import bugos_desktop
+import bugos_files_silent as silent
 import bugos_webapps
 from bugos_base import t
 from bugos_desktop import lees_bureaublad, vertaald
@@ -160,7 +161,7 @@ def _systeem_apps(oud: dict, nieuw: dict) -> list[dict]:
             if pad.name in uit or pad.name.startswith((M365_VOORVOEGSEL, WEB_VOORVOEGSEL, "waydroid.")):
                 continue
             eigen_kopie = eigen / pad.name
-            info = _zichtbaar_bewaard(eigen_kopie if eigen_kopie.is_file() else pad, oud, nieuw)
+            info = _zichtbaar_bewaard(eigen_kopie if silent.is_file(eigen_kopie) else pad, oud, nieuw)
             if info is None:
                 uit[pad.name] = {}
                 continue

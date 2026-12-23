@@ -213,6 +213,14 @@ def is_file(path: str | Path) -> bool:
     return isinstance(found, os.stat_result) and stat.S_ISREG(found.st_mode)
 
 
+def text_of(path: str | Path) -> str:
+    """What is in a small file of text, such as the launcher of an app. An OSError also when its drive does not answer."""
+    found = ask(path, lambda p: Path(p).read_text(encoding="utf-8", errors="replace"))
+    if isinstance(found, str):
+        return found
+    raise found or OSError(errno.ETIMEDOUT, os.strerror(errno.ETIMEDOUT), str(path))
+
+
 def is_there(path: str | Path) -> bool:
     """os.path.lexists()"""
     found = ask(path, os.lstat, itself=True)

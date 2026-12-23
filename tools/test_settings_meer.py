@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -241,6 +242,47 @@ klopt(all(not {"com.discordapp.Discord.desktop", "tool.desktop"} & names for nam
       "B280 a Flatpak app that was removed is no startup app any more, in Settings and in Task Manager")
 for left in ("tool", "moved", "tried", "empty", "env"):
     (startup / f"{left}.desktop").unlink()
+
+# B739: a launcher in Start that is a shortcut to a network drive that is off. Startup apps stayed empty, and Settings did not end.
+import bugos_config_meldingen as bn  # noqa: E402
+import bugos_crash  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
+import bugos_open_with  # noqa: E402
+import bugos_settings_firewall  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+nas, own = TMP / "nas", THUIS / ".local/share/applications"
+nas.mkdir()
+own.mkdir(parents=True, exist_ok=True)
+desktop(nas / "org.example.Far.desktop", "Far", "MimeType=text/plain;\n")
+(nas / "org.example.Far.desktop").write_text((nas / "org.example.Far.desktop").read_text().replace("Exec=far", "Exec=far %f"))
+(own / "org.example.Far.desktop").symlink_to(nas / "org.example.Far.desktop")
+
+
+def far_app() -> dict[str, bool]:
+    """In which of the lists it is, and that the others are there as well."""
+    exe = bugos_crash.Crash(exe="/usr/bin/far", comm="far")
+    return {"startup": "steam.desktop" in {x.id for x in bm.opstart_apps("nl")} and "org.example.Far.desktop" in bm._zichtbare_apps(),
+            "add": "Far NL" in dict((n, i) for i, n in bm.startmenu_apps("nl")) and "Steam NL" in dict((n, i) for i, n in bm.startmenu_apps("nl")),
+            "open with": "org.example.Far.desktop" in dict(bn.alle_apps("nl")), "name": bn.app_naam("org.example.Far.desktop") == "Far NL",
+            "icon": bugos_open_with.desktop_icon("org.example.Far.desktop") == "far", "stopped": bugos_crash.find_app_by_exe(exe) is not None,
+            "firewall": bool(bugos_settings_firewall._desktop("org.example.Far")), "added": bm.voeg_opstart_toe("org.example.Far.desktop")}
+
+
+drive = SilentDrive(nas, TMP / "proc739")
+drive.start()
+drive.mount()
+drive.on.clear()
+while_off = far_app()
+klopt(not any(while_off.values()) and not drive.questions and "steam.desktop" in {x.id for x in bm.opstart_apps("nl")},
+      f"B739 a launcher on a drive that does not answer: the lists come without it ({while_off}, asked {drive.questions})")
+drive.on.set()
+while silent.silent_for(nas):
+    time.sleep(0.02)
+klopt(all(far_app().values()), f"B739 and with it when the drive is back ({far_app()})")
+drive.stop()
+(own / "org.example.Far.desktop").unlink()
+(startup / "org.example.Far.desktop").unlink(missing_ok=True)
 
 import bugos_alle_apps  # noqa: E402
 import bugos_appimage  # noqa: E402

@@ -2772,11 +2772,11 @@ try:
 
     # A file that you open yourself: the same, and only then a message when it cannot be opened.
     _files684(three="three\n")
+    (_nas684 / "photo.txt").write_bytes(b"\0" * 90)
     _off684()
     _new684 = _w684.open_bestand(_nas684 / "three.txt")
     _gone684 = _w684.open_bestand(_nas684 / "photo.txt")
     _wait684 = [(b.waits, b.naam()) for b in (_new684, _gone684)]
-    (_nas684 / "photo.txt").write_bytes(b"\0" * 90)
     _on684.set()
     _until684(lambda: not any(b.waits for b in _w684.bladen()))
     klopt(_wait684 == [(True, "three.txt"), (True, "photo.txt")] and _new684.tekst() == "three\n" and _gone684 not in _w684.bladen()

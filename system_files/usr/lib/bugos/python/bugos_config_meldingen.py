@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
+import bugos_files_silent as silent
 from bugos_base import note_text, t
 from bugos_print import PAPERS, PHOTO, clean_sheet
 
@@ -229,9 +230,9 @@ def lees_desktop_naam(tekst: str, taalcode: str = "nl") -> str | None:
 def app_naam(desktop_id: str, taalcode: str = "nl", ook_verborgen: bool = False) -> str | None:
     for map_ in app_mappen():
         pad = map_ / desktop_id
-        if pad.is_file():
+        if silent.is_file(pad):
             try:
-                naam = lees_desktop_naam(pad.read_text(encoding="utf-8", errors="replace"), taalcode)
+                naam = lees_desktop_naam(silent.text_of(pad), taalcode)
             except OSError:
                 return None
             if naam is None and ook_verborgen:
@@ -418,7 +419,7 @@ def alle_apps(taalcode: str = "nl") -> list[tuple[str, str]]:
             if pad.name in gezien or not DESKTOP_RE.match(pad.name):
                 continue
             try:
-                tekst = pad.read_text(encoding="utf-8", errors="replace")
+                tekst = silent.text_of(pad)
             except OSError:
                 continue
             hoofd = tekst.split("\n[", 1)[0]

@@ -24,6 +24,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import bugos_files_silent as silent
+
 # Crashes of these never get a window: they restart by themselves, or they are the desktop itself.
 QUIET_EXES = {"plasmashell", "kwin_wayland", "kwin_x11", "kded6", "kded5", "ksmserver", "krunner", "kactivitymanagerd",
               "xdg-desktop-portal", "xdg-desktop-portal-kde", "pipewire", "wireplumber", "Xwayland", "drkonqi",
@@ -153,7 +155,7 @@ def read_desktop(path: Path) -> App | None:
     cp = configparser.RawConfigParser(strict=False, interpolation=None)
     cp.optionxform = str
     try:
-        cp.read_string(path.read_text(encoding="utf-8", errors="replace"))
+        cp.read_string(silent.text_of(path))
     except (OSError, configparser.Error):
         return None
     if not cp.has_section("Desktop Entry"):
@@ -181,7 +183,7 @@ def find_desktop(desktop_id: str) -> App | None:
         return None
     for d in data_dirs():
         p = d / "applications" / f"{desktop_id}.desktop"
-        if p.is_file():
+        if silent.is_file(p):
             return read_desktop(p)
     return None
 

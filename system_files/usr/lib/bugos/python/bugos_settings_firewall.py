@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_files_silent as silent
 import bugos_firewall as fw
 import bugos_pictures
 from bugos_base import TAAL
@@ -69,8 +70,8 @@ def _desktop(app_id: str) -> dict[str, str]:
     dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
     for d in dirs:
         try:
-            text = (Path(d) / "applications" / f"{app_id}.desktop").read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            text = silent.text_of(Path(d) / "applications" / f"{app_id}.desktop")
+        except OSError:
             continue
         entry: dict[str, str] = {}
         group = ""

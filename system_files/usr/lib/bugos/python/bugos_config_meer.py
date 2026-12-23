@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import bugos_config as _c
+import bugos_files_silent as silent
 from bugos_desktop import program_there, schrijf_veilig
 
 
@@ -138,7 +139,7 @@ def _lees_desktop(pad: Path) -> dict[str, str]:
     """De [Desktop Entry] van een .desktop-bestand (sleutel -> waarde)."""
     uit: dict[str, str] = {}
     try:
-        regels = pad.read_text(encoding="utf-8", errors="replace").splitlines()
+        regels = silent.text_of(pad).splitlines()
     except OSError:
         return uit
     groep = ""
@@ -165,7 +166,7 @@ def _zichtbare_apps() -> set[str]:
         try:
             for pad in map_.glob("*.desktop"):
                 d = _lees_desktop(pad)
-                if d.get("NoDisplay", "").lower() != "true" and d.get("Hidden", "").lower() != "true":
+                if d and d.get("NoDisplay", "").lower() != "true" and d.get("Hidden", "").lower() != "true":
                     uit.add(pad.name)
         except OSError:
             continue
@@ -265,8 +266,8 @@ def zet_opstart(app_id: str, aan: bool) -> bool:
     eigen = _autostart_eigen() / app_id
     systeem = next((m / app_id for m in _autostart_systeem() if (m / app_id).is_file()), None)
     try:
-        if eigen.is_file():
-            regels = eigen.read_text(encoding="utf-8", errors="replace").splitlines()
+        if silent.is_file(eigen):
+            regels = silent.text_of(eigen).splitlines()
             regels = [r for r in regels if _key(r) not in ("Hidden", "X-GNOME-Autostart-enabled")]
             inhoud = [r for r in regels if r.strip() and not r.strip().startswith("#")]
             if not (aan and systeem is not None and inhoud == ["[Desktop Entry]"]):
@@ -302,13 +303,13 @@ def voeg_opstart_toe(app_id: str) -> bool:
     import bugos_config_meldingen as _m
     if "/" in app_id or not app_id.endswith(".desktop"):
         return False
-    bron = next((m / app_id for m in _m.app_mappen() if (m / app_id).is_file()), None)
+    bron = next((m / app_id for m in _m.app_mappen() if silent.is_file(m / app_id)), None)
     if bron is None:
         return False
     doel = _autostart_eigen() / app_id
     try:
         doel.parent.mkdir(parents=True, exist_ok=True)
-        regels = [r for r in bron.read_text(encoding="utf-8", errors="replace").splitlines()
+        regels = [r for r in silent.text_of(bron).splitlines()
                   if _key(r) not in ("Hidden", "NoDisplay", "X-GNOME-Autostart-enabled", "DBusActivatable")]
         schrijf_veilig(doel, "\n".join(regels) + "\n")
         return True

@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_files_silent as silent
 import bugos_pictures
 from bugos_base import TAAL, t, visible_name
 
@@ -83,7 +84,7 @@ def desktop_path(desktop_id: str) -> Path | None:
     """Where an app's .desktop file is (the first of the XDG application folders, as the launcher finds it)."""
     if not DESKTOP_RE.match(desktop_id or ""):
         return None
-    return next((m / desktop_id for m in bi.app_mappen() if (m / desktop_id).is_file()), None)
+    return next((m / desktop_id for m in bi.app_mappen() if silent.is_file(m / desktop_id)), None)
 
 
 def desktop_icon(desktop_id: str) -> str:
@@ -91,7 +92,7 @@ def desktop_icon(desktop_id: str) -> str:
     if path is None:
         return ""
     try:
-        head = path.read_text(encoding="utf-8", errors="replace").split("\n[", 1)[0]
+        head = silent.text_of(path).split("\n[", 1)[0]
     except OSError:
         return ""
     m = re.search(r"^Icon\s*=\s*(.+)$", head, re.M)
