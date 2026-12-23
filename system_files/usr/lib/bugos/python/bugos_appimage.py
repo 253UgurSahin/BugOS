@@ -14,6 +14,7 @@ in het startmenu met zijn eigen naam en pictogram, en je haalt het weer weg in I
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import re
@@ -21,8 +22,11 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 
+import bugos_files_silent as silent
 from bugos_base import visible_name
 from bugos_desktop import forget_startup
 
@@ -31,6 +35,9 @@ SLEUTEL = "X-BugOS-AppImage"
 # Waar libfuse.so.2 kan staan (Fedora: fuse-libs). BUGOS_LIBFUSE2 alleen voor de test.
 LIBFUSE2 = [os.environ["BUGOS_LIBFUSE2"]] if os.environ.get("BUGOS_LIBFUSE2") else [
     "/usr/lib64/libfuse.so.2", "/lib64/libfuse.so.2", "/usr/lib/libfuse.so.2", "/usr/lib/x86_64-linux-gnu/libfuse.so.2"]
+
+
+RUN_FROM = "/var/tmp"
 
 
 def data_map() -> Path:
@@ -221,6 +228,35 @@ def lees_info(appimage: Path) -> dict:
     return info
 
 
+class Stopped(Exception):
+    """You did not wait for it any longer."""
+
+
+def _never() -> bool:
+    return False
+
+
+def _copy(source: Path, to: Path, progress: Callable[[int], object] | None, stop: Callable[[], bool]) -> None:
+    """shutil.copy2, that says how many bytes it has and can be stopped: from a USB stick a big program can take minutes."""
+    done = 0
+    with open(source, "rb") as there, open(to, "wb") as here:
+        while piece := there.read(4 << 20):
+            if stop():
+                raise Stopped
+            here.write(piece)
+            done += len(piece)
+            if progress is not None:
+                progress(done)
+    shutil.copystat(source, to)
+
+
+def _clear_up(folder: Path) -> None:
+    """The half copies of an installation that was cut off (the computer went off, or the drive never answered again)."""
+    for left in folder.glob(".nieuw-*.AppImage"):
+        if not os.path.exists(f"/proc/{left.stem.removeprefix('.nieuw-')}"):
+            left.unlink(missing_ok=True)
+
+
 def _exec_pad(pad: Path) -> str:
     """Een pad in Exec= van een .desktop-bestand (tussen aanhalingstekens, met \\ voor ", `, $ en \\)."""
     s = str(pad)
@@ -239,10 +275,10 @@ def _icoon_soort(pad: Path) -> str:
     return ""
 
 
-def installeer(bron: str | Path) -> tuple[bool, dict | str]:
+def installeer(bron: str | Path, progress: Callable[[int], object] | None = None, stop: Callable[[], bool] = _never) -> tuple[bool, dict | str]:
     """De AppImage bij je apps zetten, met een starter in het startmenu. (True, info) of (False, reden):
-    geen-appimage, geen-ruimte, mislukt, or the reason from problem(). Uit je home wordt hij verplaatst, van ergens
-    anders (een USB-stick) gekopieerd."""
+    geen-appimage, geen-ruimte, mislukt, stopped, or the reason from problem(). Uit je home wordt hij verplaatst, van ergens
+    anders (een USB-stick) gekopieerd. progress: see _copy."""
     bron = Path(bron).resolve()
     if not is_appimage(bron):
         return False, "geen-appimage"
@@ -250,7 +286,7 @@ def installeer(bron: str | Path) -> tuple[bool, dict | str]:
         return False, reason
     doelmap = apps_map()
     tijdelijk_doel = doelmap / f".nieuw-{os.getpid()}.AppImage"
-    verplaatst = False
+    verplaatst = renamed = False
     info: dict = {}
     written: list[tuple[Path, Path]] = []   # (temporary file, its place)
     # Everything is written under a temporary name first, the program itself last. When the disk turns out to be full,
@@ -280,11 +316,14 @@ def installeer(bron: str | Path) -> tuple[bool, dict | str]:
         written.append((starter.with_suffix(".nieuw"), starter))
         written[-1][0].write_text("\n".join(regels) + "\n")
         doelmap.mkdir(parents=True, exist_ok=True)
-        if Path.home() in bron.parents and bron.parent != doelmap:
-            shutil.move(str(bron), tijdelijk_doel)
-            verplaatst = True
-        else:
-            shutil.copy2(bron, tijdelijk_doel)
+        _clear_up(doelmap)
+        moves = Path.home() in bron.parents and bron.parent != doelmap
+        if moves:
+            with contextlib.suppress(OSError):   # (it is on another drive)
+                os.rename(bron, tijdelijk_doel)
+                verplaatst = renamed = True
+        if not renamed:
+            _copy(bron, tijdelijk_doel, progress, stop)
         if not maak_uitvoerbaar(tijdelijk_doel):
             raise PermissionError("cannot make the AppImage executable")
         os.replace(tijdelijk_doel, doel)   # een oudere versie van hetzelfde programma wordt vervangen
@@ -292,13 +331,19 @@ def installeer(bron: str | Path) -> tuple[bool, dict | str]:
             os.replace(nieuw, plek)
         for oud in oude_iconen:
             oud.unlink(missing_ok=True)
-    except OSError as e:
+        if moves and not renamed:
+            with contextlib.suppress(OSError):
+                bron.unlink()
+                verplaatst = True
+    except (OSError, Stopped) as e:
         for nieuw, _plek in written:
             nieuw.unlink(missing_ok=True)
-        if not verplaatst:
+        if not renamed:
             tijdelijk_doel.unlink(missing_ok=True)
         elif tijdelijk_doel.exists():
             shutil.move(tijdelijk_doel, bron)
+        if isinstance(e, Stopped):
+            return False, "stopped"
         return False, "geen-ruimte" if e.errno == errno.ENOSPC else "mislukt"
     finally:
         if info.get("tijdelijk"):
@@ -339,17 +384,40 @@ def verwijder(app_id: str) -> bool:
     return gevonden
 
 
-def start(pad: str | Path, args: list[str] | None = None) -> bool:
-    """Een AppImage starten (los van dit programma). Zonder FUSE 2: uitpakken en dan starten."""
+def _in_use(folder: Path) -> bool:
+    """Does a program from this folder run?"""
+    for link in Path("/proc").glob("[0-9]*/exe"):
+        with contextlib.suppress(OSError):
+            if os.readlink(link).startswith(f"{folder}/"):
+                return True
+    return False
+
+
+def _copy_that_runs(pad: Path, progress: Callable[[int], object] | None, stop: Callable[[], bool]) -> Path:
+    """A copy of it that can be made executable. On the disk and not in /tmp, which is memory; those of the days before go away."""
+    for old in Path(RUN_FROM).glob("bugos-appimage-run-*"):
+        with contextlib.suppress(OSError):
+            facts = old.lstat()
+            if facts.st_uid == os.getuid() and time.time() - facts.st_mtime > 24 * 3600 and not _in_use(old):
+                shutil.rmtree(old, ignore_errors=True)
+    folder = Path(tempfile.mkdtemp(prefix="bugos-appimage-run-", dir=RUN_FROM))
+    try:
+        _copy(pad, folder / pad.name, progress, stop)
+    except (OSError, Stopped):
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    maak_uitvoerbaar(folder / pad.name)
+    return folder / pad.name
+
+
+def start(pad: str | Path, args: list[str] | None = None, progress: Callable[[int], object] | None = None, stop: Callable[[], bool] = _never) -> bool:
+    """Een AppImage starten (los van dit programma). Zonder FUSE 2: uitpakken en dan starten. One that cannot be made executable (on a USB
+    stick with FAT) runs from a copy: that can raise OSError (no room) and Stopped; progress: see _copy."""
     pad = Path(pad)
     if not is_appimage(pad):
         return False
     if not os.access(pad, os.X_OK) and not maak_uitvoerbaar(pad):
-        # Niet uitvoerbaar te maken (een USB-stick met FAT): een kopie in de tijdelijke map.
-        kopie = Path(tempfile.mkdtemp(prefix="bugos-appimage-run-")) / pad.name
-        shutil.copy2(pad, kopie)
-        maak_uitvoerbaar(kopie)
-        pad = kopie
+        pad = _copy_that_runs(pad, progress, stop)
     try:
         subprocess.Popen([str(pad), *(args or [])], env=omgeving(), start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -375,7 +443,7 @@ def is_installatiescript(pad: str | Path) -> bool:
 def script_opdracht(pad: str | Path) -> list[str]:
     """Het installatiescript in een terminal (je ziet wat het doet en kunt antwoorden), en de terminal blijft open
     tot je hem sluit. Met bash, zodat het niet eerst uitvoerbaar hoeft te zijn."""
-    p = str(Path(pad).resolve())
+    p = str(silent.real(pad))
     if shutil.which("bugos-terminal"):
         return ["bugos-terminal", "--hold", "-e", "bash", p]
     if shutil.which("konsole"):

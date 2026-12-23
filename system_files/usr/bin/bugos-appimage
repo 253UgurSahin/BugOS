@@ -11,14 +11,18 @@
 De logica staat in /usr/lib/bugos/python/bugos_appimage.py.
 """
 
+import errno
+import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_appimage as ai  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 
 GEBRUIK = __doc__.split("De logica")[0]
@@ -44,18 +48,47 @@ def cli(args: list[str]) -> int:
 
 def venster(pad: Path) -> int:
     import bugos_pictures
-    from bugos_ui import Banner, Kaart, Knop, TitleBar, icoon, label, maak_app, start, t, uitvoeren, zet_label_icoon
+    from bugos_files_links import silent_text, waiting_text
+    from bugos_reader import PATIENCE, Reader
+    from bugos_ui import Banner, Kaart, Knop, TitleBar, icoon, label, maak_app, px, start, t, uitvoeren, zet_label_icoon
     from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtGui import QIcon, QPixmap
+    from PySide6.QtGui import QIcon, QImage, QPixmap
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+    def look() -> tuple[str, str, QImage | None, int]:
+        """What kind of file it is, and of an AppImage its name, its icon and its size. Name and icon are read from inside the file, without
+        running it or making it executable: that only happens once you choose Install or Just open. (Without unsquashfs: the name of the
+        file and a generic icon.)"""
+        if not ai.is_appimage(pad):
+            return "script" if ai.is_installatiescript(pad) else "onbekend", "", None, 0
+        info = ai.lees_info(pad)
+        own = bugos_pictures.read(info["icoon"], 256, 256, bugos_pictures.ICON, drawings=True, limit=3) if info["icoon"] else None
+        if info["tijdelijk"]:
+            shutil.rmtree(info["tijdelijk"], ignore_errors=True)
+        return "appimage", info["naam"], own, pad.stat().st_size
+
+    class Job:
+        """Something that takes a while with a big program or a slow drive, in a thread."""
+
+        def __init__(self, text: str):
+            self.text, self.done, self.stopped, self.ended = text, 0, False, threading.Event()
+
+        def at(self, done: int) -> None:
+            self.done = done
+
+        def stop(self) -> bool:
+            return self.stopped
 
     class Venster(QWidget):
         def __init__(self):
             super().__init__()
             self.pad = pad
-            self.soort = "appimage" if ai.is_appimage(pad) else "script" if ai.is_installatiescript(pad) else "onbekend"
+            self.soort = ""       # (not known yet)
+            self.size_ = 0
+            self.job: Job | None = None
+            self.reader = Reader(self)
             self.setWindowTitle(t("Programma installeren", "Install program"))
-            self.resize(560, 360)
+            self.resize(px(560), px(320))
             column = QVBoxLayout(self)
             column.setContentsMargins(0, 0, 0, 0)
             column.setSpacing(0)
@@ -102,31 +135,33 @@ def venster(pad: Path) -> int:
             knoppen.addWidget(self.hoofd)
             lay.addLayout(knoppen)
             self.geinstalleerd: dict | None = None
-            self.vul()
+            self.clock = QTimer(self, interval=500, timeout=self._look_at_job)
+            zet_label_icoon(self.icoon, icoon("lijn:doos"), 56)
+            self.titel.setText(visible_name(pad.name))
+            self.parts = (self.sub, self.uitleg, self.hoofd, self.tweede, self.derde)
+            for part in self.parts:
+                part.hide()
+            # A big program from a slow disk takes a moment to read; one on a network drive that is off never answers.
+            self.reader.ask(look, self.vul, PATIENCE if silent.silent([pad]) else 1.5)
+            if not self.soort:
+                self.melding.zet(waiting_text(), "bezig")
+                QTimer.singleShot(int(silent.SLEEPS * 1000), self, self._still_waiting)
 
-        def vul(self) -> None:
+        def _still_waiting(self) -> None:
+            if not self.soort and silent.silent([pad]):
+                self.melding.zet(silent_text([pad]), "let_op")
+
+        def vul(self, found) -> None:
+            self.soort, naam, own, self.size_ = found or ("onbekend", "", None, 0)
+            self.melding.zet("")
+            for part in self.parts:
+                part.show()
             self.derde.setVisible(self.soort == "appimage" and bool(shutil.which("bugos-quarantaine")))
             if self.soort == "appimage":
-                # Name and icon read from inside the file, without running it or making it executable: that only
-                # happens once you choose Install or Just open. Without unsquashfs: the file name and a generic icon.
-                info = ai.lees_info(self.pad)
-                naam = info["naam"]
-                # The icon is read now: the folder that it is in goes away.
-                own = bugos_pictures.read(info["icoon"], 256, 256, bugos_pictures.ICON, drawings=True, limit=3) if info.get("icoon") else None
                 zet_label_icoon(self.icoon, own and QIcon(QPixmap.fromImage(own)) or icoon("lijn:doos"), 56)
-                if info.get("tijdelijk"):
-                    shutil.rmtree(info["tijdelijk"], ignore_errors=True)
-                self.naam = naam
-                self.titel.setText(t(f"{naam} installeren?", f"Install {naam}?"))
-                self.uitleg_tekst.setText(t(
-                    "Dit is een Linux-programma van een website (AppImage). Met Installeren komt het in je startmenu, "
-                    "met zijn eigen naam en pictogram. Weghalen kan later in Instellingen > Mijn apps.\n\n"
-                    "Installeer alleen programma's die je vertrouwt. Kijk ook even in de Winkel: daar krijgt een app "
-                    "vanzelf updates.",
-                    "This is a Linux program from a website (AppImage). Install puts it in your start menu, with its "
-                    "own name and icon. You can remove it later in Settings > My apps.\n\n"
-                    "Only install programs you trust. Also have a look in the Store: apps from there get updates by "
-                    "themselves."))
+                self.titel.setText(t("{name} installeren?", "Install {name}?").format(name=naam))
+                self.uitleg_tekst.setText(t("Het programma komt in je startmenu. Installeer alleen programma's die je vertrouwt.",
+                                            "The program goes in the start menu. Only install programs you trust."))
                 self.hoofd.setText(t("Installeren", "Install"))
                 self.tweede.setText(t("Alleen openen", "Just open"))
                 self.hoofd.clicked.connect(self.installeren)
@@ -134,15 +169,8 @@ def venster(pad: Path) -> int:
             elif self.soort == "script":
                 zet_label_icoon(self.icoon, icoon("lijn:code"), 56)
                 self.titel.setText(t("Installatieprogramma openen?", "Open installer?"))
-                self.uitleg_tekst.setText(t(
-                    "Dit is een installatieprogramma voor Linux (een script). Het opent in een venster met tekst, "
-                    "waar je ziet wat het doet en vragen kunt beantwoorden. Sommige vragen om je wachtwoord.\n\n"
-                    "Installeer alleen programma's die je vertrouwt. Staat het programma in de Winkel, haal het dan "
-                    "liever daar: dan krijgt het vanzelf updates.",
-                    "This is an installer for Linux (a script). It opens in a text window, where you can see what it "
-                    "does and answer questions. Some ask for your password.\n\n"
-                    "Only install programs you trust. If the program is in the Store, get it there instead: then it "
-                    "gets updates by itself."))
+                self.uitleg_tekst.setText(t("Het opent in de Terminal. Installeer alleen programma's die je vertrouwt.",
+                                            "It opens in the Terminal. Only install programs you trust."))
                 self.hoofd.setText(t("Openen", "Open"))
                 self.tweede.setText(t("Kijk in de Winkel", "Look in the Store"))
                 self.hoofd.clicked.connect(self.script)
@@ -150,15 +178,50 @@ def venster(pad: Path) -> int:
             else:
                 zet_label_icoon(self.icoon, icoon("lijn:uitroep"), 56)
                 self.titel.setText(t("Dit programma kent BugOS niet", "BugOS does not know this program"))
-                self.uitleg_tekst.setText(t(
-                    "Dit is geen AppImage en geen installatieprogramma. Is de download misschien niet helemaal "
-                    "gelukt? Kijk anders in de Winkel of er een versie voor BugOS is.",
-                    "This is not an AppImage and not an installer. Maybe the download did not finish? Otherwise, "
-                    "check the Store for a BugOS version."))
+                self.uitleg_tekst.setText(t("Dit is geen AppImage en geen installatieprogramma. Misschien is de download niet helemaal gelukt.",
+                                            "This is not an AppImage and not an installer. Maybe the download did not finish."))
                 self.hoofd.setText(t("Kijk in de Winkel", "Look in the Store"))
                 self.hoofd.clicked.connect(lambda: (start("bugos-store"), self.close()))
                 self.tweede.hide()
                 self.sluit.setText(t("Sluiten", "Close"))
+            self.hoofd.setFocus()
+
+        # ------------------------------------------------------------------------------- work that can take a while
+        def _work(self, do, then, text: str) -> None:
+            """then(do(job)). text: what it does, for when that is not ready at once."""
+            self.job = job = Job(text)
+            for button in (self.hoofd, self.tweede, self.derde):
+                button.setEnabled(False)
+
+            def work():
+                try:
+                    return do(job)
+                finally:
+                    job.ended.set()
+
+            self.reader.ask(work, lambda out: self._ready(then, out), PATIENCE)
+            if self.job is not None:
+                self.melding.zet(text, "bezig")
+                self.clock.start()
+
+        def _ready(self, then, out) -> None:
+            self.job = None
+            self.clock.stop()
+            for button in (self.hoofd, self.tweede, self.derde):
+                button.setEnabled(True)
+            then(out)
+
+        def _look_at_job(self) -> None:
+            if silent.silent([pad], patience=PATIENCE):
+                self.melding.zet(waiting_text(), "bezig")
+            else:
+                self.melding.zet(self.job.text + (f" {min(100, 100 * self.job.done // self.size_)}%" if self.job.done and self.size_ else ""), "bezig")
+
+        def closeEvent(self, event) -> None:
+            if self.job is not None:
+                self.job.stopped = True
+                self.job.ended.wait(1)      # (it takes away what it made)
+            super().closeEvent(event)
 
         def why_not(self, reason: str) -> str:
             """The message for a reason from ai.installeer or ai.problem."""
@@ -171,6 +234,7 @@ def venster(pad: Path) -> int:
                                      "(x64 or amd64)."),
                 "incomplete": t("Dit bestand is kapot of niet helemaal gedownload. Download het opnieuw.",
                                 "This file is damaged or not fully downloaded. Download it again."),
+                "start": t("Openen lukte niet.", "Could not open it."),
             }.get(reason, t("Installeren lukte niet. Is de download helemaal gelukt?",
                             "Installing did not work. Did the download finish?"))
 
@@ -178,45 +242,54 @@ def venster(pad: Path) -> int:
             if self.geinstalleerd is not None:   # na het installeren is de hoofdknop 'Openen'
                 self._start(self.geinstalleerd["pad"])
                 return
-            for k in (self.hoofd, self.tweede, self.derde):
-                k.setEnabled(False)
-            self.melding.zet(t("Bezig met installeren…", "Installing…"), "bezig")
-            QApplication.processEvents()
-            gelukt, uit = ai.installeer(self.pad)
-            for k in (self.hoofd, self.tweede, self.derde):
-                k.setEnabled(True)
+            self._work(lambda job: ai.installeer(self.pad, job.at, job.stop), self._installed, t("Bezig met installeren…", "Installing…"))
+
+        def _installed(self, out) -> None:
+            gelukt, uit = out or (False, "mislukt")
             if not gelukt:
-                self.melding.zet(self.why_not(uit), "fout")
+                self._did_not_work(uit)
                 return
             self.geinstalleerd = uit
-            self.titel.setText(t(f"{uit['naam']} is geïnstalleerd", f"{uit['naam']} is installed"))
-            extra = t(" Het gedownloade bestand is meeverhuisd; je hoeft het niet te bewaren.",
-                      " The downloaded file has moved along; you do not need to keep it.") if uit["verplaatst"] else ""
-            self.melding.zet(t(f"Je vindt {uit['naam']} in het startmenu.", f"You can find {uit['naam']} in the "
-                               "start menu.") + extra, "goed")
+            self.titel.setText(t("{name} is geïnstalleerd", "{name} is installed").format(name=uit["naam"]))
+            self.uitleg.hide()
+            self.melding.zet(t("Je vindt {name} in het startmenu.", "You can find {name} in the start menu.").format(name=uit["naam"])
+                             + (" " + t("De download is meeverhuisd.", "The download has moved along.") if uit["verplaatst"] else ""), "goed")
             self.hoofd.setText(t("Openen", "Open"))
             self.tweede.hide()
             self.derde.hide()
             self.sluit.setText(t("Sluiten", "Close"))
 
+        def _did_not_work(self, reason: str) -> None:
+            """The message for a reason; one that is on a drive that is gone by now is not damaged."""
+            away = silent.silent([pad])
+            self.melding.zet(silent_text(away) if away else self.why_not(reason), "fout")
+
         def openen(self) -> None:
-            if reason := ai.problem(self.pad):
-                self.melding.zet(self.why_not(reason), "fout")
-            else:
-                self._start(self.pad)
+            def do(job: Job) -> str:
+                if reason := ai.problem(pad):
+                    return reason
+                try:
+                    return "" if ai.start(pad, None, job.at, job.stop) else "start"
+                except ai.Stopped:
+                    return "stopped"
+                except OSError as e:
+                    return "geen-ruimte" if e.errno == errno.ENOSPC else "start"
+
+            self._work(do, lambda reason: self._did_not_work(reason or "start") if reason != "" else self.close(),
+                       t("Bezig met openen…", "Opening…"))
 
         def _start(self, program: Path) -> None:
             if ai.start(program):
                 self.close()
             else:
-                self.melding.zet(t("Openen lukte niet.", "Could not open it."), "fout")
+                self.melding.zet(self.why_not("start"), "fout")
 
         def script(self) -> None:
             try:
                 subprocess.Popen(ai.script_opdracht(self.pad), start_new_session=True)
                 self.close()
             except OSError:
-                self.melding.zet(t("Openen lukte niet.", "Could not open it."), "fout")
+                self.melding.zet(self.why_not("start"), "fout")
 
         def quarantaine(self) -> None:
             start("bugos-quarantaine", "--venster", str(self.pad))
@@ -239,7 +312,7 @@ def venster(pad: Path) -> int:
         if keuze["waarde"] != "fallback":
             return 0
     w = Venster()
-    QTimer.singleShot(0, w.hoofd.setFocus)
+    QTimer.singleShot(0, w, w.hoofd.setFocus)
     return uitvoeren(app, w)
 
 
@@ -249,8 +322,8 @@ def main(args: list[str]) -> int:
         return 0
     if args and args[0] in ("start", "installeer", "lijst", "verwijder"):
         return cli(args)
-    if len(args) == 1 and Path(args[0]).is_file():
-        return venster(Path(args[0]).resolve())
+    if len(args) == 1 and silent.ask(args[0], os.path.isfile) is not False:
+        return venster(silent.real(args[0]))
     print(GEBRUIK, file=sys.stderr)
     return 2
 

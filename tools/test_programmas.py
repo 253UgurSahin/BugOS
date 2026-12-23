@@ -19,6 +19,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
 from __future__ import annotations
 
 import configparser
+import errno
 import importlib.machinery
 import importlib.util
 import os
@@ -335,12 +336,27 @@ app = bugos_ui.maak_app("bugos-programmas-test", "bugos-programmas-test", ["test
 stap = {}
 
 
+def until(ready, for_: float = 20) -> bool:
+    end = time.monotonic() + for_
+    while not ready() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    return bool(ready())
+
+
 def doe(w) -> int:
     w.show()
     app.processEvents()
+    until(lambda: getattr(w, "soort", True))      # (the AppImage window reads its file in a thread)
     stap["f"](w)
     w.close()
     return 0
+
+
+def press(w, button) -> None:
+    """Click it, and wait until what it does is ready."""
+    button.click()
+    until(lambda: getattr(w, "job", None) is None)
 
 
 bugos_ui.uitvoeren = lambda _a, w: doe(w)
@@ -381,7 +397,7 @@ if echt:
               f"venster: AppImage herkend, de naam uit het programma ({w.titel.text()!r})")
         klopt("appimage gestart" not in log() and not os.access(tweede, os.X_OK),
               f"window: before you choose, the AppImage has not run and is not made executable ({log()!r})")
-        w.hoofd.click()
+        press(w, w.hoofd)
         klopt(w.geinstalleerd is not None and w.melding.soort == "goed" and "startmenu" in w.melding.tekst.text()
               and w.hoofd.text() == "Openen", f"venster: Installeren, en dan 'staat in je startmenu' ({w.melding.tekst.text()!r})")
 
@@ -390,7 +406,7 @@ if echt:
 
     # The program disappeared, or cannot start after all: Open says so instead of closing the window (B043).
     def step_open_fails(w):
-        w.hoofd.click()
+        press(w, w.hoofd)
         Path(w.geinstalleerd["pad"]).unlink()
         w.hoofd.click()
         klopt(w.isVisible() and (w.melding.soort, w.melding.tekst.text()) == ("fout", "Openen lukte niet."),
@@ -401,7 +417,7 @@ if echt:
     venster_ai.venster(tweede)
 
 def step_disk_full(w):
-    w.hoofd.click()
+    press(w, w.hoofd)
     klopt((w.melding.soort, w.melding.tekst.text()) == ("fout", "Je computer is vol. Maak eerst ruimte en probeer het dan "
                                                                 "nog eens.") and w.hoofd.isEnabled(),
           f"window: the disk is full: it says so, and you can try again ({w.melding.tekst.text()!r})")
@@ -416,7 +432,7 @@ for file, reason in ((arm, "andere processor"), (half, "kapot of niet helemaal g
     def step_refused(w):
         for button in (w.hoofd, w.tweede):   # Install, Just open
             w.melding.zet("")
-            button.click()
+            press(w, button)
             klopt(w.isVisible() and w.geinstalleerd is None and w.melding.soort == "fout" and reason in w.melding.tekst.text(),
                   f"window: {file.name}, {button.text()}: says what is wrong ({w.melding.tekst.text()!r})")
 
@@ -460,6 +476,133 @@ def stap_onbekend(w):
 
 stap["f"] = stap_onbekend
 venster_ai.venster(elf)
+
+# B736: a big program from a USB stick, and a network drive that is off. The window stood still until the copy was there (a minute is nothing
+# special), or did not come at all.
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+big = TMP / "Big-1.0.AppImage"
+big.write_bytes(appimage_header() + bytes(20 << 20))
+ai.RUN_FROM = str(TMP / "var-tmp")
+Path(ai.RUN_FROM).mkdir()
+told: list[int] = []
+got = ai.installeer(big, told.append)
+klopt(got[0] and told == sorted(told) and told[-1] == big.stat().st_size and len(told) > 3 and big.exists(), f"B736: it says how far the copy is ({told})")
+ai.verwijder("big")
+(ai.apps_map() / ".nieuw-999999999.AppImage").write_text("half")         # (of an installation that was cut off)
+got = ai.installeer(big, None, lambda: True)
+klopt(got == (False, "stopped") and big.exists() and not left_behind() and not [a for a in ai.lijst() if a["id"] == "big"],
+      f"B736: it can be stopped, and nothing of it stays ({got}, {left_behind()})")
+maak_uitvoerbaar, ai.maak_uitvoerbaar = ai.maak_uitvoerbaar, lambda path: path.name != big.name or ai.RUN_FROM in str(path) and maak_uitvoerbaar(path)
+big.chmod(0o644)
+old = Path(ai.RUN_FROM) / "bugos-appimage-run-old"
+old.mkdir()
+os.utime(old, (1, 1))
+Popen = subprocess.Popen
+subprocess.Popen = lambda command, **_k: told.append(command)
+klopt(ai.start(big, ["a"], told.append) and Path(told[-1][0]).is_relative_to(ai.RUN_FROM) and told[-1][1] == "a" and not old.exists()
+      and os.access(told[-1][0], os.X_OK), f"B736: one that cannot be made executable (a stick with FAT) runs from a copy on the disk ({told[-1]})")
+subprocess.Popen = Popen
+
+NAS = TMP / "nas"
+NAS.mkdir()
+shutil.copy(big, NAS / "Big-1.0.AppImage")
+drive = SilentDrive(NAS, TMP / "proc736")
+drive.start()
+drive.mount()
+silent.SLEEPS, sleeps = 0.8, silent.SLEEPS
+WAITS, SILENT = "Wachten op de schijf…", "'Big-1.0.AppImage' staat op een schijf die niet reageert."
+windows: list = []
+bugos_ui.uitvoeren = lambda _a, w: windows.append(w) or w.show() or 0
+_open = ai._copy
+hold = threading.Event()
+
+
+def slow_copy(source, to, progress, stop) -> None:
+    """A slow drive: half of it, and then nothing for a while."""
+    to.write_bytes(b"half")
+    progress(10 << 20)
+    hold.wait(20)
+    if stop():
+        raise ai.Stopped
+    _open(source, to, progress, stop)
+
+
+def message(w) -> tuple[str, str]:
+    return ("", "") if w.melding.isHidden() else (w.melding.soort, w.melding.tekst.text())
+
+
+drive.on.clear()
+drive.questions.clear()
+began = time.monotonic()
+klopt(venster_ai.main([str(NAS / "Big-1.0.AppImage")]) == 0 and windows, "B736: there is a window")
+w = windows.pop()
+took, first = time.monotonic() - began, (message(w), w.titel.text(), w.hoofd.isVisible(), w.sluit.isVisible())
+klopt(took < 1.5 and first == (("bezig", WAITS), "Big-1.0.AppImage", False, True) and until(lambda: message(w) == ("let_op", SILENT)) and not drive.questions,
+      f"B736: a program on a drive that does not answer: the window comes, and says so ({took:.1f} s, {first}, {message(w)}, asked {drive.questions})")
+drive.on.set()
+klopt(until(lambda: w.soort) and message(w) == ("", "") and w.titel.text() == "Big installeren?" and w.hoofd.isVisible() and w.hoofd.isEnabled(),
+      f"B736: and it goes on by itself when the drive answers ({w.titel.text()!r}, {message(w)})")
+
+ai._copy = slow_copy
+w.hoofd.click()
+first = message(w)
+klopt(first == ("bezig", "Bezig met installeren…") and not w.hoofd.isEnabled() and until(lambda: message(w)[1] == "Bezig met installeren… 49%"),
+      f"B736: a slow copy: the window goes on, and says how far it is ({first}, {message(w)})")
+drive.on.clear()
+klopt(until(lambda: message(w) == ("bezig", WAITS)) and not drive.questions, f"B736: the drive goes off halfway: it says what it waits for ({message(w)})")
+drive.on.set()
+hold.set()
+klopt(until(lambda: w.job is None) and w.titel.text() == "Big is geïnstalleerd" and message(w) == ("goed", "Je vindt Big in het startmenu."),
+      f"B736: and when it is back the program is installed ({w.titel.text()!r}, {message(w)})")
+w.close()
+ai.verwijder("big")
+
+hold.clear()
+venster_ai.venster(NAS / "Big-1.0.AppImage")
+w = windows.pop()
+w.hoofd.click()
+threading.Timer(0.3, hold.set).start()
+began = time.monotonic()
+w.close()
+took = time.monotonic() - began
+klopt(took < 1.5 and not left_behind() and not [a for a in ai.lijst() if a["id"] == "big"], f"B736: Cancel while it installs: nothing of it stays ({took:.1f} s, {left_behind()})")
+
+hold.clear()
+venster_ai.venster(NAS / "Big-1.0.AppImage")
+w = windows.pop()
+told.clear()
+subprocess.Popen = lambda command, **_k: told.append(command)
+w.tweede.click()
+first = message(w)
+hold.set()
+klopt(first == ("bezig", "Bezig met openen…") and until(lambda: not w.isVisible()) and told and Path(told[-1][0]).is_relative_to(ai.RUN_FROM),
+      f"B736: Just open: the same ({first}, {told})")
+subprocess.Popen = Popen
+
+
+def no_room(*_a) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def gone(*_a) -> None:
+    drive.error = errno.EHOSTDOWN
+    raise OSError(errno.EIO, "Input/output error")
+
+
+for ai._copy, answer in ((no_room, "Je computer is vol. Maak eerst ruimte en probeer het dan nog eens."), (gone, SILENT)):
+    venster_ai.venster(NAS / "Big-1.0.AppImage")
+    w = windows.pop()
+    for button in (w.hoofd, w.tweede):
+        press(w, button)
+        klopt(message(w) == ("fout", answer) and w.isVisible() and button.isEnabled(), f"B736: {button.text()}: why it did not work ({message(w)})")
+        drive.error = 0
+    w.close()
+ai._copy, ai.maak_uitvoerbaar, silent.SLEEPS = _open, maak_uitvoerbaar, sleeps
+drive.stop()
+bugos_ui.uitvoeren = lambda _a, w: doe(w)
+
 r = subprocess.run([sys.executable, str(kopie_ai), "lijst"], capture_output=True, text=True)
 klopt(r.returncode == 0 and (not echt or "org-voorbeeld-tekenen\tTekenen Pro NL" in r.stdout), f"terminal: lijst ({r.stdout!r})")
 r = subprocess.run([sys.executable, str(kopie_ai), "onzin"], capture_output=True, text=True)
