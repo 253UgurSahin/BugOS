@@ -14,6 +14,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+import bugos_files_silent as silent
 from bugos_base import fit_name, t
 
 
@@ -31,13 +32,18 @@ _APPS: dict[str, tuple[str, str] | None] = {}
 
 
 def lees_bureaublad(pad: Path) -> configparser.RawConfigParser | None:
-    c = configparser.RawConfigParser(strict=False, interpolation=None)
-    c.optionxform = str
-    try:
-        c.read(pad, encoding="utf-8")
-    except (configparser.Error, UnicodeDecodeError):
-        return None
-    return c if c.has_section("Desktop Entry") else None
+    """What this .desktop file says, or None: it is no good, or a shortcut to a drive that does not answer (B731)."""
+    def read(pad: Path) -> configparser.RawConfigParser | None:
+        c = configparser.RawConfigParser(strict=False, interpolation=None)
+        c.optionxform = str
+        try:
+            c.read(pad, encoding="utf-8")
+        except (configparser.Error, UnicodeDecodeError):
+            return None
+        return c if c.has_section("Desktop Entry") else None
+
+    found = silent.ask(pad, read)
+    return None if isinstance(found, OSError) else found
 
 
 def vertaald(sectie: configparser.SectionProxy, sleutel: str) -> str:
@@ -82,7 +88,7 @@ def app_info(app_id: str) -> tuple[str, str] | None:
     for naam in (app_id, app_id.lower()):
         for map_ in app_mappen():
             pad = map_ / f"{naam}.desktop"
-            if pad.is_file():
+            if silent.is_file(pad):
                 c = lees_bureaublad(pad)
                 if c is not None:
                     s = c["Desktop Entry"]
@@ -161,7 +167,7 @@ def program_there(entry) -> bool:
     app = next((m.group() for m in map(_FLATPAK_ID.match, words[words.index("run") + 1:]) if m), "")
     roots = (Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "flatpak", Path("/var/lib/flatpak"))
     return (not app or any((r / "app" / app).is_dir() for r in roots)
-            or any((m / f"{app}.desktop").is_file() for m in app_mappen()))
+            or any(silent.is_file(m / f"{app}.desktop") for m in app_mappen()))
 
 
 def forget_startup(starter: str) -> None:

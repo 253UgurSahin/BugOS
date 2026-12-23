@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/lib/bugos/python")
 
+import bugos_files_silent as silent  # noqa: E402
 import bugos_quarantaine as q  # noqa: E402
 
 GEBRUIK = __doc__.split("Zonder --bewaar")[0]
@@ -801,14 +802,14 @@ def kiezer() -> int:
     return uitvoeren(app, Kiezer())
 
 
-def cannot_open(name: str) -> None:
+def cannot_open(name: str, why: str = "") -> None:
     """Started from an icon or a menu: say it in a window too."""
     from bugos_ui import maak_app, t  # noqa: I001  (bugos_shell needs bugos_ui to be there first)
     from bugos_shell import VraagDialoog
     from PySide6.QtWidgets import QApplication
     _app = QApplication.instance() or maak_app("bugos-quarantaine", "bugos-quarantaine", sys.argv)
     d = VraagDialoog(None, t("Kan niet in quarantaine openen", "Can't open in quarantine"),
-                     t("{name} werkt niet in quarantaine.", "{name} doesn't work in quarantine.").format(name=name),
+                     why or t("{name} werkt niet in quarantaine.", "{name} doesn't work in quarantine.").format(name=name),
                      t("Sluiten", "Close"))
     d.nee.hide()
     d.exec()
@@ -842,13 +843,18 @@ def main(args: list[str]) -> int:
         print(GEBRUIK, file=sys.stderr)
         return 2
     opties, wat, rest = gelezen
-    doel = q.bepaal_doel(wat, rest, taal())
+    why, doel = "", None
+    if "/" in wat and silent.no_answer(silent.ask(wat, patience=silent.ANSWER)):   # (on a network drive that is off)
+        from bugos_files_links import silent_text
+        why = silent_text([wat])
+    else:
+        doel = q.bepaal_doel(wat, rest, taal())
     modus = opties["modus"] or ("terminal" if sys.stdin.isatty() and sys.stdout.isatty() else "venster")
     if doel is None:
-        print(tt(f"Dit kan ik niet in quarantaine starten: {wat}", f"I cannot start this in quarantine: {wat}"),
+        print(why or tt(f"Dit kan ik niet in quarantaine starten: {wat}", f"I cannot start this in quarantine: {wat}"),
               file=sys.stderr)
         if modus == "venster":
-            cannot_open(Path(wat).name)
+            cannot_open(Path(wat).name, why)
         return 2
     if modus == "terminal":
         return in_terminal(opties, doel)

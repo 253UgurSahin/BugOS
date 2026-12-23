@@ -647,6 +647,35 @@ uitkomst["stap"] = stap_kiezer
 bugos_ui.start = lambda *a: _gestart.append(a) or True
 venster_mod.kiezer()
 
+# B731: an app in Start whose starter is a shortcut to a network drive that is off. The window reads all starters before it shows, so it never
+# came. The same for a program on such a drive.
+import bugos_base  # noqa: E402
+import bugos_desktop  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+
+_nas = TMP / "nas"
+_nas.mkdir()
+shutil.copy(_apps / "org.voorbeeld.Teken.desktop", _nas / "there.desktop")
+shutil.copy(exe, _nas / "setup.exe")
+(_apps / "linked.desktop").symlink_to(_nas / "there.desktop")
+_drive = SilentDrive(_nas, TMP / "proc731")
+_drive.start()
+_drive.mount()
+_seen = []
+for _on in (True, False):
+    (_drive.on.set if _on else _drive.on.clear)()
+    bugos_desktop._APPS.clear()
+    _seen.append((len(q.apps_om_te_proberen()), bugos_desktop.app_info("linked") is not None))
+klopt(_seen == [(2, True), (1, False)] and not _drive.questions,
+      f"B731: the list of apps without the one whose starter does not answer ({_seen}, asked {_drive.questions})")
+_told, venster_mod.cannot_open = [], lambda *a: _told.append(a)
+_code = venster_mod.main(["--venster", str(_nas / "setup.exe")])
+_drive.stop()
+(_apps / "linked.desktop").unlink()
+klopt(_code == 2 and _told == [("setup.exe", bugos_base.t("'setup.exe' staat op een schijf die niet reageert.",
+                                                            "'setup.exe' is on a drive that is not responding."))] and not _drive.questions,
+      f"B731: a program on a drive that does not answer: the window says why ({_told}, asked {_drive.questions})")
+
 # ------------------------------------------------------------------------------------------- Bestanden, startmenu
 import bugos_files_bewerken as fb  # noqa: E402
 

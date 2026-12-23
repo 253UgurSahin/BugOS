@@ -28,11 +28,13 @@ os.environ.update(HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / ".config"), XDG_DATA_
 sys.path.insert(0, str(PY))
 
 import bugos_files_kolommen as columns  # noqa: E402
+import bugos_files_silent as silent  # noqa: E402
 import bugos_files_tegels as tiles  # noqa: E402
 import bugos_fotos as fo  # noqa: E402
 import bugos_picture_reader  # noqa: E402
 import bugos_pictures as bp  # noqa: E402
 import hostile_pictures as hostile  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
 from PySide6.QtCore import QSize  # noqa: E402
 from PySide6.QtGui import QColor, QColorSpace, QIcon, QImage, QImageReader, QImageWriter, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -397,6 +399,33 @@ check(not none, f"no icon when there is none ({none})")
 way_around = f"/usr/..{put('slow-icon.svg', hostile.svg())}"
 (got, took), (again, took_2) = (timed(lambda: bp.icon(n).pixmap(48, 48)) for n in (TMP / "slow-icon.svg", way_around))   # noqa: B023
 check(got.isNull() and again.isNull() and took < 8 and took_2 < 0.5, f"and one that never ends is given up, once ({took:.1f}, {took_2:.1f} s)")
+
+# B731: an app with its icon on a network drive that is off. The window of Quarantine, with all apps in it, never came. And a photo that was
+# read before you asked for it, on a drive that went off since.
+nas = TMP / "nas"
+nas.mkdir()
+for name in ("on.svg", "off.svg"):
+    put(f"nas/{name}", hostile.svg(1))
+photos = bp.Viewer(make)
+photos.ahead(put("nas/photo.png", b"1"))
+until(lambda: photos._jobs[str(nas / "photo.png")].done.is_set(), 5)
+drive = SilentDrive(nas, TMP / "proc731")
+drive.start()
+drive.mount()
+drive.on.set()
+there = bp.icon(nas / "on.svg").pixmap(48, 48).toImage().pixelColor(5, 5)
+drive.on.clear()
+none = bp.icon(nas / "off.svg").isNull(), bp.icon(nas / "on.svg").isNull()
+kept = bp._icons[str(nas / "on.svg")][1]
+other, early = kept.pixmap(32, 32).toImage(), photos.get(nas / "photo.png")
+asked = list(drive.questions)
+drive.stop()
+until(lambda: not silent._open, 5)
+back = kept.pixmap(32, 32).toImage().pixelColor(3, 3), bp.icon(nas / "off.svg").pixmap(48, 48).toImage().pixelColor(5, 5)
+photos.close()
+check(there == QColor("red") and none == (True, True) and other.pixelColor(3, 3) != there and early == "photo.png" and not asked
+      and back == (there, there), f"B731: no icon from a drive that does not answer, until it is back; and the photo that was read already "
+      f"({there.name()}, {none}, {early}, asked {asked}, {[c.name() for c in back]})")
 
 # An app brings its icon along, in a folder that belongs to the icon theme (a Flatpak has one). KDE finds it there, or Qt where there
 # is no KDE; a program that lets them read it stands still for ever, so this is another one. The system has its own icons, in blue.

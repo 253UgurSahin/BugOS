@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+import bugos_files_silent as silent
 from bugos_picture_reader import free, start
 from PySide6.QtCore import QObject, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColorSpace, QGuiApplication, QIcon, QIconEngine, QImage, QPainter, QPixmap
@@ -251,7 +252,7 @@ class Viewer(QObject):
         """What make() made of this picture; () when it went wrong. None: it takes longer than a moment, and then comes
         `there`. Other pictures do not go on."""
         path = str(path)
-        if path == self._early and path in self._jobs and self._jobs[path].stamp != _stamp(path):
+        if path == self._early and path in self._jobs and silent.ask(path, lambda path: _stamp(path) != self._jobs[path].stamp):
             self._drop(path)   # another picture since
         self._early = ""
         if path not in self._jobs or not self._jobs[path].done.is_set():
@@ -386,7 +387,9 @@ class _Icon(QIconEngine):
     def at(self, size: QSize) -> QIcon:
         side = math.ceil(max(1, size.width(), size.height()) * QGuiApplication.instance().devicePixelRatio())
         if side not in self.sizes:   # the window waits for it: that takes a few milliseconds, and the limit is short
-            image = read(self.path, side, side, ICON, drawings=True, limit=3)
+            image = silent.ask(self.path, lambda path: read(path, side, side, ICON, drawings=True, limit=3))
+            if image is None:   # (its drive does not answer: tried again the next time that it is drawn)
+                return QIcon.fromTheme("application-x-executable")
             self.sizes[side] = QIcon.fromTheme("application-x-executable") if image.isNull() else _as_kde(image)
         return self.sizes[side]
 
@@ -463,7 +466,8 @@ def _in_usr(theme: str) -> list[str]:
 
 
 def icon(name: str | Path) -> QIcon:
-    """The icon that a program asks for (Icon= in its .desktop file): a name in the icon theme, or a file. Empty: there is none."""
+    """The icon that a program asks for (Icon= in its .desktop file): a name in the icon theme, or a file. Empty: there is none, or its
+    drive does not answer."""
     name = path = str(name)
     if "/" not in name:
         apps = _from_apps()
@@ -479,7 +483,7 @@ def icon(name: str | Path) -> QIcon:
             return QIcon()
     if os.path.abspath(path).startswith("/usr/"):   # (our own)
         return QIcon(path)
-    stamp = _stamp(path)
+    stamp = silent.ask(path, _stamp)
     if stamp is None:
         return QIcon()
     if path not in _icons or _icons[path][0] != stamp:
