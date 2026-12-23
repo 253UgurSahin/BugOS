@@ -640,6 +640,9 @@ LaagVenster {
                 height: bureaublad.tileH
                 opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
                 readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
+                // In a contrast theme a name lies on the colour of the theme and not on the wallpaper, and a chosen icon is as solid
+                // as a chosen row.
+                readonly property var theme: bureaublad.r.o ? bureaublad.r.o.ck : null
                 // The one the keyboard is at. It has the focus, so a screen reader says its name.
                 readonly property bool huidig: pictogrammen.gekozen === fileName
                 onHuidigChanged: if (huidig) focus = true
@@ -660,8 +663,8 @@ LaagVenster {
                 Rectangle {
                     anchors.fill: parent
                     radius: 8
-                    color: pictogram.gekozen ? Qt.rgba(0.87, 0.18, 0.24, 0.35)
-                                             : (muis.containsMouse && pictogrammen.sleept === "" ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+                    color: pictogram.gekozen ? (pictogram.theme?.knopHoofd ?? Qt.rgba(0.87, 0.18, 0.24, 0.35))
+                           : (muis.containsMouse && pictogrammen.sleept === "" ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
                 }
                 Rectangle {   // the focus ring: white with a dark edge, for a light and a dark background
                     objectName: "bureaubladRing"
@@ -703,7 +706,15 @@ LaagVenster {
                                     ?.concat(String(parent.signColour).substring(1)) ?? ""
                     }
                 }
+                Rectangle {
+                    visible: pictogram.theme !== null && !pictogram.gekozen
+                    anchors.centerIn: naamTekst
+                    width: Math.min(naamTekst.width, naamTekst.contentWidth + 8); height: naamTekst.height + 2
+                    radius: 4
+                    color: pictogram.theme?.achter ?? "transparent"
+                }
                 Text {
+                    id: naamTekst
                     anchors.top: plaatje.bottom
                     anchors.topMargin: 4
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -714,8 +725,8 @@ LaagVenster {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    color: "white"
-                    style: Text.Outline
+                    color: (pictogram.gekozen ? pictogram.theme?.accentTekst : pictogram.theme?.tekst) ?? "white"
+                    style: pictogram.theme ? Text.Normal : Text.Outline
                     styleColor: Qt.rgba(0, 0, 0, 0.55)
                     font.pixelSize: Math.round(12 * bureaublad.r.schaal)
                 }

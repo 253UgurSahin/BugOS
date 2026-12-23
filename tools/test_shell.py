@@ -4230,6 +4230,17 @@ for _theme in ("aquatic", "desert", "dusk", "night-sky"):
     _badge = venster("bureaublad").findChild(QObject, "bureaubladSleepAantal")
     if (_much := strength(_badge.childItems()[0].property("color"), _badge.property("color"))) < 7:
         _weak.append(("desktop", "the number you drag", round(_much, 1)))
+    # B711: the name of an icon of the desktop lies on a solid colour, not on the wallpaper, and a chosen icon is one solid surface.
+    _icon = next(i for i in pictogrammen.childItems() if i.objectName().startswith("pictogram:"))
+    _name = next(c for c in _icon.childItems() if c.property("text"))
+    for _what, _chosen in (("the name of an icon", []), ("the icon that is chosen", [_icon.property("fileName")])):
+        pictogrammen.setProperty("selectie", _chosen)
+        wacht()
+        _surface = next((c for c in reversed(_icon.childItems()[:_icon.childItems().index(_name)])
+                         if c.isVisible() and isinstance(c.property("color"), QColor) and c.property("color").alphaF() == 1), None)
+        if _surface is None or strength(_name.property("color"), _surface.property("color")) < 7:
+            _weak.append(("desktop", _what, _name.property("color").name(), _surface and _surface.property("color").name()))
+    pictogrammen.setProperty("selectie", [])
     klopt(_seen > 80 and not _weak, f"{_theme}: every text of the shell is at least 7:1, every icon 4.5:1 "
                                     f"({_seen} of them; too weak: {_weak[:12]})")
     # B691: that soft surface is nearly the colour of the menu here, so the entry that you are on has a line around it too.
