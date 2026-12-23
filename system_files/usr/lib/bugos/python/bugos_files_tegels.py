@@ -31,7 +31,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
 )
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QFileSystemModel, QStyle, QStyledItemDelegate
 
 
 # ============================================================ voorbeelden ===
@@ -895,10 +895,10 @@ class Sorteerder(QSortFilterProxyModel):
             fa, fb = bron.split(a), bron.split(b)
             if fa is not None and fb is not None:
                 a, b, bron = fa, fb, bron.files
-        if hasattr(bron, "kind"):   # (a drive that does not answer stays among the folders: bugos_files_rows)
-            map_a, map_b = folder_look(bron.kind(a)), folder_look(bron.kind(b))
-        else:
+        if type(bron) is QFileSystemModel:   # (not hasattr: that took a fifth of the time of the whole sort)
             map_a, map_b = bron.isDir(a), bron.isDir(b)
+        else:                                # (a drive that does not answer stays among the folders: bugos_files_rows)
+            map_a, map_b = folder_look(bron.kind(a)), folder_look(bron.kind(b))
         if map_a != map_b:
             return map_a
         if self.omgekeerd:
