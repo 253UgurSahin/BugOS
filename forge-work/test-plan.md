@@ -1,6 +1,6 @@
 # Test plan: BugOS
 
-Build: 4232e4b  Date: 2026-12-23  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
+Build: dc41af4  Date: 2026-12-23  Profile: static (website) + bootc OS image (shell, Settings, apps)  PWA: no
 Runs against: http://localhost:8080, the website of this folder; the OS parts in their own test harnesses, in the image itself (built from this branch the way build.yml does it), and in a virtual computer. scope.py: exit 0
 Served: python3 -m http.server 8080 on http://localhost:8080, from this folder (website/), branch ccr-868b04ff-9pisl5 (theirs: main); no service worker
 
@@ -72,9 +72,9 @@ on a virtual disk and started. The numbers are the bugs that came out, all repai
 | --- | --- | --- | --- | --- | --- |
 | C-01 | the whole CI list | regression | 148 commands of build.yml | unit | pass, here and on GitHub (all 142 steps, commit c09658d) |
 | C-02 | the image builds | regression | build.sh, `bootc container lint` | manual | pass: exit 0; lint 14 passed, 1 skipped, 3 warnings |
-| C-03 | the image is right | regression | tools/test_image.sh inside it | manual | on GitHub (commit c09658d) 474 good and 1 not: the limit on core files in test_pictures, that GitHub's container does not allow; no fault in BugOS, the test is right now (062caaa). The checks for B748 to B752 came later: good in the trial image, and they fail in the one before the repairs |
+| C-03 | the image is right | regression | tools/test_image.sh inside it | manual | on GitHub (commit c09658d) 474 good and 1 not: the limit on core files in test_pictures, that GitHub's container does not allow; no fault in BugOS, the test is right now (062caaa). Here, on the trial image with the newest files and the same limit: 479 good, and 2 not, the ones that guard B743: that trial image was built before that repair, and in GitHub's image both are good |
 | C-04 | the tests with the image's own Qt and Python | regression | test_shell, test_pdf, test_fotos, test_uitpakken, test_programmas, test_kiezer, test_terminal, test_plymouth, test_pictures, test_accessible_names, test_design_rules, test_print, test_teksteditor | unit | pass: 12 of 13 whole; five checks of test_shell do not fit there (two expect a computer without KDE, three read Qt's own flag for a movement that has ended), no fault in BugOS |
-| C-05 | the workflow on GitHub | regression | build.yml, by hand, on this branch | manual | c09658d: all 142 checks and the build good, the test in the image stopped on the point of C-03. Started again on 062caaa; what it says is in the Actions list of the project |
+| C-05 | the workflow on GitHub | regression | build.yml, by hand, on this branch | manual | fail B753, B754 (the list of changes that this workflow makes), fixed. c09658d: all 142 checks and the build good, the test in the image stopped on the point of C-03. Started again on 062caaa; what it says is in the Actions list of the project |
 | V-01 | start the computer | VM | boot, sign-in screen, wrong and right password, desktop; sign out, and a new account for the first time | manual | fail B743, fixed, pass |
 | V-02 | the desktop | VM | Start, quick menu, notifications, the keys that Settings lists (not the three for games: overlay, clip, recording), windows left and right, the overview, a second desktop, lock and unlock, light and dark, a contrast theme | manual | fail B744 to B746, B748 to B752, fixed, pass |
 | V-03 | the apps | VM | Files, Settings, Store, Task Manager, Text editor, Photos, PDF reader, Snipping tool | manual | pass |
@@ -98,7 +98,7 @@ on a virtual disk and started. The numbers are the bugs that came out, all repai
 
 auto: `e2e` (a Playwright spec), `unit` (the repo's own test scripts) or `manual`. result: `pass`, `fail B003` or `skipped: why`.
 
-O-01 to O-13 hold 543 of the 711 bugs. The others: 16 on the website, and 152 found while whole programs ran, in the real image, in the
+O-01 to O-13 hold 543 of the 713 bugs. The others: 16 on the website, and 154 found while whole programs ran, in the real image, in the
 virtual computer and while repairing.
 
 ## Not tested
@@ -122,8 +122,8 @@ virtual computer and while repairing.
 ## Result
 
 Cases: 89 of the website (e2e, three times each) and 25 of the operating system (C-01 to C-05, V-01 to V-04, O-01 to O-16); 0 fail now, 0 skipped
-Bugs (the counts `../forge-check/bugs.py` prints): 12 critical, 73 high, 346 medium, 301 low;
-0 open, 732 fixed, 0 wontfix (21 of them from the round of 21 December; 711 new, B022 to B752).
+Bugs (the counts `../forge-check/bugs.py` prints): 12 critical, 73 high, 347 medium, 302 low;
+0 open, 734 fixed, 0 wontfix (21 of them from the round of 21 December; 713 new, B022 to B754).
 `python3 ../forge-check/bugs.py forge-work/bugs.md`: exit 0.
 The walk, round r2: 3 routes, 18 pages; findings left: 0 high, 0 medium, 0 low.
 Slowest page: /nl.html at 1440 px, light: largest text or picture after 300 ms, nothing jumps (0), 367 kB in 10 requests; budget: the default; speed measured on the static files as served.

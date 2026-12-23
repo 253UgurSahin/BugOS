@@ -5947,6 +5947,24 @@ actual: KWin repeats the shortcut while the keys are down, and every repeat open
 evidence: tools/test_overview.py; in the virtual computer held for 3 seconds and then pressed six times: right every time.
 fixed in: 0cce177
 
+## B753 [medium] [fixed] What's new showed the numbers of the developers: "fix(B746): Win+D shows the desktop…"
+
+case: C-05   screen: Settings, Updates, "What's in the update" and "What's new in your version"   build: 6504753   browser: PySide6 6.11
+steps: 1. Build BugOS from this branch. 2. Open Settings, Updates on a computer that finds the update.
+expected: what changed, in words for the person who uses the computer; and how many more changes there are.
+actual: every line began with the kind and the number of the commit, reports and the website were in between, and of 725 changes it counted 200. Found before the update went out: it never reached a computer.
+evidence: tools/test_update_progress.py, five checks; the real list of this update read line by line, and the page looked at with it.
+fixed in: b34d820
+
+## B754 [low] [fixed] "Show all" under What's new held up Settings for two seconds
+
+case: C-05   screen: Settings, Updates   build: 6504753   browser: PySide6 6.11
+steps: 1. Have a version with a long list of changes (200 lines). 2. Press "Show all".
+expected: the list opens at once.
+actual: the window stood still for two seconds, and again with "Show less": every line made the whole page count again.
+evidence: tools/test_os_settings.py: 0.74 s and failing before, 0.05 s after; on the open page 1.9 s before, 0.06 s after.
+fixed in: dc41af4
+
 ## To check
 Seen in this round, small, and not repaired yet:
 - Photos writes "57 %" with a space in English.
