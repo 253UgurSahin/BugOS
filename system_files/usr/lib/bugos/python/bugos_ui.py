@@ -490,6 +490,9 @@ QPushButton#tekstlink:disabled {{ color: {k['text_off']}; }}
 QLineEdit {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px;
   font-size: 13px; selection-background-color: {k['accent']}; }}
 QLineEdit:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}
+/* The example text in an empty field. Without a colour of its own Qt paints it half as strong as what you type (B693). */
+QLineEdit, QTextEdit, QPlainTextEdit {{ placeholder-text-color: {k['tekst3']}; }}
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {{ placeholder-text-color: {k['text_off']}; }}
 
 QComboBox {{ background: {k['vlak']}; border: 1px solid {k['rand']}; border-radius: 8px; padding: 6px 10px; font-size: 13px; }}
 QComboBox[ring="true"], QComboBox:editable:focus {{ border: 2px solid {k['accent']}; padding: 5px 9px; }}

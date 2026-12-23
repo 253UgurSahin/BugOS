@@ -22,6 +22,7 @@
   J. What is off looks off, in every theme: each kind of control that BugOS has, on and off next to each other (B675).
   K. A drop-down list has an arrow, a long value does not lie under it, and the wheel is for the page around it (B676).
   L. You see which entry of a menu or of an open list you are on, also in the menus of KDE's programs (B691, B692).
+  M. You can read the example text in an empty field ("e.g. 1-3, 5"), and it is quieter than what you type (B693).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -975,6 +976,35 @@ for name in THEMES:
             for element in ("menuitem", "rmenuitem", "menubaritem", "rmenubaritem") for state in ("focused", "pressed", "toggled")
             for side in ("top", "bottom", "left", "right") for part in (f"{element} {state} {side}",)}
     check(min(seen.values()) >= least, f"{name}, KDE's programs: the same ({min(seen.values()):.2f}:1)")
+
+# --- M. The example text in an empty field (B693) ----------------------------------------------------------------------
+from PySide6.QtWidgets import QPlainTextEdit, QTextEdit  # noqa: E402
+
+
+def field_text(make, typed: bool, on: bool = True) -> float:
+    """The contrast of the text in this field: what you typed, or the example of an empty field."""
+    window, part, words = QWidget(), make(), "For example the pages 1-3, 5"
+    window.setObjectName("venster")
+    window.resize(260, 60)
+    part.setParent(window)
+    part.setGeometry(10, 10, 240, 40)
+    part.setPlaceholderText(words)
+    if typed:
+        (part.setText if isinstance(part, QLineEdit) else part.setPlainText)(words)
+    part.setEnabled(on)
+    picture = grab(window)
+    place = QRect(20, 14, 200, 28)
+    return mark_on(picture, pixels(picture, place).most_common(1)[0][0], place)
+
+
+for name in THEMES:
+    set_theme(name)
+    seen = {kind: (field_text(make, False), field_text(make, True), field_text(make, False, on=False)) for kind, make in (
+        ("a line", QLineEdit), ("a search field", lambda: bugos_pages.Zoekveld("Search")), ("a page", QPlainTextEdit), ("notes", QTextEdit))}
+    least = 7 if name in bugos_ui.CONTRAST_THEMES else 4.5
+    check(all(example >= least and typed >= 1.1 * example and off >= 2.5 for example, typed, off in seen.values()),
+          f"{name}: you can read the example text in an empty field, and it is quieter than what you type (example, typed, example when the "
+          f"field is off: {({kind: tuple(round(v, 1) for v in values) for kind, values in seen.items()})})")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")
