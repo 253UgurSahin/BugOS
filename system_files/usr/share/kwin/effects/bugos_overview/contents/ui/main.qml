@@ -31,7 +31,21 @@ KWin.SceneEffect {
 
     readonly property color accent: "#DE2F3E"
 
-    function toggle() { effect.visible = !effect.visible }
+    // KWin sends a shortcut again and again while its key is down: open or close only once, until the key goes up (B752). The open
+    // overview sees that. A closed one does not: then it has gone up when no shortcut came for longer than the longest repeat
+    // delay in Settings > Keyboard (1 second).
+    property bool keyDown: false
+    readonly property Timer quiet: Timer { interval: 1200; onTriggered: effect.keyDown = false }
+    property int views: 0        // on the screen now: none when KWin did not start the effect, because another one was open
+    function toggle() {
+        if (!keyDown) {
+            const open = effect.visible && views > 0;
+            effect.visible = false;
+            effect.visible = !open;
+        }
+        keyDown = true;
+        quiet.restart();
+    }
 
     // Lay out windows (sizes: [{w, h}], or null for a window that is not shown) in rows inside a box of width x
     // height. Tries every number of rows, fills each row up to its share of the total width-to-height ratio, never
@@ -157,7 +171,9 @@ KWin.SceneEffect {
         property var places: []
         property var pointer: null       // where the mouse was last
         opacity: 0
-        Component.onCompleted: opacity = 1
+        Component.onCompleted: { opacity = 1; effect.views++; }
+        Component.onDestruction: effect.views--
+        Keys.onReleased: effect.keyDown = false
         // 160 ms, and nothing with Animation effects off (Settings > Accessibility): longDuration follows that setting.
         Behavior on opacity { NumberAnimation { duration: Math.round(Kirigami.Units.longDuration * 0.8); easing.type: Easing.OutCubic } }
 

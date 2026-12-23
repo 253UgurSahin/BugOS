@@ -279,8 +279,9 @@ QtObject {
             }
         }
     }
+    property bool refuse: false   // KWin does not start a SceneEffect while another full-screen effect runs
     onVisibleChanged: {
-        if (visible) {
+        if (visible && !refuse) {
             view = viewWindow.createObject(null);
         } else if (view) {
             Qt.callLater(v => v.destroy(), view);
@@ -552,6 +553,7 @@ def open_overview() -> QQuickWindow | None:
     if w:
         w.requestActivate()
         wait(lambda: w.isActive(), 2)
+        QTest.keyRelease(w, Qt.Key_W, Qt.KeyboardModifier.MetaModifier)     # (KWin keeps the press, the overview gets the release)
         QTest.qWait(50)
     return w
 
@@ -625,6 +627,33 @@ check(closed(), "then Escape closes the overview")
 open_overview()
 fake_dbus_qml.about_to_lock(engine)
 check(closed(), "the screen locks: the overview closes, or its picture stays on the screen instead of the lock screen (B750)")
+
+# KWin sends a shortcut again and again while its key is down (B752).
+task_view = LOG.shortcuts["BugOS Task View"][1]
+fire(task_view)
+win = view_window()
+win.requestActivate()
+wait(lambda: win.isActive(), 2)
+for _ in range(5):
+    fire(task_view)
+check(effect.property("visible") and view_window() is win, "hold Meta+Tab: the overview opens once and stays")
+QTest.keyRelease(win, Qt.Key_Tab, Qt.KeyboardModifier.MetaModifier)
+for _ in range(5):
+    fire(task_view)
+check(closed(), "let go and hold it again: it closes once and stays closed")
+QTest.qWait(1300)
+check(open_overview() is not None and effect.property("visible"), "a moment later the key opens it again")
+effect.setProperty("visible", False)
+closed()
+effect.setProperty("refuse", True)
+fire(task_view)
+QTest.qWait(1300)
+effect.setProperty("refuse", False)
+fire(task_view)
+check(wait(lambda: view_window() is not None), "KWin did not start it (another effect was open): the next press opens it")
+QTest.keyRelease(view_window(), Qt.Key_Tab, Qt.KeyboardModifier.MetaModifier)
+effect.setProperty("visible", False)
+closed()
 
 # 4. Mouse.
 win = open_overview()
