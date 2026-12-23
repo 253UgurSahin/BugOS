@@ -481,7 +481,7 @@ class Muziek(QWidget):
             else:
                 self._toon_nu(None)
             self.toon("nummers")
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)     # (Tab goes past the window itself: nothing would show it)
         self.setFocus()             # space plays and pauses; the menu button does not start with a focus ring
         self.zoek_muziek()
 

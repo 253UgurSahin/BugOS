@@ -476,7 +476,7 @@ class Rekenmachine(QWidget):
         self.resize(bugos_ui.px(580 if self.inst["wetenschappelijk"] else 360), bugos_ui.px(620))
         self.zet_graden(self.inst["graden"], bewaar=False)
         self.zet_geschiedenis(self.inst["strook"], bewaar=False)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)     # (Tab goes past the window itself: nothing would show it)
         self.setFocus()                      # the keyboard belongs to the sum, not to the menu button
         self.bij()
 

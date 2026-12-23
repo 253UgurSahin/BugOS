@@ -205,6 +205,8 @@ def blind_stops(top) -> tuple[list[tuple[str, str]], list]:
     from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QApplication, QLineEdit,
                                    QPlainTextEdit, QScrollArea, QTabBar, QTextEdit, QWidget)
     blind, looked = [], []
+    if top.focusPolicy() & Qt.FocusPolicy.TabFocus:     # B704: the window itself, and nothing can show that
+        blind.append(("the window itself", type(top).__name__))
     top.activateWindow()
     QApplication.processEvents()
     for w in top.findChildren(QWidget):
