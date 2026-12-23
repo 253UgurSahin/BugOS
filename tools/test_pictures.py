@@ -36,7 +36,7 @@ import bugos_picture_reader  # noqa: E402
 import bugos_pictures as bp  # noqa: E402
 import hostile_pictures as hostile  # noqa: E402
 from fake_silent_drive import SilentDrive  # noqa: E402
-from PySide6.QtCore import QSize  # noqa: E402
+from PySide6.QtCore import QLibraryInfo, QSize  # noqa: E402
 from PySide6.QtGui import QColor, QColorSpace, QIcon, QImage, QImageReader, QImageWriter, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -137,6 +137,23 @@ for name, path in SAMPLES.items():
         if plain.isNull() or got != plain or details(got) != details(plain):
             differs[name, way] = details(got), details(plain)
 check(not differs, f"a photo is the same as Qt reads it itself: pixels, colours, size on paper, texts ({differs}; {', '.join(SAMPLES)})")
+# A TGA without a name (the cover in a song) starts as a mouse cursor does, and Qt takes the first plugin that says yes. Which one that
+# is depends on the order of the files in a folder: another one in each image, and by name on a real computer (B756).
+tga = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 0, 30, 0, 24, 0x20]) + b"\x10\x20\xc0" * 40 * 30 + bytes(8) + b"TRUEVISION-XFILE.\0"
+plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath)) / "imageformats"
+seen = {}
+for first in ("libqico.so", "libqtga.so"):
+    (TMP / first / "imageformats").mkdir(parents=True)
+    (TMP / first / "imageformats" / first).symlink_to(plugins / first)
+    os.environ["QT_PLUGIN_PATH"] = str(TMP / first)
+    while bp.free:
+        bp._end(bp.free.pop())
+    got = bp.look(tga)
+    seen[first] = (got.kind, got.width, got.height, got.image.pixelColor(5, 5).name() if not got.image.isNull() else "")
+del os.environ["QT_PLUGIN_PATH"]
+while bp.free:
+    bp._end(bp.free.pop())
+check(set(seen.values()) == {("tga", 40, 30, "#c02010")}, f"B756: a TGA without a name is read whichever plugin Qt asks first ({seen})")
 side, film = bp.look(SAMPLES["from the side"]), bp.look(put("film.gif", hostile.gif(3, 40)), how=bp.FACTS)
 check(side.image.size() == QSize(60, 90) and side[1:7] == ("jpeg", 90, 60, 90 * 60 * 4 / 2**20, 1, False),
       f"a photo that was made with the phone on its side stands upright ({side})")
@@ -515,7 +532,7 @@ OURS = {
     "bin/bugos-settings": ["QIcon.fromTheme(c.icon)"],                        # KDE's own pages
     "bin/bugos-videos": ["QPixmap(jpg)"],                                     # the program that makes the previews wrote it
     "lib/bugos/python/bugos_pages.py": ["QIcon(str(pad))", "QImageReader(pad)", "QPixmap(achtergrond_pad())"],   # our logo and background
-    "lib/bugos/python/bugos_picture_reader.py": ["QImageReader(path)"],                                          # with its limits
+    "lib/bugos/python/bugos_picture_reader.py": ["QImageReader(path)", "QImageReader(path, b'tga')"],            # with its limits
     "lib/bugos/python/bugos_pictures.py": ["QIcon(path)", "QIcon.fromTheme(one)"],                               # icon()
     "lib/bugos/python/bugos_settings_advanced.py": ["QIcon.fromTheme(m.icon)"],                                  # KDE's own pages
     "lib/bugos/python/bugos_settings_scherm.py":                                                                 # our backgrounds

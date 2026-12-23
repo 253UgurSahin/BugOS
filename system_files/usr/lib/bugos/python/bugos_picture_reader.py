@@ -107,6 +107,13 @@ def main() -> None:
             if os.path.isfile(path):                    # (not a pipe: Qt would wait until somebody writes in it)
                 found = QImageReader(path)
                 kind = bytes(found.format().data()).decode()
+                if kind in ("cur", "ico") and not found.imageCount():
+                    # Without a name a TGA starts as a cursor does (one with no pictures in it), and which of the two Qt asks
+                    # first depends on the order of the files of its plugins.
+                    tga = QImageReader(path, b"tga")
+                    tga.setAutoDetectImageFormat(False)
+                    if tga.canRead():
+                        found, kind = tga, "tga"
                 if (kind in PIXELS or drawings and kind in DRAWINGS) and not (kind in ("jpeg", "jpg") and endless(path)):
                     found.setAutoTransform(True)
                     return found
