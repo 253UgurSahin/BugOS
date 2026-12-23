@@ -1590,8 +1590,8 @@ class Teksteditor(QWidget):
         menu bar: chosen, not opened. (setActiveAction would open a submenu such as View's Zoom right away; Down,
         the way a menu bar does it, only highlights it.)"""
         k = self.k_menu
-        k.setChecked(True)
-        menu.aboutToHide.connect(lambda: k.setChecked(False), Qt.ConnectionType.SingleShotConnection)
+        k.set_lit(True)
+        menu.aboutToHide.connect(lambda: k.set_lit(False), Qt.ConnectionType.SingleShotConnection)
         menu.popup(self.titlebar.mapToGlobal(QPoint(self.titlebar.left_zone.x() + k.x(),
                                                     self.titlebar.bar_height + bugos_ui.px(4))))
         QApplication.sendEvent(menu, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Down,

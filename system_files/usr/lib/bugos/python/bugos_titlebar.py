@@ -473,6 +473,7 @@ class BarButton(QAbstractButton):
         self.kind = kind
         self.overlay = False
         self._hover = False
+        self.lit = False       # see set_lit()
         # The glyph's line in logical px at scale 1 (None: TITLE_BAR glyph_line). A detailed 14 px glyph such as the
         # PDF reader's printer gets a thinner line, or its small gaps fill up (add_action(line=...)).
         self.line: float | None = None
@@ -513,6 +514,13 @@ class BarButton(QAbstractButton):
     def set_tip(self, tip: str) -> None:
         self.setToolTip(platte_tip(tip))
         self.setAccessibleName(tip)
+
+    def set_lit(self, on: bool) -> None:
+        """It looks chosen: the ≡ while its menu is open, the magnifier while there is a search. Not with setCheckable(): a screen
+        reader calls a button that can be on or off a check box (B705)."""
+        if on != self.lit:
+            self.lit = on
+            self.update()
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
         return self.size()
@@ -559,7 +567,7 @@ class BarButton(QAbstractButton):
             return k("knop_druk"), k("tekst")
         if self._hover:
             return k("knop_hover"), k("tekst")
-        if self.isChecked():
+        if self.lit or self.isChecked():
             # The open ≡ menu (step 2: knop_hover); a chosen toggle such as Files' grid view (step 3: knop).
             return k("knop_hover" if self.kind == "menu" else "knop"), k("tekst")
         if self.soft_on is not None:
@@ -622,14 +630,9 @@ class SearchButton(BarButton):
             self.setToolTip(self.field.toolTip() or t("Zoeken", "Search"))
         return False
 
-    def sync_lit(self) -> bool:
-        """Lit (checked, the 'on' tile) while the field holds a search. True: that changed."""
-        vol = bool(self.field.text())
-        if self.isChecked() == vol and self.isCheckable() == vol:
-            return False
-        self.setCheckable(vol)
-        self.setChecked(vol)
-        return True
+    def sync_lit(self) -> None:
+        """Lit (the 'on' tile) while the field holds a search."""
+        self.set_lit(bool(self.field.text()))
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -1662,16 +1665,15 @@ class TitleBar(QWidget):
         k = BarButton("menu", tip or t("Menu", "Menu"), "menu")
         k.ink = ink
         k.setObjectName("titlebar_menu")
-        k.setCheckable(True)
         k.menu_ = menu
 
         def open_menu() -> None:
             # Step 2: the menu opens 4 px under the bar, its left edge on the button's.
-            k.setChecked(True)
+            k.set_lit(True)
             menu.popup(self.mapToGlobal(QPoint(self.left_zone.x() + k.x(), self.bar_height + px(4))))
 
         k.clicked.connect(lambda _c=False: open_menu())
-        menu.aboutToHide.connect(lambda: k.setChecked(False))
+        menu.aboutToHide.connect(lambda: k.set_lit(False))
         self.menu_button = k
         self._left_add(k)
         return k

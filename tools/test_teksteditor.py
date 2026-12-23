@@ -465,11 +465,11 @@ QTest.qWait(30)
 _eerste = w.m_beeld.activeAction()
 _open = [m for m in w.findChildren(QMenu) if m.isVisible()]
 klopt(w.m_beeld.isVisible() and _eerste is not None and _eerste.menu() is not None and _open == [w.m_beeld]
-      and w.k_menu.isChecked(),
+      and w.k_menu.lit,
       f"Alt+L: View opens with Zoom chosen but its submenu closed ({[m.title() for m in _open]})")
 w.m_beeld.hide()
 QTest.qWait(20)
-klopt(not w.k_menu.isChecked(), "closing View lets go of ≡")
+klopt(not w.k_menu.lit, "closing View lets go of ≡")
 # The canvas (steps 3 and 3b) lays this bar out with its 4 px gap, also between the window buttons: 36 px apart.
 _xs = [k.mapTo(w, k.rect().topLeft()).x() for k in w.titlebar.window_buttons.buttons()]
 klopt(_xs[1] - _xs[0] == 36 and _xs[2] - _xs[1] == 36 and _xs[2] + 32 == w.width() - 6

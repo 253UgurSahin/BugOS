@@ -219,6 +219,10 @@ def child(theme: str, scale: str, lang: str) -> int:
     def hexs(c: QColor) -> str:
         return c.name().upper()
 
+    def called(w: QWidget) -> str:
+        """What a screen reader calls this widget: "Button", "CheckBox"."""
+        return QAccessible.queryAccessibleInterface(w).role().name
+
     def ink_rows(img, dpr, x0, y0, w, h, bg: QColor, tol: int = 40) -> dict[int, int]:
         """{device row: number of inked pixels} in a logical rect."""
         rows = {}
@@ -524,12 +528,17 @@ def child(theme: str, scale: str, lang: str) -> int:
     plekken = []
     oud_popup = QMenu.popup
     QMenu.popup = lambda self, pos, *_a: plekken.append(pos)
+    QApplication.sendEvent(k_menu, QEvent(QEvent.Type.Leave))
+    tiles = [k_menu.colours()[0]]
     k_menu.click()
-    check(plekken and plekken[0] == w.mapToGlobal(QPoint(8, H + 4)) and k_menu.isChecked(),
+    tiles.append(k_menu.colours()[0])
+    check(plekken and plekken[0] == w.mapToGlobal(QPoint(8, H + 4)) and tiles == [None, QColor(K["knop_hover"])],
           f"{tag} ≡ opens its menu 4 px under the bar at x=8, and looks pressed while open "
           f"({plekken[0] - w.mapToGlobal(QPoint(0, 0)) if plekken else None})")
+    said = called(k_menu)
     menu.aboutToHide.emit()
-    check(not k_menu.isChecked(), f"{tag} ≡ looks normal again when the menu closes")
+    check(k_menu.colours()[0] is None, f"{tag} ≡ looks normal again when the menu closes")
+    check(said == called(k_menu) == "Button", f"{tag} a screen reader calls ≡ a button, not a check box ({said}, {called(k_menu)})")
     QMenu.popup = oud_popup
 
     # Keyboard.
@@ -1284,8 +1293,8 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{getypt})")
     cs_.setFocus()
     wait(30)
-    check(bs_.search_state() == "folded" and veld.text() == "a" and k.isChecked() and bs_.left_zone.isVisible()
-          and bs_.back_button.isVisible(),
+    check(bs_.search_state() == "folded" and veld.text() == "a" and k.colours()[0] is not None and called(k) == "Button"
+          and bs_.left_zone.isVisible() and bs_.back_button.isVisible(),
           f"{tag} a field with a search folds when the focus leaves: Back and the title are back, the search stays "
           f"and the magnifier is lit ({bs_.search_state()}, {veld.text()!r})")
     k.click()
@@ -1295,7 +1304,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     veld.clear()
     cs_.setFocus()
     wait(30)
-    check(bs_.search_state() == "folded" and not k.isChecked(), f"{tag} the empty field folds when the focus leaves")
+    check(bs_.search_state() == "folded" and k.colours()[0] is None, f"{tag} the empty field folds when the focus leaves")
     sc = QShortcut(QKeySequence.StandardKey.Find, ws_, activated=veld.setFocus)
     QTest.keyClick(ws_, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
     wait(30)
@@ -1308,7 +1317,7 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{tag} wide again: the field is back in the bar with its search ({bs_.search_state()}, {veld.width()})")
     ws_.resize(200, 300)
     wait(30)
-    check(bs_.search_state() == "folded" and k.isChecked(),
+    check(bs_.search_state() == "folded" and k.lit,
           f"{tag} narrow again with a search: folded, the magnifier lit (knop) to show a search is on")
     # The focus stays in the field when the window gets too narrow for it (a resize, KWin tiling the window).
     veld.clear()
@@ -1372,12 +1381,12 @@ def child(theme: str, scale: str, lang: str) -> int:
     QTest.keyClicks(veld, "dns")
     QTest.keyClick(veld, Qt.Key.Key_Escape)
     wait(30)
-    check(bs_.search_state() == "folded" and veld.text() == "dns" and k.isChecked() and k.hasFocus(),
+    check(bs_.search_state() == "folded" and veld.text() == "dns" and k.lit and k.hasFocus(),
           f"{tag} Escape in the opened field folds it and keeps the search, the magnifier lit "
-          f"({bs_.search_state()}, {veld.text()!r}, lit {k.isChecked()})")
+          f"({bs_.search_state()}, {veld.text()!r}, lit {k.lit})")
     QTest.keyClick(k, Qt.Key.Key_Escape)
     wait(30)
-    check(bs_.search_state() == "folded" and veld.text() == "" and not k.isChecked() and getypt[-1:] == [""],
+    check(bs_.search_state() == "folded" and veld.text() == "" and not k.lit and getypt[-1:] == [""],
           f"{tag} a second Escape, on the folded magnifier, clears the search ({veld.text()!r})")
 
     # An app that clears (or fills) the field with its signals blocked (Files going to another folder, the Store
@@ -1388,12 +1397,12 @@ def child(theme: str, scale: str, lang: str) -> int:
 
     veld.setText("abc")
     wait(20)
-    check(k.isChecked() and lit_on_screen(), f"{tag} a folded field with a search: the magnifier is lit")
+    check(k.lit and lit_on_screen(), f"{tag} a folded field with a search: the magnifier is lit")
     veld.blockSignals(True)
     veld.clear()
     veld.blockSignals(False)
     wait(20)
-    check(not k.isChecked() and not lit_on_screen(),
+    check(not k.lit and not lit_on_screen(),
           f"{tag} cleared with its signals blocked: the magnifier is not lit any more")
     veld.blockSignals(True)
     QLineEdit.setText(veld, "xyz")     # (as C++ or a QLineEdit method would: no Python override in between)
@@ -1404,7 +1413,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     veld.blockSignals(False)
     check(not lit_on_screen(), f"{tag} emptied again behind its back: painted unlit")
     bs_._layout()
-    check(not k.isChecked(), f"{tag} ... and the bar's layout brings the checked state in line")
+    check(not k.lit, f"{tag} ... and the bar's layout brings the state in line")
 
     # The magnifier's tooltip follows the field's: Music and Videos set 'Search (Ctrl+F)' after set_search.
     veld.setToolTip("Search (Ctrl+F)")
