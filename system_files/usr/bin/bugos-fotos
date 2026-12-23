@@ -16,11 +16,13 @@ Jip-en-Janneke:
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
@@ -29,10 +31,13 @@ import bugos_picture_reader  # noqa: E402
 if __name__ == "__main__":
     bugos_picture_reader.prepare()   # (before Qt is here: then the photo does not have to wait for it)
 
+import bugos_files_silent as silent  # noqa: E402
 import bugos_fotos as fo  # noqa: E402
 import bugos_pictures  # noqa: E402
 import bugos_print_dialog  # noqa: E402
 import bugos_ui  # noqa: E402
+from bugos_files_links import silent_text, waiting_text  # noqa: E402
+from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
                       maak_app, platte_tip, ronde_knop, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
@@ -49,6 +54,7 @@ INSTELLINGEN = CONFIG / "fotos.json"
 STANDAARD = {"strook": True, "info": False}
 DUIM = 64   # de plaatjes in de strook onderin
 MOST = 1024   # MB for the pixels of a photo: one of 250 megapixels
+WRITING = 10.0   # seconds that a drive gets to take what is saved
 
 
 def podium_kleur() -> QColor:
@@ -388,13 +394,20 @@ class Beeld(QWidget):
 
 # ===================================================================================================== het venster
 
-def bestand_kenmerk(pad: Path) -> tuple | None:
+def bestand_kenmerk(pad: Path) -> tuple[int, int, int] | None:
     """What tells us a photo on disk changed: saving a rotation or a crop writes a new file (another inode)."""
     try:
         st = pad.stat()
     except OSError:
         return None
     return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+class Facts(NamedTuple):
+    """The file of a photo, as it was when it was read."""
+    mark: tuple[int, int, int] | None = None   # (bestand_kenmerk)
+    exif: fo.Exif = fo.Exif()
+    more: bool = False                         # (more_pictures)
 
 
 def in_screen_colours(img: QImage) -> QImage:
@@ -407,20 +420,23 @@ def in_screen_colours(img: QImage) -> QImage:
     return img if right.isNull() else right
 
 
-def whole_photo(pad: str, stopped: threading.Event) -> tuple[bugos_pictures.Found, QImage]:
+def whole_photo(pad: str, stopped: threading.Event) -> tuple[bugos_pictures.Found, QImage, Facts]:
     """This photo, and the same in the colours of the screen (bugos_pictures.Viewer calls this in a thread: a photo of 24
     megapixels takes a few hundred ms on an older laptop, and one that somebody made for it takes minutes)."""
+    mark, exif, more = bestand_kenmerk(Path(pad)), fo.Exif(), False   # (first: so another program that changes it meanwhile is noticed)
     found = bugos_pictures.look(pad, limit=60, most=MOST, stopped=stopped)
-    return found, in_screen_colours(found.image)
+    with contextlib.suppress(OSError):
+        more = more_pictures(Path(pad), found)
+        if os.path.splitext(pad)[1].lower() in fo.JPEG:
+            with open(pad, "rb") as f:
+                exif = fo.lees_exif(f.read(256 * 1024))
+    return found, in_screen_colours(found.image), Facts(mark, exif, more)
 
 
-def more_pictures(pad: Path) -> bool:
+def more_pictures(pad: Path, found: bugos_pictures.Found | None = None) -> bool:
     """Is there more in this file than the picture you see: the pages of a scan (TIFF), a PNG that moves? Qt writes only one picture, so
-    such a file is never written over: that would throw the others away."""
-    try:
-        return fo.moving_png(pad) or bugos_pictures.look(pad, how=bugos_pictures.FACTS).many != 1
-    except OSError:
-        return False
+    such a file is never written over: that would throw the others away. found: what bugos_pictures says about it."""
+    return fo.moving_png(pad) or (found or bugos_pictures.look(pad, how=bugos_pictures.FACTS)).many != 1
 
 
 def duim_beeld(pad: Path, stopped: threading.Event = bugos_pictures.NEVER) -> QImage:
@@ -447,16 +463,18 @@ class _Duim(QRunnable):
 
     @bugos_ui.thread_run(failed=lambda self: self.seinen.klaar.emit(self.i, str(self.pad), 0, QImage()))
     def run(self) -> None:
-        try:
-            stempel = self.pad.stat().st_mtime_ns
-        except OSError:
-            stempel = 0
+        found = silent.ask(self.pad)
+        if silent.no_answer(found):   # (asked again when its drive is back)
+            self.seinen.klaar.emit(self.i, str(self.pad), None, QImage())
+            return
+        stempel = 0 if isinstance(found, OSError) else found.st_mtime_ns
         self.seinen.klaar.emit(self.i, str(self.pad), stempel, duim_beeld(self.pad, self.stopped))
 
 
 class Fotos(QWidget):
     MOMENT = 0.5   # seconds that the window waits for a photo; after that it says that it is loading, and goes on
     achtergrond_klaar = Signal(bool)   # uit de draad die de achtergrond instelt (signalen gaan veilig over)
+    _drive_answers = Signal()
 
     def __init__(self, args: list[str]):
         super().__init__()
@@ -473,10 +491,19 @@ class Fotos(QWidget):
         self.beeld_img: QImage | None = None
         self.te_draaien = 0                      # kwartslagen rechtsom die nog bewaard moeten worden
         self.pad2: Path | None = None            # comparing: the photo on the right; None: not comparing
+        self._opening2 = False                   # and that one is not there yet
         self._syncing = False
         self._duimen: dict[str, tuple[int, QIcon]] = {}
         self._duim_rij: list[int] = []
-        self._kenmerk: tuple | None = None       # of the file as you see it: another one means that it was changed since
+        self.facts = Facts()                     # of the file as you see it: with another mark it was changed since
+        # A drive that can stop answering (a network drive, a phone): the window asks it nothing itself (B724).
+        self.reader = Reader(self)
+        self._asked: Path | None = None          # what you opened there: we do not know yet what it is
+        self._told = False                       # and the message about that one is on the screen
+        self._looking = False                    # a thread looks what is in the folder now
+        self._wait_klok = QTimer(self, interval=1000, timeout=self._still_waiting)
+        self._drive_answers.connect(self._drive_is_back, Qt.ConnectionType.QueuedConnection)
+        silent.listen(self._drive_answers.emit)
         # The photo that you look at, and the next one while you do (the way you go), so that the arrow key shows it at once.
         self._richting = 1
         self.opening = False                     # it takes longer than a moment: _photo_there shows it
@@ -667,11 +694,10 @@ class Fotos(QWidget):
         self.thema_veranderd()
         self._knoppen_bij()
 
+        self._toon_leeg()
         eerste = next((a for a in args if a and not a.startswith("-")), None)
         if eerste:
             self.open_pad(eerste)
-        else:
-            self._toon_leeg()
 
     # --------------------------------------------------------------------------------------------- opbouw
     def _maak_leeg(self) -> QWidget:
@@ -802,22 +828,116 @@ class Fotos(QWidget):
         if a.startswith("file://"):
             a = QUrl(a).toLocalFile()
         pad = Path(os.path.abspath(os.path.expanduser(a)))
-        if pad.is_dir():
-            lijst = fo.fotos_in_map(pad, self.extensies)
-            if not lijst:
-                self.melding(t(f"In '{pad.name}' staan geen foto's.", f"There are no photos in '{pad.name}'."), "let_op")
-                return False
-            pad = lijst[0]
-        if not pad.is_file():
-            self.melding(t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more)."), "let_op")
-            return False
-        self._volg_map(pad.parent)
-        self.lijst = fo.fotos_in_map(pad.parent, self.extensies)
-        if fo.plek_in(self.lijst, pad) < 0:
-            self.lijst.append(pad)           # een foto met een vreemde naam (zonder .jpg): toch laten zien
-        self._vul_strook()
-        self.toon(pad)
+
+        def look():
+            return silent.answer_of(lambda pad: fo.what_opens(pad, self.extensies), pad)
+
+        self._asked = pad
+        if not silent.drive_of(pad):
+            return self._open(pad, look())
+        self.reader.ask(look, lambda found: self._open(pad, found), PATIENCE)
+        if self._asked is not None:
+            self._wait_klok.start()
+            self._still_waiting()
         return True
+
+    def _open(self, pad: Path, found: tuple[Path | None, list[Path]] | OSError | None) -> bool:
+        if pad != self._asked:
+            return False   # (you opened another one since)
+        self._asked = None
+        if self._told:
+            self._told = False
+            self.melding("")
+        if found is None or isinstance(found, OSError):
+            self.melding(silent_text([pad]) if silent.no_answer(found) else
+                         t(f"'{pad.name}' is er niet (meer).", f"'{pad.name}' is not there (any more)."), "let_op")
+            return False
+        foto, lijst = found
+        if foto is None:
+            self.melding(t(f"In '{pad.name}' staan geen foto's.", f"There are no photos in '{pad.name}'."), "let_op")
+            return False
+        self._volg_map(foto.parent)
+        self.lijst = lijst
+        self._vul_strook()
+        self.toon(foto)
+        return True
+
+    # --------------------------------------------------------------------------------- a drive that can stop answering
+    def _still_waiting(self) -> None:
+        """What you opened is not there yet. Once a second: say why, and read it as soon as that is possible."""
+        if self._asked is not None:
+            silent.ask(self._asked)   # (so that it is known for how long that drive does not answer)
+            self._told = True
+            if silent.silent_for(self._asked) < silent.SLEEPS:
+                self.melding(waiting_text(), "bezig")
+            else:
+                self.melding(silent_text([self._asked]), "let_op")
+                if self.pad is not None:   # you go on with the photo that you have
+                    self._asked = None
+        for waits, viewer, pad, beeld, show in ((self.opening, self.photos, self.pad, self.beeld, self.toon),
+                                                (self._opening2, self.second, self.pad2, self.beeld2, self.show_second)):
+            if not waits:
+                continue
+            if viewer.has(pad) is None and not silent.no_answer(silent.ask(pad)):
+                show(pad)
+            elif (text := self._why_not_there(pad)) != beeld.melding:
+                beeld.zet_beeld(None, text)
+        if self._asked is None and not self.opening and not self._opening2:
+            self._wait_klok.stop()
+
+    def _why_not_there(self, pad: Path) -> str:
+        """What stands in the place of a photo that you wait for."""
+        found = silent.ask(pad)
+        if not silent.no_answer(found):
+            return t("Laden…", "Loading…")
+        return waiting_text() if 0 < silent.silent_for(pad) < silent.SLEEPS else silent_text([pad])
+
+    def _read(self, viewer: bugos_pictures.Viewer, pad: Path) -> tuple | None:
+        """This photo; () when it cannot be read, None when it is not there yet (see _still_waiting)."""
+        if not viewer.has(pad) and silent.no_answer(silent.ask(pad)):
+            return None
+        photo = viewer.get(pad, self.MOMENT)
+        if photo is not None and (not photo or photo[0].image.isNull()) and silent.no_answer(silent.ask(pad)):
+            return None   # (its drive went off while it was read)
+        return photo
+
+    def _drive_is_back(self) -> None:
+        if self._wait_klok.isActive():
+            self._still_waiting()
+        self._duimen_vragen()
+
+    @staticmethod
+    def _written(pad: Path, write):
+        """write(pad): what it gives, or the OSError. None: the drive of this photo does not answer."""
+        return None if silent.no_answer(silent.ask(pad)) else silent.ask(pad, write, patience=WRITING)
+
+    @staticmethod
+    def _reason(error: OSError | None) -> str:
+        return t("de schijf reageert niet", "the drive is not responding") if silent.no_answer(error) else str(error.strerror or error)
+
+    def _look_outside(self) -> None:
+        """You are back in this window: what is in the folder now? Nothing tells that about a network drive, where other computers
+        write too."""
+        if self.pad is None or self._looking or not silent.drive_of(self.pad):
+            return
+        pad, thumbs, self._looking = self.pad, {p: was for p, (was, _icon) in self._duimen.items()}, True
+
+        def look() -> tuple[list[Path], tuple | None, list[str]] | None:
+            if silent.no_answer(silent.answer_of(os.stat, pad.parent)):
+                return None   # (it says itself that it is gone: what you see stays)
+            photos = fo.fotos_in_map(pad.parent, self.extensies)
+            return photos, bestand_kenmerk(pad), [p for p, was in thumbs.items() if (bestand_kenmerk(Path(p)) or (was,))[0] != was]
+
+        def then(found) -> None:
+            self._looking = False
+            if found is None or pad != self.pad:
+                return
+            photos, mark, changed = found
+            for p in changed:
+                self._duimen.pop(p, None)
+            self._new_list(photos, mark)
+
+        self.reader.ask(look, then)
 
     def tweede_start(self, args: list[str]) -> None:
         eerste = next((a for a in args if a and not a.startswith("-")), None)
@@ -837,7 +957,7 @@ class Fotos(QWidget):
         oud = self.wachter.directories()
         if oud and oud != [str(map_)]:
             self.wachter.removePaths(oud)
-        if str(map_) not in self.wachter.directories():
+        if str(map_) not in self.wachter.directories() and not silent.drive_of(map_):   # (for those: _look_outside)
             self.wachter.addPath(str(map_))
 
     def _volg_foto(self) -> None:
@@ -845,15 +965,16 @@ class Fotos(QWidget):
         oud = [p for p in self.wachter.files() if p != str(self.pad)]
         if oud:
             self.wachter.removePaths(oud)
-        if self.pad is not None and str(self.pad) not in self.wachter.files():   # (a new file in its place ends the old watch)
-            self.wachter.addPath(str(self.pad))
+        if self.pad is not None and str(self.pad) not in self.wachter.files() and not silent.drive_of(self.pad):
+            self.wachter.addPath(str(self.pad))   # (a new file in its place ends the old watch)
 
     def _toon_leeg(self) -> None:
         self.end_compare()
         self.beeld.set_crop(None)
         self._stop_film()
         self.pad = None
-        self._kenmerk = None
+        self.facts = Facts()
+        self.opening = False
         self._volg_foto()
         self.beeld_img = None
         self.beeld.zet_beeld(None)
@@ -881,25 +1002,25 @@ class Fotos(QWidget):
         self._stop_film()
         self.pad = pad
         self._volg_foto()
-        self._kenmerk = bestand_kenmerk(pad)
         self.te_draaien = 0
         self.stapel.setCurrentWidget(self.beeldvak)
         self.beeld.setFocus()
         melding = ""
         pix = None
         self.beeld_img = None
-        self.opening = False
-        photo = self.photos.get(pad, self.MOMENT)
-        if photo is None:
-            self.opening = True
-            melding = t("Laden…", "Loading…")
+        photo = self._read(self.photos, pad)
+        self.opening = photo is None
+        self.facts = photo[2] if photo else Facts()
+        if self.opening:
+            melding = self._why_not_there(pad)
+            self._wait_klok.start()
         elif not photo or photo[0].image.isNull():
             melding = t(f"'{pad.name}' kan niet geopend worden. Misschien is de foto kapot, of kent BugOS dit soort "
                         "foto nog niet.",
                         f"'{pad.name}' cannot be opened. Maybe the photo is damaged, or BugOS does not know this kind "
                         "of photo yet.")
         else:
-            found, screen = photo
+            found, screen, _facts = photo
             pix = QPixmap.fromImage(screen)
             if found.moves:
                 self.film = bugos_pictures.Film(pad, MOST, self)
@@ -920,11 +1041,12 @@ class Fotos(QWidget):
         self._info_bij()
         self._knoppen_bij()
         i += self._richting if i >= 0 else 0
-        self.photos.ahead(self.lijst[i] if 0 <= i < len(self.lijst) else None)
+        self.photos.ahead(self.lijst[i] if 0 <= i < len(self.lijst) and not silent.silent_for(pad) else None)
 
     def _photo_there(self, pad: str) -> None:
         if self.opening and pad == str(self.pad):
             self.toon(self.pad)
+            self._bestand_klok.start()   # (it took a while: is it still the same?)
 
     def _second_there(self, pad: str) -> None:
         if pad == str(self.pad2):
@@ -1032,19 +1154,26 @@ class Fotos(QWidget):
     # --------------------------------------------------------------------------------------------- de map
     def herlees_map(self) -> None:
         """De map veranderde (een foto erbij, weg of hernoemd): de lijst en de strook bijwerken."""
-        if self.pad is None:
-            return
+        if self.pad is not None:
+            self._new_list(fo.fotos_in_map(self.pad.parent, self.extensies), bestand_kenmerk(self.pad))
+
+    def _new_list(self, lijst: list[Path], kenmerk: tuple | None) -> None:
+        """These are the photos in the folder now. kenmerk: of the photo that you see (None: it is gone)."""
         oud_plek = max(0, self.huidige_plek())
-        self.lijst = fo.fotos_in_map(self.pad.parent, self.extensies)
-        self._vul_strook()
-        if self.pad.exists() and fo.plek_in(self.lijst, self.pad) >= 0:
+        if kenmerk is not None and fo.plek_in(lijst, self.pad) < 0:
+            lijst = [*lijst, self.pad]   # (one with a strange name)
+        if lijst != self.lijst:
+            self.lijst = lijst
+            self._vul_strook()
+        if kenmerk is not None:
             i = fo.plek_in(self.lijst, self.pad)
             self.teller.set_text(t(f"{i + 1} van {len(self.lijst)}", f"{i + 1} of {len(self.lijst)}"))
             self.strook.blockSignals(True)
             self.strook.setCurrentRow(i)
             self.strook.blockSignals(False)
             self._knoppen_bij()
-            self._bestand_veranderd()
+            self._changed_since(kenmerk)
+            self._duimen_vragen()
         elif self.lijst:
             self.toon(self.lijst[min(oud_plek, len(self.lijst) - 1)])
         else:
@@ -1052,9 +1181,11 @@ class Fotos(QWidget):
 
     def _bestand_veranderd(self) -> None:
         """Did another program change the photo that you see? Then show it as it is now."""
-        if self.pad is None:
-            return
-        if bestand_kenmerk(self.pad) in (None, self._kenmerk):   # (gone: the folder says so too; or saved by Photos itself)
+        if self.pad is not None:
+            self._changed_since(silent.ask(self.pad, bestand_kenmerk))
+
+    def _changed_since(self, kenmerk: tuple | None) -> None:
+        if self.opening or kenmerk in (None, self.facts.mark):   # (gone: the folder says so too; or saved by Photos itself)
             self._volg_foto()
         elif self.beeld.crop is None:
             self._herlaad()
@@ -1109,7 +1240,7 @@ class Fotos(QWidget):
         if bewaard is None:
             return False
         try:
-            if bewaard[0] != p.stat().st_mtime_ns:
+            if not silent.drive_of(p) and bewaard[0] != p.stat().st_mtime_ns:
                 return False
         except OSError:
             return True
@@ -1129,8 +1260,11 @@ class Fotos(QWidget):
             self._duim_bezig = True
             self._duim_pool.start(_Duim(i, self.lijst[i], self._duim_seinen, self._duim_stopped))
 
-    def _duim_binnen(self, i: int, pad: str, stempel: int, img: QImage) -> None:
+    def _duim_binnen(self, i: int, pad: str, stempel: int | None, img: QImage) -> None:
         self._duim_bezig = False
+        if stempel is None:   # its drive does not answer
+            self._volgende_duim()
+            return
         doel = DUIM * 2
         if img.isNull():
             pm = QPixmap(doel, doel)
@@ -1177,36 +1311,39 @@ class Fotos(QWidget):
         pad = self.pad
         if not k or pad is None:
             return True
-        photo = Path(os.path.realpath(pad))   # opened through a shortcut: the photo itself, in the format that it has (B477)
-        zoals_getoond = bestand_kenmerk(pad) == self._kenmerk
-        try:
-            gedaan = False
-            soort = photo.suffix.lower()
-            if soort in fo.JPEG or (soort in fo.TIFF and not more_pictures(photo)):
-                data = photo.read_bytes()
-                nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
-                if nieuw is not None:
-                    fo.schrijf_veilig(photo, nieuw)
-                    gedaan = True
-            if not gedaan:
-                gedaan = self._schrijf_gedraaid(photo, k)
-            if not gedaan:
-                self.melding(t("Gedraaid, maar alleen op het scherm: dit soort foto kan BugOS niet opslaan.",
-                               "Rotated, but only on the screen: BugOS cannot save this kind of photo."), "let_op")
-                return False
-        except PermissionError:
+        done = self._written(pad, lambda pad: self._turn(pad, k))
+        if done is False:
+            self.melding(t("Gedraaid, maar alleen op het scherm: dit soort foto kan BugOS niet opslaan.",
+                           "Rotated, but only on the screen: BugOS cannot save this kind of photo."), "let_op")
+            return False
+        if isinstance(done, PermissionError):
             self.melding(t("Gedraaid, maar alleen op het scherm: deze foto mag je niet veranderen.",
                            "Rotated, but only on the screen: you may not change this photo."), "let_op")
             return False
-        except OSError as e:
-            self.melding(t(f"Gedraaid, maar opslaan lukte niet ({e.strerror or e}).",
-                           f"Rotated, but saving did not work ({e.strerror or e})."), "fout")
+        if done is None or isinstance(done, OSError):
+            self.melding(t("Gedraaid, maar opslaan lukte niet ({reason}).", "Rotated, but saving did not work ({reason}).").format(
+                reason=self._reason(done)), "fout")
             return False
-        if zoals_getoond:   # (if not, another program changed it meanwhile: then the new picture is still to be shown)
-            self._kenmerk = bestand_kenmerk(pad)
+        before, after = done
+        if before == self.facts.mark:   # (if not, another program changed it meanwhile: then the new picture is still to be shown)
+            self.facts = self.facts._replace(mark=after)
+            self._info_bij()
         self._duimen.pop(str(pad), None)
         self._duimen_vragen()
         return True
+
+    def _turn(self, pad: Path, k: int) -> tuple[tuple | None, tuple | None] | bool:
+        """Turn the photo in the file. False: not this kind. Else what the file was before it, and what it is now."""
+        photo = silent.real(pad)   # opened through a shortcut: the photo itself, in the format that it has (B477)
+        was = bestand_kenmerk(pad)
+        soort = photo.suffix.lower()
+        if soort in fo.JPEG or (soort in fo.TIFF and not more_pictures(photo)):
+            data = photo.read_bytes()
+            nieuw = fo.met_orientatie(data, fo.draai_orientatie(fo.lees_exif(data).orientatie, k))
+            if nieuw is not None:
+                fo.schrijf_veilig(photo, nieuw)
+                return was, bestand_kenmerk(pad)
+        return self._schrijf_gedraaid(photo, k) and (was, bestand_kenmerk(pad))
 
     def _schrijf_gedraaid(self, pad: Path, k: int) -> bool:
         """Geen JPEG (of een JPEG waarbij het getal niet kan): de foto echt gedraaid opnieuw opslaan."""
@@ -1306,7 +1443,7 @@ class Fotos(QWidget):
         self.beeld.crop_ratio = None
         self.beeld.set_crop((0.0, 0.0, float(self.beeld.pix.width()), float(self.beeld.pix.height())))
         self.crop_shapes["vrij"].setChecked(True)
-        self.k_crop_replace.setVisible(not more_pictures(self.pad))
+        self.k_crop_replace.setVisible(not self.facts.more)
         self.crop_size.setMinimumWidth(self.crop_size.sizeHint().width())     # (of the whole photo: the widest it gets)
         self._fit_crop_bar()
         self.beeld.passend_maken()
@@ -1344,7 +1481,7 @@ class Fotos(QWidget):
     def save_crop(self, replace: bool) -> bool:
         """Save what is inside the crop: as a copy next to it ('Holiday (cropped).jpg'), or in place of the photo.
         A JPEG keeps when it was taken and the camera (not the GPS position, not the old preview inside)."""
-        pad, crop, kenmerk = self.pad, self.beeld.crop, self._kenmerk
+        pad, crop, facts = self.pad, self.beeld.crop, self.facts
         if pad is None or crop is None or self.beeld.pix is None:
             return False
         img = self.beeld_img if self.beeld_img is not None else self.beeld.pix.toImage()
@@ -1353,8 +1490,8 @@ class Fotos(QWidget):
             self.melding(t("Sleep eerst aan de hoeken of randen: nu blijft de hele foto over.",
                            "First drag the corners or edges: now the whole photo stays."), "let_op")
             return False
-        soort = self._write_format(Path(os.path.realpath(pad)) if replace else pad)   # (of the photo, not of a shortcut to it)
-        if replace and (soort is None or more_pictures(pad)):
+        soort = self._write_format(silent.real(pad) if replace else pad)   # (of the photo, not of a shortcut to it)
+        if replace and (soort is None or facts.more):
             self.melding(t("Dit soort foto kan BugOS niet opslaan. Kies 'Opslaan als kopie' (als PNG).",
                            "BugOS cannot save this kind of photo. Choose 'Save as copy' (as PNG)."), "let_op")
             return False
@@ -1375,36 +1512,43 @@ class Fotos(QWidget):
                            f"Saving did not work ({writer.errorString()})."), "fout")
             return False
         data = bytes(buf.data())
-        if soort == "jpeg":
-            try:
-                with open(pad, "rb") as f:
-                    data = fo.with_camera_details(data, fo.camera_details(f.read(256 * 1024)))
-            except OSError:
-                pass
-        if replace and bestand_kenmerk(pad) not in (None, kenmerk):   # (also while the question was open)
+
+        def write(pad: Path) -> tuple[Path | None, list[Path]] | bool:
+            nieuw = data
+            if soort == "jpeg":
+                try:
+                    with open(pad, "rb") as f:
+                        nieuw = fo.with_camera_details(data, fo.camera_details(f.read(256 * 1024)))
+                except OSError:
+                    pass
+            if replace and bestand_kenmerk(pad) not in (None, facts.mark):   # (also while the question was open)
+                return False
+            if replace:
+                fo.schrijf_veilig(pad, nieuw)
+                return fo.what_opens(pad, self.extensies)
+            target = fo.cropped_name(pad if soort else pad.with_suffix(".png"))
+            fo.write_new(target, nieuw)
+            return fo.what_opens(target, self.extensies)
+
+        done = self._written(pad, write)
+        if done is False:
             self._herlaad_bijsnijden()
             return False
-        try:
-            if replace:
-                fo.schrijf_veilig(pad, data)
-                target = pad
-            else:
-                target = fo.cropped_name(pad if soort else pad.with_suffix(".png"))
-                fo.write_new(target, data)
-        except OSError as e:
-            self.melding(t(f"Opslaan lukte niet ({e.strerror or e}).", f"Saving did not work ({e.strerror or e})."),
-                         "fout")
+        if done is None or isinstance(done, OSError):
+            self._not_saved(done)
             return False
+        target, lijst = done
         self.cancel_crop()
         self._duimen.pop(str(target), None)
-        self.lijst = fo.fotos_in_map(target.parent, self.extensies)
-        if fo.plek_in(self.lijst, target) < 0:
-            self.lijst.append(target)
+        self.lijst = lijst
         self._vul_strook()
         self.toon(target)
         self.melding(t("Bijgesneden en opgeslagen." if replace else f"Opgeslagen als '{target.name}'.",
                        "Cropped and saved." if replace else f"Saved as '{target.name}'."), "goed")
         return True
+
+    def _not_saved(self, error: OSError | None) -> None:
+        self.melding(t("Opslaan lukte niet ({reason}).", "Saving did not work ({reason}).").format(reason=self._reason(error)), "fout")
 
     # --------------------------------------------------------------------------------------------- comparing
     def _make_compare_bar(self) -> QFrame:
@@ -1436,8 +1580,11 @@ class Fotos(QWidget):
     def show_second(self, pad: Path) -> None:
         """Comparing: this photo on the right (the arrow keys and the strip pick another one)."""
         self.pad2 = pad
-        photo = self.second.get(pad, self.MOMENT)
-        self.beeld2.zet_beeld(QPixmap.fromImage(photo[1]) if photo else None, t("Laden…", "Loading…") if photo is None else
+        photo = self._read(self.second, pad)
+        self._opening2 = photo is None
+        if self._opening2:
+            self._wait_klok.start()
+        self.beeld2.zet_beeld(QPixmap.fromImage(photo[1]) if photo else None, self._why_not_there(pad) if photo is None else
                               t(f"'{pad.name}' kan niet geopend worden.", f"'{pad.name}' cannot be opened."))
         self.beeld2.donker = self.beeld.donker
         self._sync_view(self.beeld, self.beeld2)
@@ -1455,6 +1602,7 @@ class Fotos(QWidget):
         if self.pad2 is None:
             return
         self.pad2 = None
+        self._opening2 = False
         self.second.stop()
         self.beeld2.hide()
         self.beeld2.zet_beeld(None)
@@ -1505,6 +1653,9 @@ class Fotos(QWidget):
             return
         self._draai_klok.stop()
         self.te_draaien = 0
+        if silent.no_answer(silent.ask(pad, patience=silent.ANSWER)):
+            self.melding(silent_text([pad]), "let_op")
+            return
         if not naar_prullenbak(pad):
             if not vraag_ja(self, t("Definitief verwijderen?", "Delete for good?"),
                             t("Hier is geen prullenbak (bijvoorbeeld op een USB-stick). Wil je de foto definitief "
@@ -1536,25 +1687,17 @@ class Fotos(QWidget):
         if pad is not None:
             waarden["naam"] = pad.name
             waarden["map"] = str(pad.parent).replace(str(Path.home()), "~", 1)
-            try:
-                waarden["grootte"] = fo.grootte_tekst(pad.stat().st_size)
-            except OSError:
-                pass
             if self.beeld.pix is not None:
                 b = self.beeld_img.width() if self.beeld_img is not None else self.beeld.pix.width()
                 h = self.beeld_img.height() if self.beeld_img is not None else self.beeld.pix.height()
                 waarden["maat"] = f"{b} × {h}"
-            if pad.suffix.lower() in fo.JPEG:
-                try:
-                    with open(pad, "rb") as f:
-                        exif = fo.lees_exif(f.read(256 * 1024))
-                except OSError:
-                    exif = fo.Exif()
-                d = fo.exif_datum(exif.datum)
+            if self.facts.mark:
+                waarden["grootte"] = fo.grootte_tekst(self.facts.mark[1])
+                d = fo.exif_datum(self.facts.exif.datum)
                 if d:
                     dt = QDateTime.fromString(f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d} {d[3]:02d}:{d[4]:02d}", "yyyy-MM-dd HH:mm")
                     waarden["datum"] = QLocale().toString(dt, "d MMMM yyyy, HH:mm")
-                waarden["camera"] = exif.camera
+                waarden["camera"] = self.facts.exif.camera
         for sleutel, (kop, waarde) in self.info_velden.items():
             waarde.setText(waarden[sleutel])
             kop.setVisible(bool(waarden[sleutel]))
@@ -1666,6 +1809,9 @@ class Fotos(QWidget):
             self._draai_klok.stop()
             self.bewaar_draai()
         pad = str(self.pad)
+        if silent.no_answer(silent.ask(pad)):
+            self.melding(silent_text([pad]), "let_op")
+            return
         self.melding(t("Even geduld…", "One moment…"), "bezig")
 
         def doe() -> None:
@@ -1713,6 +1859,8 @@ class Fotos(QWidget):
         if e.type() == QEvent.Type.WindowStateChange:
             self.beeld.donker = self.isFullScreen()
             self._knoppen_bij()
+        elif e.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._look_outside()
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -1729,12 +1877,17 @@ class Fotos(QWidget):
             self._draai_klok.stop()
             self.bewaar_draai()
         self._stop_film()
+        self._asked = None
+        self._wait_klok.stop()
         self.photos.close()
         self.second.close()
         self._duim_stopped.set()
         self._duim_pool.clear()
-        self._duim_pool.waitForDone(3000)
+        self._duim_pool.waitForDone(1000)   # (it stops at once, unless a drive does not answer)
         e.accept()
+
+    def cannot_stop(self) -> bool:
+        return self._duim_pool.activeThreadCount() > 0
 
 
 def main() -> int:

@@ -1158,6 +1158,228 @@ w.zet("strook", False)
 klopt(not w.strook.isVisible() and ft.lees_instellingen()["strook"] is False, "de strook uit: weg en onthouden")
 w.close()
 
+# B724: a network drive that is off. The window never came with a photo of it, and when the drive went off while you were looking, Photos
+# stood still for good at the next photo, a rotation or a folder that changed.
+import bugos_files_silent as silent  # noqa: E402
+from fake_silent_drive import SilentDrive  # noqa: E402
+from PySide6.QtCore import QEvent  # noqa: E402
+
+NAS = TMP / "nas"
+NAS.mkdir()
+COLOURS = {"a.png": "#ff0000", "b.png": "#00ff00", "c.png": "#0000ff", "d.png": "#ff00ff"}
+for _n, _c in COLOURS.items():
+    (NAS / _n).write_bytes(paint(_c))
+drive = SilentDrive(NAS, TMP / "proc724")
+drive.start()
+drive.mount()
+silent.SLEEPS, _sleeps, ft.WRITING, _writing, ft.Fotos.MOMENT = 0.8, silent.SLEEPS, 0.4, ft.WRITING, MOMENT
+
+
+def until(ready, for_: float = 5) -> bool:
+    end = time.monotonic() + for_
+    while not ready() and time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(0.01)   # (the threads go on: QTest.qWait keeps them waiting)
+    return bool(ready())
+
+
+def says() -> str:
+    return "" if w.banner_rand.isHidden() else w.banner.tekst.text()
+
+
+def silent_words(name: str) -> str:
+    return f"'{name}' staat op een schijf die niet reageert."
+
+
+def off() -> None:
+    until(lambda: False, 0.1)   # (what it is busy with is ready first)
+    drive.on.clear()
+    drive.questions.clear()
+
+
+def come_back() -> None:
+    """You come back to this window."""
+    QApplication.sendEvent(w, QEvent(QEvent.Type.ActivationChange))
+
+
+WAITS = "Wachten op de schijf…"
+_began = time.monotonic()
+w = ft.Fotos([str(NAS / "b.png")])
+w.show()
+_took, _first = time.monotonic() - _began, says()
+klopt(_took < 1.5 and _first == WAITS and w.windowTitle() == "Foto's" and until(lambda: says() == silent_words("b.png")) and not drive.questions,
+      f"B724: the window comes with a photo on a drive that does not answer, and says so ({_took:.1f} s, {_first!r}, {says()!r}, asked {drive.questions})")
+drive.on.set()
+klopt(until(lambda: shown() == "#00ff00") and says() == "" and w.teller.text() == "2 van 4" and w.windowTitle() == "b.png",
+      f"B724: and the photo is there as soon as the drive answers ({shown()}, {says()!r}, {w.teller.text()})")
+w.zet("strook", True)
+w.resize(420, 600)
+klopt(until(lambda: len(w._duimen) == 4) and not w.wachter.files() and not w.wachter.directories(),
+      f"B724: so are the small ones, and Qt watches nothing on such a drive ({len(w._duimen)}, {w.wachter.files()}, {w.wachter.directories()})")
+
+# It goes off while you look.
+off()
+_took = [seconds(w.stap, 1)]
+_ahead = shown()
+_took.append(seconds(w.stap, 1))
+_first = w.beeld.melding, w.beeld.pix, w.teller.text()
+klopt(_ahead == "#0000ff" and max(_took) < 1.5 and _first == (WAITS, None, "4 van 4") and until(lambda: w.beeld.melding == silent_words("d.png"))
+      and not drive.questions,
+      f"B724: the drive goes off: the next photo is there, the one after it says what it waits for ({_took}, {_ahead}, {_first}, {w.beeld.melding}, "
+      f"asked {drive.questions})")
+drive.on.set()
+klopt(until(lambda: shown() == "#ff00ff") and w.beeld.melding == "", f"B724: and comes when the drive answers ({shown()}, {w.beeld.melding})")
+
+# What you do with it then.
+_was = (NAS / "d.png").read_bytes()
+off()
+w.draai(1)
+w._draai_klok.stop()
+_took = [seconds(w.bewaar_draai)]
+_said = [says()]
+w.start_crop()
+w.beeld.set_crop((0.0, 0.0, 20.0, 30.0))
+w.k_info.setFocus()
+for _replace in (False, True):
+    _took.append(seconds(w.save_crop, _replace))
+    _said.append(says())
+_kept = w.beeld.crop is not None
+w.cancel_crop()
+vragen.clear()
+antwoord[0] = True
+_took.append(seconds(w.weggooien))
+_said.append(says())
+klopt(max(_took) < 1.6 and _said == ["Gedraaid, maar opslaan lukte niet (de schijf reageert niet).", *["Opslaan lukte niet (de schijf reageert niet)."] * 2,
+                                     silent_words("d.png")] and _kept and vragen == ["Naar de prullenbak?"] and not drive.questions,
+      f"B724: rotating, cropping and deleting say that the drive does not respond ({[round(x, 1) for x in _took]}, {_said}, {_kept}, {vragen}, "
+      f"asked {drive.questions})")
+drive.on.set()
+until(lambda: False, 0.3)
+klopt((NAS / "d.png").read_bytes() == _was and len(list(NAS.iterdir())) == 4 and w.pad == NAS / "d.png", "B724: and nothing of that happens later on")
+w._herlaad()
+_toon, _loaded = w.toon, []
+w.toon = lambda pad: (_loaded.append(pad), _toon(pad))
+w.draai(1)
+w._draai_klok.stop()
+klopt(w.bewaar_draai() and QImage(str(NAS / "d.png")).size().toTuple() == (40, 60), f"B724: a drive that works takes a rotation ({says()!r})")
+
+# Nothing tells that something changed on a network drive: Photos looks when you come back to the window.
+drive.questions.clear()
+come_back()
+until(lambda: not w._looking)
+klopt(not _loaded, f"B724: coming back to the window: a rotation of Photos itself is no reason to load the photo again ({_loaded})")
+(NAS / "d.png").write_bytes(paint("#ffff00"))
+(NAS / "aa.png").write_bytes(paint("#123456"))
+(NAS / "a.png").write_bytes(paint("#654321"))
+come_back()
+klopt(until(lambda: shown() == "#ffff00") and w.teller.text() == "5 van 5" and w.strook.count() == 5
+      and until(lambda: str(NAS / "aa.png") in w._duimen and str(NAS / "a.png") in w._duimen),
+      f"B724: another computer changes a photo and adds one: you see it when you come back to the window ({shown()}, {w.teller.text()}, {w.strook.count()})")
+(NAS / "d.png").unlink()
+come_back()
+klopt(until(lambda: shown() == "#0000ff") and w.pad.name == "c.png" and w.teller.text() == "4 van 4", f"B724: and one that is gone makes room for another ({shown()}, {w.teller.text()})")
+del w.toon
+
+# A drive that says itself that it is gone.
+off()
+drive.error = 107   # ENOTCONN
+come_back()
+until(lambda: not w._looking)
+_kept = shown(), w.teller.text()
+w.photos.stop()
+w.stap(-1)
+_first = w.beeld.melding
+drive.error = 0
+drive.on.set()
+klopt(_kept == ("#0000ff", "4 van 4") and _first == silent_words("b.png") and until(lambda: shown() == "#00ff00"),
+      f"B724: a drive that is gone: what you look at stays, the next one says so, and comes when the drive is back ({_kept}, {_first}, {shown()})")
+
+# You go on with something else while you wait.
+off()
+w.open_pad(str(NAS / "a.png"))
+_first = says()
+w.open_pad(str(EDITED / "holiday.png"))
+_here = w.pad, shown(), says()
+drive.on.set()
+until(lambda: False, 0.4)
+klopt(_first == WAITS and _here == (EDITED / "holiday.png", "#ff0000", "") and w.pad == EDITED / "holiday.png",
+      f"B724: a photo of a slow drive does not take the place of the one that you opened after it ({_first!r}, {_here}, {w.pad})")
+off()
+w.open_pad(str(NAS))
+until(lambda: says() == silent_words("nas"))
+_first = says()
+w.melding("")
+until(lambda: False, 1.2)
+_later = says()
+drive.on.set()
+until(lambda: False, 0.4)
+klopt(_first == silent_words("nas") and _later == "" and w.pad == EDITED / "holiday.png",
+      f"B724: with a photo on the screen it says once that the drive does not respond, and you keep that photo ({_first!r}, {_later!r}, {w.pad})")
+w.open_pad(str(NAS))
+klopt(until(lambda: shown() == "#654321") and w.pad == NAS / "a.png" and w.teller.text() == "1 van 4", f"B724: a folder on it opens its first photo ({shown()}, {w.teller.text()})")
+
+# Two next to each other.
+w.toggle_compare()
+off()
+w.second.stop()
+w.stap(1)
+_first = w.beeld2.melding, w.beeld2.pix
+drive.on.set()
+klopt(_first == (WAITS, None) and until(lambda: w.beeld2.pix is not None) and w.beeld2.pix.toImage().pixelColor(30, 20).name() == "#00ff00",
+      f"B724: the same for the photo next to it ({_first}, {w.beeld2.melding})")
+w.end_compare()
+
+# A shortcut to a photo on it, among the photos of this computer.
+os.symlink(NAS / "a.png", EDITED / "shortcut.png")
+off()
+_took = seconds(w.open_pad, str(EDITED / "holiday.png"))
+klopt(_took < 1.5 and w.pad == EDITED / "holiday.png" and [p.name for p in w.lijst] == ["holiday.png", "turned.jpg"] and not drive.questions,
+      f"B724: a folder of this computer with a shortcut to such a drive opens ({_took:.1f} s, {[p.name for p in w.lijst]}, asked {drive.questions})")
+drive.on.set()
+os.unlink(EDITED / "shortcut.png")
+until(lambda: False, 0.5)
+
+# Closing.
+w.open_pad(str(NAS / "a.png"))
+until(lambda: shown() == "#654321")
+off()
+w.draai(1)
+w.open_pad(str(NAS / "b.png"))
+_took = seconds(w.close)
+klopt(_took < 2.5 and not drive.questions and not w._wait_klok.isActive(), f"B724: closing does not wait for the drive ({_took:.1f} s, asked {drive.questions})")
+drive.stop()
+silent.SLEEPS, ft.WRITING = _sleeps, _writing
+
+# A photo with a name of its own kind stays on the screen when something changes in its folder.
+ft.Fotos.MOMENT = 60
+(EDITED / "scan of 1998").write_bytes(paint("#00ffff"))
+w = ft.Fotos([str(EDITED / "scan of 1998")])
+w.show()
+(EDITED / "one more.png").write_bytes(paint("#ff0000"))
+w.herlees_map()
+klopt(shown() == "#00ffff" and w.pad.name == "scan of 1998" and w.teller.text() == "4 van 4", f"a photo without .jpg stays when its folder changes ({w.pad.name}, {w.teller.text()})")
+
+# Another program writes in a photo while it is read.
+ft.Fotos.MOMENT = 0.1
+_edited = EDITED / "holiday.png"
+_edited.write_bytes(paint("#ff0000"))
+_reads = []
+
+
+def _slow(pad: str, stopped) -> tuple:
+    found = _whole(pad, stopped)
+    if not _reads:
+        _reads.append(pad)
+        _edited.write_bytes(paint("#00ff00"))
+        time.sleep(1)
+    return found
+
+
+_whole, w.photos._make = w.photos._make, _slow
+w.toon(_edited)
+klopt(until(lambda: shown() == "#ff0000") and until(lambda: shown() == "#00ff00", 3), f"a photo that is changed while it is read is read again ({shown()}, {len(_reads)})")
+w.close()
+
 print()
 print("Alles goed." if not fouten else f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

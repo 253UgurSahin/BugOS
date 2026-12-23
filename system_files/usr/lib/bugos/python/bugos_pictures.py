@@ -262,6 +262,10 @@ class Viewer(QObject):
             return None
         return self._jobs.pop(path).result
 
+    def has(self, path: str | Path) -> bool | None:
+        """Was this one read already? None: nobody asked for it."""
+        return job.done.is_set() if (job := self._jobs.get(str(path))) else None
+
     def ahead(self, path: str | Path | None) -> None:
         """Read this one too, for when you go on to it (None: there is no next one). Only one: a big photo takes 100 MB."""
         for other in [p for p, job in self._jobs.items() if p != str(path) and job.done.is_set()]:

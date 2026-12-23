@@ -8,6 +8,7 @@ A scan (TIFF) holds the same number in the same kind of list, so it is turned in
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
@@ -16,6 +17,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import bugos_files_silent as silent
 from bugos_base import fit_name, t, temp_beside
 
 # Wat Foto's opent (als Qt het kan lezen; zie bugos-fotos). Geen .svg of .ico: dat zijn geen foto's.
@@ -54,7 +56,7 @@ def fotos_in_map(map_: Path, extensies: set[str] | None = None) -> list[Path]:
         if e.name.startswith("."):
             continue
         try:
-            if not e.is_file():
+            if not (silent.is_file(e.path) if e.is_symlink() else e.is_file()):   # (a shortcut to a network drive that is off)
                 continue
         except OSError:
             continue
@@ -70,11 +72,24 @@ def plek_in(lijst: list[Path], pad: Path) -> int:
         return lijst.index(pad)
     except ValueError:
         pass
-    echt = os.path.realpath(pad)
+    echt = silent.real(pad)
     for i, p in enumerate(lijst):
-        if os.path.realpath(p) == echt:
+        if silent.real(p) == echt:
             return i
     return -1
+
+
+def what_opens(pad: Path, extensies: set[str] | None = None) -> tuple[Path | None, list[Path]]:
+    """The photo that you open here and all photos of its folder. For a folder: the first one in it (None: there is none).
+    OSError: there is nothing here."""
+    soort = os.stat(pad).st_mode
+    if stat.S_ISDIR(soort):
+        lijst = fotos_in_map(pad, extensies)
+        return lijst[0] if lijst else None, lijst
+    if not stat.S_ISREG(soort):
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(pad))
+    lijst = fotos_in_map(pad.parent, extensies)
+    return pad, lijst if plek_in(lijst, pad) >= 0 else [*lijst, pad]   # een foto met een vreemde naam (zonder .jpg): toch laten zien
 
 
 def na_weghalen(lijst: list[Path], weg: int) -> int:
