@@ -31,8 +31,10 @@ import bugos_speler as sp  # noqa: E402
 import bugos_ui  # noqa: E402
 import bugos_music_lists as ml  # noqa: E402
 import bugos_mpris  # noqa: E402
+from bugos_pages import ZIJBALK_FOLDED  # noqa: E402
+from bugos_settings_onderdelen import Doorloop  # noqa: E402
 from bugos_speler import PATIENCE  # noqa: E402
-from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
+from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Plooi, Segment, TitleBar, button_text, for_once, label,  # noqa: E402
                       lijn_icoon, maak_app, name_clear_button, platte_tip, ring_zichtbaar, ronde_knop, sectie, start, t, uitvoeren,
                       vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QAbstractTableModel, QBuffer, QDeadlineTimer, QEvent, QIODevice, QLocale,  # noqa: E402
@@ -49,6 +51,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLay
 INSTELLINGEN = CONFIG / "muziek.json"
 PLAYLISTS = CONFIG / "playlists"     # one .m3u8 per playlist (bugos_music_lists.Playlists)
 HOES = 152          # the album covers (step 8 design)
+SIDEBAR = 210       # the width of the sidebar, at normal letters
+PAGE_LEAST = 556    # and what the pages need next to it: in a narrower window it shows only its icons (Muziek.fold)
 DATA = Qt.ItemDataRole.UserRole
 
 
@@ -306,6 +310,14 @@ def maak_tabel(model: NummerModel) -> QTreeView:
     return v
 
 
+class StationTree(QTreeWidget):
+    """Radio stations: the name, and next to it where they are and what they play. Both have room in a narrow window too."""
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        self.setColumnWidth(0, min(bugos_ui.px(300), e.size().width() * 3 // 5))
+        super().resizeEvent(e)
+
+
 class Zoeker(QThread):
     """De muziek in je mappen zoeken (en de gegevens lezen), op de achtergrond."""
     voortgang = Signal(int, int)
@@ -389,6 +401,7 @@ class Muziek(QWidget):
         self._reach_klok = QTimer(self, singleShot=True, interval=5000, timeout=self._no_answer)
         self._fouten = 0
         self._typed = 0.0       # when you typed a letter in a list (eventFilter)
+        self.folded = False     # a narrow window (fold)
         self._herstel_positie = self.inst["positie"] if self.wachtrij.huidig else 0
         self._bewaar_klok = QTimer(self, singleShot=True, interval=2000, timeout=self.bewaar)
         self._melding_klok = QTimer(self, singleShot=True, interval=8000, timeout=lambda: self.melding(""))
@@ -421,7 +434,7 @@ class Muziek(QWidget):
         lay.setSpacing(0)
         buiten.addLayout(lay, 1)
         lay.addWidget(self._maak_zijbalk())
-        rechts = QVBoxLayout()
+        self.page_side = rechts = QVBoxLayout()
         rechts.setContentsMargins(0, 0, 0, 0)
         rechts.setSpacing(0)
         self.banner = Banner("", "info")
@@ -443,6 +456,8 @@ class Muziek(QWidget):
         for p in (self.p_nummers, self.p_albums, self.p_artiesten, self.p_detail, self.p_wachtrij, self.p_leeg,
                   self.p_lijsten, self.p_radio):
             self.stapel.addWidget(p)
+        for v in (self.v_artiesten, self.v_wachtrij, self.v_lijsten):      # a long name ends in …, the list does not slide
+            v.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rechts.addWidget(self.stapel, 1)
         lay.addLayout(rechts, 1)
         buiten.addWidget(self._maak_spelerbalk())
@@ -502,9 +517,9 @@ class Muziek(QWidget):
                     self.zoek_muziek_opnieuw)
 
     def _maak_zijbalk(self) -> QFrame:
-        z = QFrame()
+        self.sidebar = z = QFrame()
         z.setObjectName("zijbalk")
-        z.setFixedWidth(bugos_ui.px(210))
+        z.setFixedWidth(bugos_ui.px(SIDEBAR))
         lay = QVBoxLayout(z)
         lay.setContentsMargins(8, 12, 8, 10)
         lay.setSpacing(2)
@@ -513,6 +528,7 @@ class Muziek(QWidget):
         def nav_knop(ic: str, tekst: str) -> QPushButton:
             k = QPushButton(tekst)
             k.setObjectName("nav")
+            k.setAccessibleName(tekst)
             k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen=None))
             k.setIconSize(QSize(18, 18))
             k.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -539,13 +555,14 @@ class Muziek(QWidget):
         kop.setContentsMargins(0, 0, 0, 0)
         kl = QPushButton(t("Afspeellijsten", "Playlists").upper())
         kl.setObjectName("navsectie")
+        kl.setAccessibleName(t("Afspeellijsten", "Playlists"))
         kl.setCheckable(True)
         kl.setCursor(Qt.CursorShape.PointingHandCursor)
         kl.setToolTip(t("Alle afspeellijsten", "All playlists"))
         kl.clicked.connect(lambda _c=False: self.toon("lijsten"))
         self.nav["lijsten"] = kl
         kop.addWidget(kl, 1)
-        plus = QPushButton()
+        self.k_plus = plus = QPushButton()
         plus.setObjectName("navplus")
         plus.setIcon(lijn_icoon("plus", "tekst3", 14, gekozen=None))
         plus.setIconSize(QSize(14, 14))
@@ -564,8 +581,11 @@ class Muziek(QWidget):
         self.zij_lijsten.itemClicked.connect(lambda it: self.open_playlist(it.data(DATA)))
         self.zij_lijsten.itemActivated.connect(lambda it: self.open_playlist(it.data(DATA)))
         lay.addWidget(self.zij_lijsten, 1)
+        lay.addStretch(0)
+        self.side_buttons = {k: (k.text(), k.toolTip()) for k in (*self.nav.values(), self.k_mappen)}
         self.zoek_tekst = label("", "klein")
         self.zoek_tekst.setContentsMargins(10, 0, 0, 4)
+        self.zoek_tekst.hide()
         lay.addWidget(self.zoek_tekst)
         return z
 
@@ -574,33 +594,47 @@ class Muziek(QWidget):
         self.zij_lijsten.clear()
         for name in self.lists.names():
             it = QListWidgetItem(QIcon(lijst_kleur(name)), name)
+            it.setToolTip(platte_tip(name))
             it.setData(DATA, name)
             self.zij_lijsten.addItem(it)
         hoogte = self.zij_lijsten.sizeHintForRow(0) if self.zij_lijsten.count() else 0
         self.zij_lijsten.setMaximumHeight(max(0, hoogte * self.zij_lijsten.count() + 4) or 4)
 
-    def _kop(self, tekst: str, sleutel: str = "") -> QHBoxLayout:
-        """A page heading as in the design: the title, a small grey count next to it, buttons on the right."""
-        rij = QHBoxLayout()
-        rij.setContentsMargins(24, 18, 24, 12)
-        rij.setSpacing(10)
+    def _kop(self, page: QVBoxLayout, tekst: str, sleutel: str = "") -> QHBoxLayout:
+        """A page heading as in the design: the title, a small grey count next to it, buttons on the right (this gives back their
+        row). When they do not fit next to the title they go under it."""
+        left, right = QWidget(), QWidget()
+        rij, buttons = QHBoxLayout(left), QHBoxLayout(right)
+        for row in (rij, buttons):
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(10)
         rij.addWidget(label(tekst, "titel", wrap=False), 0, Qt.AlignmentFlag.AlignBaseline)
         if sleutel:
             sub = label("", "klein", wrap=False)
             self.kop_sub[sleutel] = sub
             rij.addWidget(sub, 0, Qt.AlignmentFlag.AlignBaseline)
         rij.addStretch(1)
-        return rij
+
+        def arranged(_part, column: int) -> None:
+            # Next to the title the buttons get all the room that it leaves, and are at the right; under it they begin at the left.
+            policy = QSizePolicy.Policy
+            left.setSizePolicy(policy.Fixed if column else policy.Preferred, policy.Preferred)
+            buttons.setAlignment(Qt.AlignmentFlag.AlignRight if column else Qt.AlignmentFlag.AlignLeft)
+
+        around = QHBoxLayout()
+        around.setContentsMargins(24, 18, 24, 12)
+        around.addWidget(Plooi([left, right], 2, ruimte=10, bij_kolom=arranged))
+        page.addLayout(around)
+        return buttons
 
     def _maak_nummers(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Nummers", "Songs"), "nummers")
+        kop = self._kop(lay, t("Nummers", "Songs"), "nummers")
         self.k_shuffle_alles = Knop(t("Alles door elkaar", "Shuffle all"), "gewoon", "lijn:shuffle")
         self.k_shuffle_alles.clicked.connect(self.alles_door_elkaar)
         kop.addWidget(self.k_shuffle_alles)
-        lay.addLayout(kop)
         self.m_nummers = NummerModel()
         self.v_nummers = maak_tabel(self.m_nummers)
         self.v_nummers.activated.connect(lambda i: self.speel_lijst(self.m_nummers.rijen, i.row()))
@@ -616,7 +650,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Albums", "Albums"), "albums")
+        kop = self._kop(lay, t("Albums", "Albums"), "albums")
         k = Knop(t("Alles door elkaar", "Shuffle all"), "gewoon", "lijn:shuffle")
         k.clicked.connect(self.alles_door_elkaar)
         kop.addWidget(k)
@@ -624,7 +658,6 @@ class Muziek(QWidget):
                                         t("Volgorde van de albums", "Order of the albums"))
         self.k_album_volgorde.gekozen.connect(self.zet_album_volgorde)
         kop.addWidget(self.k_album_volgorde)
-        lay.addLayout(kop)
         self.v_albums = QListWidget()
         self.v_albums.setObjectName("albums")
         self.v_albums.setAccessibleName(t("Albums", "Albums"))
@@ -651,7 +684,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addLayout(self._kop(t("Artiesten", "Artists"), "artiesten"))
+        self._kop(lay, t("Artiesten", "Artists"), "artiesten")
         self.v_artiesten = QListWidget()
         self.v_artiesten.setObjectName("artiesten")
         self.v_artiesten.setAccessibleName(t("Artiesten", "Artists"))
@@ -682,7 +715,7 @@ class Muziek(QWidget):
         self.d_sub = label("", "klein")
         tekst.addWidget(self.d_titel)
         tekst.addWidget(self.d_sub)
-        knoppen = QHBoxLayout()
+        knoppen = Doorloop(4)
         self.d_speel = Knop(t("Afspelen", "Play"), "hoofd", "lijn:afspelen")
         self.d_speel.clicked.connect(lambda: self.speel_lijst(self.m_detail.rijen, 0, shuffle=False))
         self.d_shuffle = Knop(t("Door elkaar", "Shuffle"), "gewoon", "lijn:shuffle")
@@ -694,9 +727,15 @@ class Muziek(QWidget):
             self.d_lijst.mapToGlobal(self.d_lijst.rect().bottomLeft())))
         self.d_meer = ronde_knop("meer", t("Meer", "More"), klein=True)
         self.d_meer.clicked.connect(self._playlist_more)
-        for k in (self.d_speel, self.d_shuffle, self.d_wachtrij, self.d_lijst, self.d_meer):
+        small = QWidget()
+        small.setMinimumHeight(self.d_speel.minimumHeight())      # (in the middle of the line)
+        row = QHBoxLayout(small)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        for k in (self.d_wachtrij, self.d_lijst, self.d_meer):
+            row.addWidget(k)
+        for k in (self.d_speel, self.d_shuffle, small):
             knoppen.addWidget(k)
-        knoppen.addStretch(1)
         tekst.addSpacing(8)
         tekst.addLayout(knoppen)
         tekst.addStretch(1)
@@ -713,14 +752,13 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Wachtrij", "Play queue"), "wachtrij")
+        kop = self._kop(lay, t("Wachtrij", "Play queue"), "wachtrij")
         self.k_wis = Knop(t("Wissen", "Clear"), "stil", "lijn:prullenbak")
         self.k_wis.clicked.connect(self.wis_wachtrij)
         self.k_queue_save = Knop(t("Opslaan als afspeellijst", "Save as playlist"), "stil", "lijn:afspeellijst")
         self.k_queue_save.clicked.connect(self.save_queue)
         kop.addWidget(self.k_queue_save)
         kop.addWidget(self.k_wis)
-        lay.addLayout(kop)
         self.v_wachtrij = QListWidget()
         self.v_wachtrij.setObjectName("wachtrij")
         self.v_wachtrij.setAccessibleName(t("Wachtrij", "Play queue"))
@@ -766,9 +804,12 @@ class Muziek(QWidget):
     def _maak_spelerbalk(self) -> QFrame:
         b = QFrame()
         b.setObjectName("spelerbalk")
-        lay = QHBoxLayout(b)
-        lay.setContentsMargins(16, 10, 16, 10)
+        self.bar = QVBoxLayout(b)
+        self.bar.setContentsMargins(16, 10, 16, 10)
+        self.bar.setSpacing(4)
+        self.bar_line = lay = QHBoxLayout()
         lay.setSpacing(12)
+        self.bar.addLayout(lay)
         # Links: wat er speelt.
         self.n_hoes = label("", wrap=False)
         self.n_hoes.setFixedSize(48, 48)
@@ -790,10 +831,11 @@ class Muziek(QWidget):
         self.n_tekst.setLayout(links)
         self.n_tekst.setMinimumWidth(bugos_ui.px(90))
         self.n_tekst.setMaximumWidth(bugos_ui.px(260))
+        self.n_tekst.resizeEvent = lambda _e: self._kort_nu()
         lay.addWidget(self.n_hoes)
         lay.addWidget(self.n_tekst, 1)
         # Midden: de knoppen en de tijd.
-        midden = QVBoxLayout()
+        self.bar_middle = midden = QVBoxLayout()
         midden.setSpacing(2)
         knoppen = QHBoxLayout()
         knoppen.setSpacing(6)
@@ -828,7 +870,7 @@ class Muziek(QWidget):
         # Right: the queue and the volume.
         self.volume = sp.Volume(self.inst["volume"], breedte=bugos_ui.px(96))
         self.volume.veranderd.connect(self._volume)
-        vw = QWidget()
+        self.bar_right = vw = QWidget()
         vl = QHBoxLayout(vw)
         vl.setContentsMargins(0, 0, 0, 0)
         vl.setSpacing(2)
@@ -1083,6 +1125,7 @@ class Muziek(QWidget):
             n = len(nummers)
             it = QListWidgetItem(ic, f"{naam}   ·   " + (t(f"{n} nummer", f"{n} song") if n == 1
                                                           else t(f"{n} nummers", f"{n} songs")))
+            it.setToolTip(platte_tip(naam))
             it.setData(DATA, i)
             self.v_artiesten.addItem(it)
         self.kop_sub["artiesten"].setText(aantal(len(self.artiesten), ("artiest", "artist"), ("artiesten", "artists")))
@@ -1095,6 +1138,7 @@ class Muziek(QWidget):
         for plek, item in enumerate(self.wachtrij.volgorde):
             n = self.nummer(self.wachtrij.items[item])
             it = QListWidgetItem(f"{n.toon_titel}   —   {n.toon_artiest}")
+            it.setToolTip(platte_tip(f"{n.toon_titel} — {n.toon_artiest}"))
             it.setData(DATA, item)
             if plek == self.wachtrij.pos:
                 it.setIcon(speelt)
@@ -1249,17 +1293,21 @@ class Muziek(QWidget):
         self.zoeker.voortgang.connect(self._zoek_voortgang)
         self.zoeker.found.connect(self.vul_alles)
         self.zoeker.finished.connect(self._gezocht)
-        self.zoek_tekst.setText(t("Muziek zoeken…", "Looking for music…"))
+        self._show_search(t("Muziek zoeken…", "Looking for music…"))
         self.zoeker.start()
+
+    def _show_search(self, text: str) -> None:
+        self.zoek_tekst.setText(text)
+        self.zoek_tekst.setVisible(bool(text))
 
     def _zoek_voortgang(self, i: int, n: int) -> None:
         if n > 50:
-            self.zoek_tekst.setText(t(f"Muziek zoeken… {i} van {n}", f"Looking for music… {i} of {n}"))
+            self._show_search(t(f"Muziek zoeken… {i} van {n}", f"Looking for music… {i} of {n}"))
 
     def _gezocht(self) -> None:
         z = self.zoeker
         self.zoeker = None
-        self.zoek_tekst.setText("")
+        self._show_search("")
         if z is None:
             return
         z.deleteLater()
@@ -1443,13 +1491,40 @@ class Muziek(QWidget):
     def _kort_nu(self) -> None:
         """De titel en artiest onderin, ingekort met '…' als ze niet passen."""
         titel, sub = getattr(self, "_nu_teksten", ("", ""))
-        breedte = max(40, self.n_tekst.width())
+        breedte = max(40, self.n_titel.width())
         self.n_titel.setText(self.n_titel.fontMetrics().elidedText(titel, Qt.TextElideMode.ElideRight, breedte))
         self.n_artiest.setText(self.n_artiest.fontMetrics().elidedText(sub, Qt.TextElideMode.ElideRight, breedte))
 
     def resizeEvent(self, e) -> None:  # noqa: N802
+        self.fold(self.width() < bugos_ui.px(SIDEBAR) + bugos_ui.px(PAGE_LEAST))
         super().resizeEvent(e)
-        QTimer.singleShot(0, self._kort_nu)
+
+    def fold(self, on: bool) -> None:
+        """A narrow window, such as half of a laptop screen (B670). The sidebar shows only its icons, as in Settings and the Store,
+        and Playlists is one of them: that page has them all. The time bar goes under the buttons of the player, so the name of the
+        song has room next to them."""
+        if on == self.folded:
+            return
+        self.folded = on
+        self.sidebar.setFixedWidth(ZIJBALK_FOLDED if on else bugos_ui.px(SIDEBAR))
+        self.sidebar.layout().setContentsMargins(*((13, 12, 13, 10) if on else (8, 12, 8, 10)))    # (the icons in the middle)
+        lists = self.nav["lijsten"]
+        lists.setObjectName("nav" if on else "navsectie")
+        lists.setIcon(lijn_icoon("afspeellijst", "tekst2", 18, gekozen=None) if on else QIcon())
+        lists.setIconSize(QSize(18, 18))
+        for k, (name, tip) in self.side_buttons.items():
+            k.setText("" if on else name)
+            k.setToolTip(platte_tip(k.accessibleName()) if on else tip)
+        lists.style().unpolish(lists)
+        lists.style().polish(lists)
+        self.k_plus.setVisible(not on)
+        self.zij_lijsten.setVisible(not on)
+        (self.page_side if on else self.sidebar.layout()).addWidget(self.zoek_tekst)
+        self.zoek_tekst.setContentsMargins(24 if on else 10, 0, 0, 4)
+        (self.bar if on else self.bar_middle).addWidget(self.tijdbalk)
+        self.bar_line.setStretchFactor(self.bar_middle, 0 if on else 2)
+        self.bar_line.setStretchFactor(self.bar_right, 0 if on else 1)
+        self.volume.schuif.setFixedWidth(bugos_ui.px(64 if on else 96))
 
     def speel_pauze(self) -> None:
         staat = self.speler.playbackState()
@@ -1762,11 +1837,10 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Afspeellijsten", "Playlists"), "lijsten")
+        kop = self._kop(lay, t("Afspeellijsten", "Playlists"), "lijsten")
         self.k_new_list = Knop(t("Nieuwe afspeellijst", "New playlist"), "gewoon", "lijn:plus")
         self.k_new_list.clicked.connect(lambda: self.new_playlist())
         kop.addWidget(self.k_new_list)
-        lay.addLayout(kop)
         self.lists_empty = label(t("Nog geen afspeellijsten. Maak er een, of klik met de rechtermuisknop op een nummer "
                                    "en kies 'Aan afspeellijst toevoegen'.",
                                    "No playlists yet. Make one, or right-click a song and choose 'Add to playlist'."),
@@ -1789,6 +1863,7 @@ class Muziek(QWidget):
         songs = {name: self.lists.load(name) for name in names}
         for name in names:
             it = QListWidgetItem(ic, name)
+            it.setToolTip(platte_tip(name))
             it.setData(DATA, name)
             self.v_lijsten.addItem(it)
         self.reader.ask(lambda: {name: sum(map(os.path.isfile, songs[name])) for name in names}, self._playlist_counts,
@@ -1966,7 +2041,7 @@ class Muziek(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        kop = self._kop(t("Radio", "Radio"))
+        kop = self._kop(lay, t("Radio", "Radio"))
         self.k_add_station = Knop(t("Zender toevoegen…", "Add station…"), "gewoon", "lijn:plus")
         self.k_add_station.clicked.connect(self.add_station)
         self.radio_search = QLineEdit()
@@ -1974,7 +2049,9 @@ class Muziek(QWidget):
         self.radio_search.setAccessibleName(self.radio_search.placeholderText())
         self.radio_search.setClearButtonEnabled(True)
         name_clear_button(self.radio_search)
-        self.radio_search.setFixedWidth(bugos_ui.px(240))
+        self.radio_search.setMinimumWidth(bugos_ui.px(160))       # (in a narrow window)
+        self.radio_search.setMaximumWidth(bugos_ui.px(240))
+        self.k_add_station.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.radio_search.addAction(lijn_icoon("zoek", "tekst3", 16, gekozen=None),
                                     QLineEdit.ActionPosition.LeadingPosition).setText(t("Zoeken", "Search"))
         self._radio_typing = QTimer(self, singleShot=True, interval=700,
@@ -1985,7 +2062,6 @@ class Muziek(QWidget):
         kop.addWidget(self.k_add_station)
         kop.addSpacing(8)
         kop.addWidget(self.radio_search)
-        lay.addLayout(kop)
         binnen = QVBoxLayout()
         binnen.setContentsMargins(20, 0, 20, 12)
         binnen.setSpacing(6)
@@ -2009,7 +2085,7 @@ class Muziek(QWidget):
         return w
 
     def _station_tree(self, name: str) -> QTreeWidget:
-        v = QTreeWidget()
+        v = StationTree()
         v.setObjectName("zenders")
         v.setAccessibleName(name)
         v.setColumnCount(2)
@@ -2019,7 +2095,6 @@ class Muziek(QWidget):
         v.setUniformRowHeights(True)
         v.header().setStretchLastSection(True)
         v.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        v.setColumnWidth(0, bugos_ui.px(300))
         v.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         v.itemActivated.connect(lambda it, _c: self.play_station(it.data(0, DATA)))
         v.customContextMenuRequested.connect(lambda p, v=v: self._station_menu(v, p))

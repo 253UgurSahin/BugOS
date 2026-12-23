@@ -1444,6 +1444,118 @@ os._exit(0)
 klopt((_code, _out) == (0, "1.5 sharp note in the middle [(72, 1.5), (228, 1.5)] True [(96, 2.0), (304, 2.0)]"),
       f"B581: the covers are made for the scale of the screen ({_code}, {_out})")
 
+# B670: in half of a laptop screen (640 or 683 px; KWin does not look at the smallest size of a window there) Music did not fit.
+# The buttons in the headings and next to an album were cut off, lists slid sideways and the name of the song had no room.
+# Every page, in both languages, with normal letters, with Large text and with the largest letters that BugOS has.
+_code, _out = own_process("""
+import bugos_base, bugos_ui, json
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QLabel, QLayout, QLineEdit, QListWidget, QPushButton, QSlider,
+                               QTreeView, QWidget)
+LONG = "The Long And Winding Road To Somewhere Else (Remastered 2009)"
+for i, (title, artist, album) in enumerate(((LONG, LONG, LONG), ("Two", "B", "B"))):
+    mm.wav(MUSIC / f"{i}.wav", 1.0, {"TIT2": title, "TPE1": artist, "TALB": album})
+rk.CONFIG.mkdir(parents=True)
+mz.bewaar_json(rk.INSTELLINGEN, {"radio": [{"name": LONG, "url": "http://127.0.0.1:9/x", "country": "The Netherlands", "tags": "pop, news",
+                                            "bitrate": 128}]})
+
+def seen(w, x):      # is all of it in the window, or do its parents cut a piece off?
+    r, p = x.rect(), x
+    while p is not w:
+        r, p = r.translated(p.pos()), p.parentWidget()
+        r &= p.rect()
+    return r.size() == x.size()
+
+def runs_off(v):     # is there a letter or a cover against the right edge of this list?
+    image = v.viewport().grab().toImage()
+    edge = range(image.width() - 6, image.width())
+    return any(len({image.pixel(x, y) for x in edge}) > 1 for y in range(image.height()))
+
+def cut(w):
+    for x in w.findChildren(QWidget):
+        if not x.isVisible() or not isinstance(x, (QAbstractButton, QAbstractItemView, QLabel, QLineEdit, QSlider)):
+            continue
+        name = (x.accessibleName() or getattr(x, "text", str)() or x.objectName())[:30]
+        if not seen(w, x):
+            yield f"{name}: not all of it is seen"
+        if (isinstance(x, QPushButton) or isinstance(x, QLabel) and not x.wordWrap()) and x.text() and x.width() < x.sizeHint().width():
+            yield f"{name}: {x.width()} px, needs {x.sizeHint().width()}"
+        if isinstance(x, QLabel) and x.wordWrap() and x.height() + 1 < x.heightForWidth(x.width()):
+            yield f"{name}: the text is cut off at the bottom"
+        if isinstance(x, QTreeView) and x.header().length() > x.viewport().width():
+            yield f"{name}: the columns are wider than the list"
+        if isinstance(x, QListWidget) and runs_off(x):
+            yield f"{name}: something is cut off at the right"
+        if isinstance(x, QListWidget) and any(x.visualItemRect(it).width() > x.viewport().width() and LONG not in it.toolTip()
+                                              for it in map(x.item, range(x.count()))):
+            yield f"{name}: a name that ends in …, and no tooltip that has all of it"
+
+def title_left(page):     # where does the title of this page begin?
+    return next(x for x in page.findChildren(QLabel) if x.property("rol") == "titel").mapTo(page, QPoint(0, 0)).x()
+
+def show(w, page):
+    w.toon(page if page in w.nav else "lijsten")
+    if page == "album":
+        w.open_album(next(i for i, a in enumerate(w.albums) if a.naam == LONG))
+    elif page == "playlist":
+        w.open_playlist(LONG)
+    elif page == "empty":
+        w.stapel.setCurrentWidget(w.p_leeg)
+    if page == "radio":
+        wait(lambda: not w.jobs)
+    QTest.qWait(40)
+
+wrong, folds, opens = [], [], []
+for letters in (1.0, 1.2, 1.5):
+    bugos_ui.SCHAAL, font = letters, app.font()
+    font.setPixelSize(bugos_ui.px(14))
+    app.setFont(font)
+    app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
+    for language in ("en", "nl"):
+        bugos_base.TAAL = language
+        w = rk.Muziek([])
+        w.search_stations = lambda text, country: []
+        w.show()
+        wait(lambda: w.zoeker is None and w.m_nummers.rowCount() == 2)
+        w.lists.save(LONG, w.bib.nummers)
+        w.vul_zij_lijsten()
+        w.speel_lijst([w.nummer(str(MUSIC / "0.wav")), w.nummer(str(MUSIC / "1.wav"))], 0)
+        w.pauzeer()
+        w._zoek_voortgang(120, 5000)
+        QTest.qWait(40)
+        w.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)      # (as KWin: as narrow as asked for)
+        w.setMinimumSize(0, 0)
+        for wide in (bugos_ui.px(210) + bugos_ui.px(556), 683, 640):              # (first: the least with the whole sidebar)
+            w.resize(wide, 700)
+            for page in ("nummers", "albums", "artiesten", "wachtrij", "lijsten", "radio", "album", "playlist", "empty"):
+                show(w, page)
+                wrong += [f"{language} {letters} {wide} {page}: {what}" for what in dict.fromkeys(cut(w))]
+                if page in w.nav and (left := title_left(w.stapel.currentWidget())) != 24:
+                    wrong.append(f"{language} {letters} {wide} {page}: the title begins at {left}")
+            if (w.width(), w.zij_lijsten.isVisible()) != (wide, wide > 683):
+                wrong.append(f"{language} {letters}: {w.width()} px instead of {wide}, or not the right sidebar")
+            if w.n_titel.text() != (fits := w.n_titel.fontMetrics().elidedText(LONG, Qt.TextElideMode.ElideRight, w.n_titel.width())):
+                wrong.append(f"{language} {letters} {wide}: {w.n_titel.text()} for the song, with room for {fits}")
+        w.toon("nummers")
+        side, searching = w.findChild(QWidget, "zijbalk"), w.zoek_tekst.isVisible()
+        names = [(k.text(), k.accessibleName(), k.toolTip()) for k in side.findChildren(QPushButton) if k.isVisible()]
+        QTest.mouseClick(w.nav["lijsten"], Qt.MouseButton.LeftButton)
+        folds.append((side.width(), len(names), all(b and (a, b) == ("", c) for a, b, c in names), w.stapel.currentWidget() is w.p_lijsten,
+                      searching, w.tijdbalk.width() > w.width() // 2, w.n_titel.text()[:8]))
+        w.resize(bugos_ui.px(1080), 700)
+        QTest.qWait(40)
+        opens.append((side.width() == bugos_ui.px(210), w.zij_lijsten.isVisible(), w.zoek_tekst.isVisible(), w.tijdbalk.width() > w.width() // 2,
+                      [k.text() for k in side.findChildren(QPushButton) if k.isVisible()][:1] == [bugos_base.t("Nummers", "Songs")]))
+        w._gezocht()
+        opens[-1] += (w.zoek_tekst.isVisible(),)
+        w.close()
+print(len(wrong), wrong[:12], set(folds), set(opens), flush=True)
+os._exit(0)
+""", seconds=170)
+klopt((_code, _out) == (0, "0 [] {(64, 6, True, True, True, True, 'The Long')} {(True, True, True, False, True, False)}"),
+      f"B670: Music fits in half of a laptop screen: nothing is cut off, and the sidebar shows its icons, with their names ({_code}, {_out})")
+
 # Zonder muziek: uitleg en een knop naar de map Muziek.
 shutil.rmtree(MUZIEK)
 v3 = rk.Muziek([])

@@ -297,8 +297,9 @@ def kind(naam: str, programma: str, args: list[str]) -> None:
                 songs = list(w.bib.nummers)
                 w.lists.save("Mine", songs, w._titles)
                 w.wachtrij.speel(songs, 0)
-                pages = {page: lambda page=page: w.toon(page) for page in w.nav}
+                pages = {page: lambda page=page: (w.resize(1080, 700), w.toon(page)) for page in w.nav}
                 pages["an album"] = lambda: w.open_album(0)
+                pages["half a screen"] = lambda: w.resize(640, 700)     # B670: the sidebar has only its icons there
             if naam == "videos":    # B643: its player, with all its buttons (this film is empty, so there is a message too)
                 def player() -> None:
                     w.queue = list(w.videos)
