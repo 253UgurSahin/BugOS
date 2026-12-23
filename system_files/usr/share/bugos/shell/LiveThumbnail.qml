@@ -36,7 +36,7 @@ Item {
         objectName: "screencastingRequest"
         uuid: thumbnail.uuid
         onNodeIdChanged: {
-            if (nodeId > 0 && waiting.running) {
+            if (request.nodeId > 0 && waiting.running) {
                 waiting.stop()
                 thumbnail.streamStarted()
             }

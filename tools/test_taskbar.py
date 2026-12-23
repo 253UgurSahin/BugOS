@@ -546,8 +546,8 @@ class ScreencastingRequest(QObject):
     destroyed: open_streams lists the streams that are running now (request key -> uuid). kwin_streams False: KWin
     gives no node id (the protocol was not offered to the shell, or PipeWire is not running)."""
 
-    uuidChanged = Signal()
-    nodeIdChanged = Signal()
+    uuidChanged = Signal(str, arguments=["uuid"])
+    nodeIdChanged = Signal(int, arguments=["nodeId"])
     asked: list[str] = []
     open_streams: dict[int, str] = {}
     kwin_streams = True
@@ -572,8 +572,8 @@ class ScreencastingRequest(QObject):
             if ScreencastingRequest.kwin_streams:
                 ScreencastingRequest.open_streams[self._key] = value
                 self._node = 40 + len(value)
-        self.uuidChanged.emit()
-        self.nodeIdChanged.emit()
+        self.uuidChanged.emit(self._uuid)
+        self.nodeIdChanged.emit(self._node)
 
     uuid = Property(str, lambda s: s._uuid, _set_uuid, notify=uuidChanged)
     nodeId = Property(int, lambda s: s._node, notify=nodeIdChanged)
@@ -1260,6 +1260,8 @@ engine2.addImportPath(str(pipewire_stand_in))
 engine2.rootContext().setContextProperty("schil", fake_shell)
 warnings2: list[str] = []
 engine2.warnings.connect(lambda ws: warnings2.extend(w.toString() for w in ws))
+journal2: list[str] = []
+_previous_handler = qInstallMessageHandler(lambda _kind, _ctx, text: journal2.append(text))
 engine2.loadData(QML.encode(), QUrl.fromLocalFile(str(SHELL / "test-taskbar-live.qml")))
 win = engine2.rootObjects()[0]
 task_list = win.findChild(QQuickItem, "taskList")
@@ -1278,6 +1280,8 @@ check(preview.isVisible() and item is not None and item.property("ready") is Tru
 check(source is not None and source.property("nodeId") > 0 and not named(preview, "previewBigIcon"),
       "the picture plays the stream KWin gives for it (nodeId), the icon steps aside")
 check(not [w for w in warnings2 if "image://" not in w], f"no QML warnings with live pictures ({warnings2[:3]})")
+qInstallMessageHandler(_previous_handler)
+check(not [m for m in journal2 if ".qml:" in m], f"B703: nothing in the journal for every live picture ({journal2[:3]})")
 _shown = prop(preview, "shown") or {}
 _app = (_shown.get("preview") or {}).get("appName") if isinstance(_shown, dict) else None
 check(_app == "browser" and titles() == ["Inbox - Browser"],
