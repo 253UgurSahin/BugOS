@@ -1875,10 +1875,18 @@ def lijn_icoon(naam: str, kleur_: str | QColor = "tekst2", maat: int = 20,
     ic = _LIJN_ICONEN.get(sleutel)
     if ic is None:
         ic = _LIJN_ICONEN[sleutel] = QIcon(_LijnTekenaar(naam, kleur_, gekozen, row_button))
+        _LIJN_VAN[ic.cacheKey()] = (naam, kleur_, gekozen, row_button)
     return QIcon(ic)
 
 
 _LIJN_ICONEN: dict[tuple, QIcon] = {}
+_LIJN_VAN: dict[int, tuple] = {}     # the key of a line icon (a copy has the same one) -> what it was made of
+
+
+def icon_like_words(ic: QIcon, kleur_: str) -> QIcon:
+    """This line icon in the colour of the words next to it. A red or green one says something: that keeps its own (B687)."""
+    naam, was, gekozen, row_button = _LIJN_VAN.get(ic.cacheKey(), ("", None, None, False))
+    return lijn_icoon(naam, kleur_, gekozen=gekozen, row_button=row_button) if was in ("tekst", "tekst2") else ic
 
 
 def _kleur_sleutel(kleur_: str | QColor | None) -> object:
@@ -1899,7 +1907,7 @@ def icoon(naam: str) -> QIcon:
 from bugos_widgets import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
     Banner, Chip, DropDown, FilterList, Groep, IcoonChip, Kaart, KeuzeKaart, Knop, RowRing, SchakelRij, Schakelaar, Schuif, Segment,
     StreepKnop, Tegel, Tree, TreeList,
-    announce, for_once, gewone_knop, hoofdknop, label, lettertype, lijn, titel, uitleg, wit_icoon,
+    aligned, announce, for_once, gewone_knop, hoofdknop, label, lettertype, lijn, titel, uitleg, wit_icoon,
 )
 from bugos_pages import (  # noqa: E402, F401
     Held, Plooi, SchijfKiezer, Voortgang, Zijbalk, Zoekveld, achtergrond_beeld, achtergrond_pad, kader, kop, kop_met_icoon,

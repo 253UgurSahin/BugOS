@@ -814,7 +814,7 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
 def venster() -> int:
     from bugos_ui import (
-        K, Banner, Chip, IcoonChip, Knop, Plooi, SchijfKiezer, TitleBar, Voortgang, label, lijn, maak_app,
+        K, Banner, Chip, IcoonChip, Knop, Plooi, SchijfKiezer, TitleBar, Voortgang, aligned, label, lijn, maak_app,
         pagina, schijf_info, schuifbaar, sectie, size_text, start, uitvoeren,
     )
     import re
@@ -1024,8 +1024,8 @@ def venster() -> int:
             self.wanneer = Chip(laatste_backup(), "grijs")
             lay.addWidget(self.wanneer)
             # No USB drive at hand? The same folders can go to OneDrive or Google Drive (bugos-cloud-backup, beta).
-            cloud = Knop(t("Cloud-back-up: OneDrive of Google Drive (bèta)",
-                           "Cloud backup: OneDrive or Google Drive (beta)"), "stil", "lijn:wereld")
+            cloud = aligned(Knop(t("Cloud-back-up: OneDrive of Google Drive (bèta)",
+                                   "Cloud backup: OneDrive or Google Drive (beta)"), "stil", "lijn:wereld"))
             cloud.clicked.connect(lambda _c=False: start("bugos-cloud-backup"))
             lay.addWidget(cloud, 0, Qt.AlignmentFlag.AlignLeft)
             lay.addWidget(sectie(t("Dit gaat mee", "This is included")))

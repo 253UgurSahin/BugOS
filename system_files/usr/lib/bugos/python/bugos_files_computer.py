@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bugos_ui import (K, Knop, button_text, for_once, label, lijn, lijn_icoon, lijn_pixmap, platte_tip, px, sectie_met_knop,
+from bugos_ui import (K, Knop, button_text, for_once, label, lijn, lijn_icoon, platte_tip, px, sectie_met_knop,
                       start, t, zet_label_icoon)
 from bugos_desktop import app_info, mooie_naam
 from bugos_drives import koppelingen, mooie_maat
@@ -38,7 +38,7 @@ from bugos_files_drive import DRIVE
 from bugos_files_onderdelen import RuimteBalk, SchijfRij, stip_icoon
 from bugos_files_silent import is_folder, real, silent
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QTransform
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QMenu, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
@@ -846,8 +846,7 @@ class Computer:
         if meer > 0:
             self.meer_knop.setText(t("Minder tonen", "Show less") if alles
                                    else t("Meer tonen", "Show more") + f" ({meer})")
-            pijl = lijn_pixmap("onder", "tekst2", 36)
-            self.meer_knop.setIcon(QIcon(pijl.transformed(QTransform().rotate(180)) if alles else pijl))
+            self.meer_knop.setIcon(lijn_icoon("boven" if alles else "onder", "tekst", 18, gekozen=None))
             self.meer_knop.show()
         else:
             self.meer_knop.hide()

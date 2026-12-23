@@ -34,7 +34,7 @@ sys.path.insert(0, "/usr/lib/bugos/python")
 
 from bugos_ui import (  # noqa: E402
     TAAL, Banner, Chip, Groep, IcoonChip, Kaart, Knop, Rij, Segment, Venster, bestaat, disk_full, draai,
-    label, lijn_icoon, maak_app, platte_tip, raster, size_text, start, t, uitvoeren, vraag_ja, zoeksleutel,
+    aligned, label, lijn_icoon, maak_app, platte_tip, raster, size_text, start, t, uitvoeren, vraag_ja, zoeksleutel,
 )
 import bugos_ui  # noqa: E402
 from bugos_ui import K, TITLE_BAR, lijn_pixmap  # noqa: E402
@@ -2258,18 +2258,12 @@ class AppPagina(QWidget):
         except ValueError:
             host = ""
         if host:
-            knop = Knop(host, "stil", "lijn:wereld")
+            knop = aligned(Knop(host, "stil", "lijn:wereld"))
             knop.setToolTip(platte_tip(site))
             knop.clicked.connect(lambda _c=False, s=site: start("xdg-open", s))
             houder = QWidget()
             hl = QHBoxLayout(houder)
             hl.setContentsMargins(0, 0, 0, 0)
-            # Het pictogram op één lijn met de andere feiten (een stille knop heeft anders 16 px ruimte links).
-            # Met de focus wordt de rand 2 px in plaats van 1: dan ook 1 px minder ruimte, zodat de tekst niet
-            # verspringt (zoals het stijlblad van BugOS dat doet: 6/16 wordt 5/15). Px in een stijlblad zijn
-            # schermpunten: bij 150 % schalen ze vanzelf mee, net als de rest van het stijlblad.
-            knop.setStyleSheet("QPushButton { padding-left: 2px; padding-right: 10px; }"
-                               "QPushButton[ring=\"true\"] { padding-left: 1px; padding-right: 9px; }")
             hl.addWidget(knop)
             hl.addStretch(1)
             self.feit(feiten, t("Website", "Website"), houder, midden=True)
@@ -2756,14 +2750,6 @@ def date_text(iso: str) -> str:
     if not m or not 1 <= int(m.group(2)) <= 12:
         return ""
     return f"{int(m.group(3))} {MONTHS_SHORT[int(m.group(2)) - 1]} {m.group(1)}"
-
-
-def aligned(button: Knop) -> Knop:
-    """A quiet button whose icon lines up with the facts above and below it, also with the focus ring (like 'Website'
-    in AppPagina.maak_feiten)."""
-    button.setStyleSheet("QPushButton { padding-left: 2px; padding-right: 10px; }"
-                         "QPushButton[ring=\"true\"] { padding-left: 1px; padding-right: 9px; }")
-    return button
 
 
 def link_button(host: str, url: str) -> QWidget:

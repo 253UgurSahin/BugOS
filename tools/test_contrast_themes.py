@@ -26,6 +26,7 @@
   N. You see which row of a list or a sidebar is chosen, and you can read what is on it: every list of the apps (B696).
   O. You see which tool, view, option or tab is on, with the ring of the keyboard on it too (B701).
   P. You can read and see the text that you select, and what Find and Compare point out in a text (B719).
+  Q. The line icon of a button has the colour of the words next to it, also while you point at it (B687).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -1697,6 +1698,50 @@ for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")),
 missing = sorted(f"#{field} ({where})" for field, where in looks.items() if field not in {make().objectName() for make in FIELDS.values()})
 check(len(looks) >= 3 and not missing, f"every field with a colour of its own for selected text ({', '.join(sorted(looks))}) is in the table"
       + (f": not {missing}" if missing else ""))
+
+# --- Q. The icon and the words of a button (B687) ----------------------------------------------------------------
+from PySide6.QtCore import QEvent  # noqa: E402
+from PySide6.QtGui import QEnterEvent, QMouseEvent, QRegion  # noqa: E402
+
+STATES = ("at rest", "pointed at", "pressed", "off")
+
+
+def icon_and_words(make, state: str) -> tuple[str, str]:
+    """The colours of this button's icon and of its words. The icon is large here, so that a line of it has its full colour."""
+    button = make()
+    button.setIconSize(QSize(54, 54))
+    button.resize(button.sizeHint())
+    button.setEnabled(state != "off")
+    button.setDown(state == "pressed")
+    button.show()
+    if state == "pointed at":
+        middle = QPointF(button.rect().center())
+        for kind in (QEvent.Type.Enter, QEvent.Type.MouseMove):
+            button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse)
+            app.sendEvent(button, QEnterEvent(middle, middle, middle) if kind == QEvent.Type.Enter else
+                          QMouseEvent(kind, middle, middle, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    paper = QPixmap(button.size())
+    paper.fill(QColor(bugos_ui.K["achter"]))
+    button.render(paper, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    picture, side = paper.toImage(), button.iconSize().width()
+    inside = QRect(16, 5, picture.width() - 32, picture.height() - 10)      # (without its edge)
+    back = pixels(picture, inside).most_common(1)[0][0]
+    first = next(x for x in range(inside.left(), inside.right())
+                 if any(far(picture.pixelColor(x, y).name(), back) > 40 for y in range(inside.top(), inside.bottom())))
+    parts = (QRect(first, inside.top(), side, inside.height()), QRect(QPoint(first + side, inside.top()), inside.bottomRight()))
+    icon, words = (next(c for c, _times in pixels(picture, part).most_common() if c != back) for part in parts)
+    return icon, words
+
+
+for name in THEMES:
+    set_theme(name)
+    seen = {(kind, state): icon_and_words(lambda kind=kind: Knop("Hill", kind, "lijn:plus"), state)
+            for kind in ("stil", "gewoon", "rand", "hoofd") for state in STATES}
+    other = {f"{kind}, {state}": f"{icon} next to {words}" for (kind, state), (icon, words) in seen.items() if far(icon, words) > 8}
+    check(not other, f"{name}: the icon of a button has the colour of its words (4 kinds of button: {', '.join(STATES)})"
+          + (f": not {other}" if other else ""))
+    if name not in bugos_ui.CONTRAST_THEMES:       # (there every word is as clear as it can be)
+        check(seen["stil", "at rest"] != seen["stil", "pointed at"], f"{name}: a quiet button is clearer while you point at it")
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

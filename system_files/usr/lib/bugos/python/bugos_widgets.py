@@ -234,6 +234,21 @@ class Knop(GeenDubbel, QPushButton):
         self.setMinimumHeight(bugos_ui.px(KNOP_GROOT if groot else KNOP_HOOGTE))
         bugos_ui.focus_ring_volgen(self)   # (the keyboard focus ring, once this is a main button)
 
+    def initStyleOption(self, option) -> None:  # noqa: N802 (Qt name)
+        super().initStyleOption(option)
+        state = QStyle.StateFlag
+        if self.property("soort") == "stil" and not option.icon.isNull() and not option.state & state.State_On:
+            # Its words are grey, and clearer while you point at it or press it (the style sheet). The icon goes with them.
+            option.icon = bugos_ui.icon_like_words(
+                option.icon, "tekst" if option.state & (state.State_MouseOver | state.State_Sunken) else "tekst2")
+
+
+def aligned(button: Knop) -> Knop:
+    """A quiet button whose icon lines up with the text above and below it, also with the focus ring ('Website' on an app's page)."""
+    button.setStyleSheet("QPushButton { padding-left: 2px; padding-right: 10px; }"
+                         "QPushButton[ring=\"true\"] { padding-left: 1px; padding-right: 9px; }")
+    return button
+
 
 class StreepKnop(QPushButton):
     """Een keuze of tabje (checkable). Gekozen: een korte, ronde rode streep onderaan in het midden, zoals de tabjes
