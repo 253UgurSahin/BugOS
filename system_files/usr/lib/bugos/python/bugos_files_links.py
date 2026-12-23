@@ -27,10 +27,10 @@ FOLDER, FILE, NOWHERE = "folder", "file", "nowhere"
 ASKED, SILENT = "asked", "silent"   # no answer yet, and a drive that does not answer; "asked folder" when it most likely is a folder
 
 
-def folder_filter(hidden: bool) -> QDir.Filter:
+def folder_filter(hidden: bool, only_folders: bool = False) -> QDir.Filter:
     """What Files shows of a folder. System: Qt counts shortcuts that lead nowhere among those, with the pipes and sockets of programs
     (which Files does not show, see row_kind)."""
-    show = QDir.Filter.AllEntries | QDir.Filter.NoDotAndDotDot | QDir.Filter.System
+    show = QDir.Filter.NoDotAndDotDot | (QDir.Filter.AllDirs if only_folders else QDir.Filter.AllEntries | QDir.Filter.System)
     return show | QDir.Filter.Hidden if hidden else show
 
 

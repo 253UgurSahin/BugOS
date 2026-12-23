@@ -16,8 +16,8 @@ C:\\Users\\<you>\\AppData\\Roaming, ...) lead here from the address bar (bugos_f
 A folder that is not there is left out, with a line in the journal (journalctl -t bugos-files), never on screen.
 
 AppDataProxy puts the App data row in the home folder: it sits between Files' QFileSystemModel and its Sorteerder
-and passes every other row through unchanged. While a drive is open that can be silent, OwnRows (bugos_files_rows) takes
-the place of the QFileSystemModel.
+and passes every other row through unchanged. While a drive is open that can be silent, OwnRows takes the place of the
+QFileSystemModel (Folders in bugos_files_rows).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from pathlib import Path
 from bugos_ui import t
 from bugos_files_links import FOLDER, row_kind
 from bugos_files_plekken import PAD_ROL, thuis, zit_in
-from bugos_files_rows import OwnRows
+from bugos_files_rows import Folders
 from bugos_files_silent import is_folder, places, real
 from PySide6.QtCore import QDateTime, QIdentityProxyModel, QModelIndex, QObject, QPersistentModelIndex, Qt, Signal
 from PySide6.QtGui import QAbstractFileIconProvider
@@ -168,23 +168,23 @@ class AppDataProxy(QIdentityProxyModel):
     puts it among the folders). The QFileSystemModel calls Files makes (index(path), setRootPath, filePath, isDir,
     ...) work on this model too, on its own indexes.
 
-    files: the model that has the folder that is open now, Qt's or OwnRows."""
+    files: the model that has the folder that is open now, Qt's or OwnRows (folders knows which)."""
 
     directoryLoaded = Signal(str)
     not_for_qt = Signal(str)   # you opened this folder in the columns, and OwnRows has to read it by now
 
     def __init__(self, files: QFileSystemModel, parent: QObject | None = None):
         super().__init__(parent)
-        self.qt, self.own = files, OwnRows(self)
-        for model in (self.qt, self.own):
-            model.directoryLoaded.connect(self.directoryLoaded)
-        self._use(self.qt)
+        self.qt, self.folders = files, Folders(files, self)
+        self.folders.directoryLoaded.connect(self.directoryLoaded)
+        self.folders.switched.connect(self._switched)
+        self._switched()
 
-    def _use(self, files) -> None:
-        self.files = files
+    def _switched(self) -> None:
+        self.files = self.folders.files
         self._home = QPersistentModelIndex()    # the home folder in `files`, once seen
         self._other = QPersistentModelIndex()   # the last other folder asked about (most calls are for one folder)
-        self.setSourceModel(files)
+        self.setSourceModel(self.files)
 
     # ------------------------------------------------------------ the App data row
     def is_virtual(self, index: QModelIndex) -> bool:
@@ -218,7 +218,7 @@ class AppDataProxy(QIdentityProxyModel):
 
     def index(self, row, column=0, parent=None) -> QModelIndex:
         if type(row) is str:   # QFileSystemModel.index(path, column=0)
-            return self.mapFromSource(self.own.find(row, column) if self.files is self.own else self.files.index(row, column))
+            return self.mapFromSource(self.folders.find(row, column))
         if parent is None:
             parent = QModelIndex()
         elif parent.internalId() == _VIRTUAL_ID:
@@ -294,33 +294,19 @@ class AppDataProxy(QIdentityProxyModel):
 
     # ------------------------------------------------------------ the QFileSystemModel calls Files makes
     def setRootPath(self, pad: str) -> QModelIndex:  # noqa: N802
-        files = self.own if places() else self.qt
-        if files is not self.files:
-            self.files.setRootPath("")   # (it keeps an eye on the folder that it has open)
-            self._use(files)
-        return self.mapFromSource(self.files.setRootPath(pad))
-
-    def read_again(self) -> None:
-        """The next setRootPath reads the folder again, also when it is the one that is open."""
-        if self.files is self.qt:   # (Qt does that only when it was somewhere else in between)
-            self.qt.setRootPath("")
+        return self.mapFromSource(self.folders.open(pad))
 
     def rootPath(self) -> str:  # noqa: N802
         return self.files.rootPath()
 
     def setFilter(self, filters) -> None:  # noqa: N802
-        self.qt.setFilter(filters)
-        self.own.setFilter(filters)
+        self.folders.setFilter(filters)
 
     def filter(self):
         return self.files.filter()
 
     def setReadOnly(self, aan: bool) -> None:  # noqa: N802
         self.qt.setReadOnly(aan)
-
-    def loading(self, pad: Path, slow: bool = False) -> bool:
-        """See OwnRows.loading. (Qt does not say.)"""
-        return self.files is self.own and self.own.loading(str(pad), slow)
 
     def kind(self, index: QModelIndex) -> str:
         """See bugos_files_links.row_kind."""

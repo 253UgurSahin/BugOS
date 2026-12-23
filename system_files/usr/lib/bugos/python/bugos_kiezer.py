@@ -35,13 +35,13 @@ from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
-from bugos_files_links import folder_look, item_kind
+from bugos_files_links import folder_filter, folder_look, item_kind, nowhere_text, row_kind, target_of, why_nowhere
 from bugos_files_names import RepairsNames, can_repair, damaged_text, repair_text, undone_text
 from bugos_files_navigeren import kruimel_delen, vul_kruimels
 from bugos_files_onderdelen import DriveWatch, Zoekbalk, stijl
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, plekken, schijf_van, thuis, vastgezet, zit_in
-from bugos_files_rows import WaitsForDrives
-from bugos_files_silent import allowed, is_file, is_folder, is_there
+from bugos_files_rows import Folders, WaitsForDrives, waiting_text
+from bugos_files_silent import allowed, is_file, is_folder, is_there, real
 from bugos_files_tegels import TegelTekenaar, Voorbeelden
 from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en de portal gebruiken bugos_kiezer)
     GLOB, MIME, Filter, Keuze, Keuzelijst, KiesSorteerder, Opdracht, RijTekenaar, Uitkomst, begin_map, begin_wish, ezelsbrug,
@@ -50,7 +50,7 @@ from bugos_kiezer_onderdelen import (  # noqa: F401  (ook hier te halen: apps en
 )
 from bugos_settings_onderdelen import Doorloop
 from bugos_speler import Reader
-from PySide6.QtCore import QDir, QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QItemSelectionModel, QProcess, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QDialog, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -138,7 +138,9 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.laad_klok.timeout.connect(self._na_laden)
         if self._filters:
             self._kies_filter(o.filter_nu)
-        self.ga_naar(begin_map(o), geschiedenis=False)
+        start = begin_map(o)
+        self._place = begin_wish(o) or start   # where o.naam is
+        self.ga_naar(start, geschiedenis=False)
         self.zet_weergave(self._voorkeur or "tegels", bewaar=False)   # bij het tonen kijkt kies_weergave nog eens
         if o.soort == "bewaar":
             self.naam.setText(o.naam)
@@ -147,9 +149,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             self.naam.setFocus()
         else:
             self.lijst.setFocus()       # een letter typen springt naar een bestand (QListView.keyboardSearch)
-        wish = begin_wish(o)
-        if wish is not None and wish != self.huidig:
-            self.ga_naar(wish, geschiedenis=False)   # (or it says that the drive does not answer, and goes there when it wakes up)
+        if self._place != start:
+            self.ga_naar(self._place, geschiedenis=False)   # (or it says that the drive does not answer, and goes there when it wakes up)
 
     # ------------------------------------------------------------ opbouw
     def _bouw(self) -> None:
@@ -222,12 +223,13 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.damaged.changed.connect(self.ververs_leeg)
 
         # De tegels: dezelfde tekenaar, voorbeeldjes en volgorde als Bestanden. Plus de compacte lijst (RijTekenaar).
-        self.model = QFileSystemModel(self)
-        self.model.setReadOnly(True)
+        self.folders = Folders(QFileSystemModel(self), self)
+        self.folders.qt.setReadOnly(True)
         self.verborgen = False
-        self._zet_modelfilter()
-        self.sorteer = KiesSorteerder()
+        self.folders.setFilter(folder_filter(self.verborgen, self.o.only_folders))
+        self.sorteer = KiesSorteerder(self.o.only_folders)
         self.sorteer.setSourceModel(self.model)
+        self.folders.switched.connect(lambda: self.sorteer.setSourceModel(self.model))
         self.sorteer.setDynamicSortFilter(True)
         self.sorteer.sort(0)
         self.voorbeelden = Voorbeelden()
@@ -248,7 +250,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.lijst.pressed.connect(self._muis_gedrukt)
         self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.keuze_veranderd())
         self.voorbeelden.bijgewerkt.connect(self.lijst.viewport().update)
-        self.model.directoryLoaded.connect(self._map_geladen)
+        self.folders.directoryLoaded.connect(self._map_geladen, Qt.ConnectionType.QueuedConnection)   # (it can come before ga_naar is done)
+        self.folders.slow.connect(self.ververs_leeg)
         for sein in (self.sorteer.rowsInserted, self.sorteer.rowsRemoved, self.sorteer.layoutChanged,
                      self.sorteer.modelReset):
             sein.connect(lambda *_: self.ververs_leeg())
@@ -283,7 +286,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         name_clear_button(self.naam)
         self.naam.returnPressed.connect(self.enter_in_naam)
         self.naam.textEdited.connect(self._naam_getypt)
-        if self.o.soort in ("map", "bewaar_meer"):
+        if self.o.only_folders:
             woord = t("Map", "Folder")
             self.naam.setPlaceholderText(t("Kies een map, of typ een plek", "Choose a folder, or type a location"))
         elif self.o.soort == "bewaar":
@@ -399,6 +402,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         prullenbak (daar kies je geen bestand uit), en zonder lege nieuwe schijven (inrichten hoort in Bestanden).
 
         drives: what DriveWatch read in the background; without it they are read now."""
+        if self.folders.not_for_qt(str(self.huidig)):
+            self.ga_naar(self.huidig, geschiedenis=False)
         if drives is None:
             self.apparaten.skip()
             drives = schijven()
@@ -543,9 +548,9 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.sorteer.zet_zoek("")
         self.sorteer.wortel = str(pad)
         self._geladen = False
-        bron = self.model.setRootPath(str(pad))
-        self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
         self.lijst.selectionModel().clear()
+        bron = self.folders.open(str(pad))
+        self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
         self.lijst.scrollToTop()
         self.voorbeelden.vergeet()
         self.stapel.setCurrentWidget(self.lijst)
@@ -584,23 +589,16 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
     def ververs(self) -> None:
         """F5: opnieuw kijken wat er in de map staat (en in de zijbalk)."""
         self.voorbeelden.vergeet()
+        self.folders.read_again()
         self._zijbalk_sleutels = None
         self.vul_zijbalk()
         self.ga_naar(self.huidig, geschiedenis=False)
-
-    def _zet_modelfilter(self) -> None:
-        filter_ = QDir.Filter.AllDirs | QDir.Filter.NoDotAndDotDot
-        if self.o.soort in ("open", "bewaar"):
-            filter_ |= QDir.Filter.Files      # bij 'map' en 'bewaar_meer' alleen mappen
-        if self.verborgen:
-            filter_ |= QDir.Filter.Hidden
-        self.model.setFilter(filter_)
 
     def wissel_verborgen(self) -> None:
         """Ctrl+H: verborgen bestanden (die met een punt ervoor) laten zien of weer verbergen, zoals in Bestanden."""
         self.verborgen = not self.verborgen
         self.sorteer.verborgen = self.verborgen
-        self._zet_modelfilter()
+        self.folders.setFilter(folder_filter(self.verborgen, self.o.only_folders))
         self.sorteer.invalidate()
         self.look_names()
         self.ververs_leeg()
@@ -654,12 +652,16 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             self.bouw_pad()
 
     # ------------------------------------------------------------ tegels of lijst
-    def info_van(self, index) -> tuple[bool, int, float]:
-        """Voor de compacte lijst: is het een map, hoe groot, en wanneer gewijzigd (uit het model, niet van de schijf)."""
+    @property
+    def model(self):
+        """The model that has the folder that is open now (see Folders)."""
+        return self.folders.files
+
+    def info_van(self, index) -> tuple[int, float]:
+        """Voor de compacte lijst: hoe groot, en wanneer gewijzigd (uit het model, niet van de schijf)."""
         bron = self.sorteer.mapToSource(index)
-        is_map = self.model.isDir(bron)
         datum = self.model.lastModified(bron)
-        return is_map, -1 if is_map else self.model.size(bron), datum.toSecsSinceEpoch() if datum.isValid() else 0
+        return self.model.size(bron), datum.toSecsSinceEpoch() if datum.isValid() else 0
 
     def zet_weergave(self, soort: str, bewaar: bool = True) -> None:
         """'tegels' (zoals Bestanden) of 'lijst' (compact: één regel per ding). bewaar: als je zelf koos, onthouden."""
@@ -720,13 +722,13 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             return
         self._geladen = True
         self.ververs_leeg()
-        if self.o.soort == "open" and self.o.naam:
+        if self.o.soort == "open" and self.o.naam and self.huidig == self._place:
             # De app gaf een bestand mee (zoals bij Qt: een pad met een naam erin): dat staat al gekozen.
-            idx = self.sorteer.mapFromSource(self.model.index(str(self.huidig / self.o.naam)))
+            idx = self.sorteer.mapFromSource(self.folders.find(str(self.huidig / self.o.naam)))
             if idx.isValid():
                 self.lijst.setCurrentIndex(idx)
                 self.lijst.scrollTo(idx)
-            if idx.isValid() or not self.waits():
+            if idx.isValid() or not self.folders.loading(self.huidig):
                 self.o.naam = ""
 
     def ververs_leeg(self) -> None:
@@ -736,21 +738,24 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         model, wortel = self.lijst.model(), self.lijst.rootIndex()
         if model is None:
             return
-        if model.rowCount(wortel) or not self._geladen or not self.damaged.known():
+        slow = self.folders.loading(self.huidig, slow=True)
+        if model.rowCount(wortel) or not slow and (not self._geladen or self.folders.loading(self.huidig) or not self.damaged.known()):
             self.stapel.setCurrentWidget(self.lijst)
             self.show_damaged(self._geladen)
             return
-        alles = self.model.rowCount(self.model.index(str(self.huidig)))
+        files, here = self.model, self.folders.find(str(self.huidig))
         damaged = 0   # files that the model leaves out without a word, when they are the only ones here (B479)
-        if self.sorteer.zoek:
+        if slow:
+            kop, sub = waiting_text(), ""
+        elif self.sorteer.zoek:
             kop = t("Niks gevonden", "Nothing found")
             sub = t("Er staat niks met '{tekst}' in deze map.", "Nothing with '{tekst}' in this folder.").format(
                 tekst=self.zoek.text())
-        elif self.o.soort in ("map", "bewaar_meer"):
+        elif self.o.only_folders:
             damaged = self.damaged.count(self.huidig)
             kop = t("Hier staan geen mappen meer", "There are no more folders here")
             sub = t("Kies deze map met de knop onderin.", "Choose this folder with the button below.")
-        elif alles:
+        elif any(row_kind(files, files.index(r, 0, here)) for r in range(files.rowCount(here))):
             kop = t("Hier staat niets van deze soort", "Nothing of this kind here")
             sub = t("Kies onderin een andere soort, of kijk in een andere map.",
                     "Choose another kind below, or look in another folder.")
@@ -761,7 +766,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.show_damaged(not damaged)
         self.leeg_herstel.setText(repair_text(damaged))
         self.leeg_herstel.setVisible(damaged > 0 and can_repair(self.huidig))
-        zet_label_icoon(self.leeg_beeld, lijn_icoon("map", "tekst3", 48, gekozen=None), 48)
+        zet_label_icoon(self.leeg_beeld, lijn_icoon("klok" if slow else "map", "tekst3", 48, gekozen=None), 48)
         self.leeg_kop.setText(damaged_text(damaged) if damaged else kop)
         self.leeg_sub.setText(sub)
         self.leeg_sub.setVisible(bool(sub))
@@ -769,7 +774,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
 
     # ------------------------------------------------------------ damaged names (bugos_files_names)
     def names_place(self) -> tuple[Path, bool, bool]:
-        return self.huidig, self.verborgen, self.o.soort in ("map", "bewaar_meer")
+        return self.huidig, self.verborgen, self.o.only_folders
 
     def ongedaan(self) -> None:
         """Undo, in the message after Repair names: the old names back."""
@@ -795,7 +800,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         voor het opslaan gaf, blijft staan terwijl je een map zoekt."""
         if self._dicht or self.naam_rij.isHidden():
             return
-        namen = [p.name for p in self.gekozen(folders=self.o.soort in ("map", "bewaar_meer"))]
+        namen = [p.name for p in self.gekozen(folders=self.o.only_folders)]
         if not namen:
             if self.o.soort != "bewaar" and self._selectie_tekst and self.naam.text() == self._selectie_tekst:
                 self.naam.clear()
@@ -833,6 +838,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             self.ga_naar(pad)
             return
         if self.o.soort == "open":
+            if self._leads_nowhere(gekozen):
+                return
             bestanden = [p for p in gekozen if is_file(p)]
             self._klaar(bestanden if self.o.meer and len(bestanden) > 1 else [pad])
         elif self.o.soort == "bewaar":
@@ -941,11 +948,18 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         else:
             self._kies_map(tekst)
 
+    def _leads_nowhere(self, paths: list[Path]) -> bool:
+        """Is there a shortcut among these that leads nowhere? Then it says so."""
+        reasons = [why for p in paths if (why := why_nowhere(p))]
+        if reasons:
+            self.melding.toon(nowhere_text(reasons), "let_op")
+        return bool(reasons)
+
     def _kies_open(self, tekst: str) -> None:
         typed = bool(tekst) and tekst != self._selectie_tekst
         # Zelf een naam (of plek) getypt: die gaat voor wat er aangeklikt is.
         gekozen = [self._pad_van(n) for n in self._namen_uit(tekst)] if typed else self.gekozen()
-        if self.not_answering(gekozen, lambda _late: self.kies()):
+        if self.not_answering(gekozen, lambda _late: self.kies()) or self._leads_nowhere(gekozen):
             return
         bestanden = [p for p in gekozen if is_file(p)]
         if typed and len(bestanden) < len(gekozen):
@@ -983,8 +997,9 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         if self.not_answering([pad.parent], lambda _late: self.kies()) or self.not_answering([pad], lambda _late: self.kies()):
             return
         if not is_folder(pad.parent):
-            self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
-                              .format(naam=pad.parent.name or pad.parent), "fout")
+            if not self._leads_nowhere([pad.parent]):
+                self.melding.toon(t("De map '{naam}' is er niet (meer).", "The folder '{naam}' does not exist (any more).")
+                                  .format(naam=pad.parent.name or pad.parent), "fout")
             return
         if not allowed(pad.parent, os.W_OK | os.X_OK):
             self.melding.toon(t("Hier mag je niets opslaan. Kies een andere map.",
@@ -995,6 +1010,9 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
                                 "'{naam}' is a folder. Choose another name.").format(naam=pad.name), "fout")
             return
         if is_there(pad):
+            end = real(pad)
+            if (not is_folder(end.parent) or target_of(end)) and self._leads_nowhere([pad]):   # (there is no place to save it in)
+                return
             ja = vraag_ja(self, t("Vervangen?", "Replace?"),
                           t("'{naam}' bestaat al. Wil je het vervangen? Het oude bestand gaat dan weg.",
                             "'{naam}' already exists. Do you want to replace it? The old file will be gone.").format(
@@ -1014,7 +1032,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
                 or [self._pad_van(n) for n in self._namen_uit(tekst)]
         else:
             mappen = self.gekozen(folders=True) or [self.huidig]
-        if self.not_answering(mappen, lambda _late: self.kies()):
+        if self.not_answering(mappen, lambda _late: self.kies()) or self._leads_nowhere(mappen):
             return
         ontbreekt = [p for p in mappen if not is_folder(p)]
         if ontbreekt:

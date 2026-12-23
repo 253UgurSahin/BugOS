@@ -21,7 +21,7 @@ from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_links import folder_filter, nowhere_text, why_nowhere
 from bugos_files_rows import waiting_text
-from bugos_files_silent import allowed, drive_of, is_folder, places
+from bugos_files_silent import allowed, drive_of, is_folder
 from bugos_speler import Reader
 from bugos_files_appdata import AppDataProxy, is_appdata
 from bugos_files_acties import JobRecord, Klus
@@ -146,7 +146,6 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
                                                  # App data (bugos_files_appdata.APPDATA)
         self.drive_apps = {}                     # tile path -> the app behind it (Store apps, System apps)
         self.lijst_schijven: list[Schijf] = []   # USB-sticks en andere schijven
-        self.near = places()                     # the drives that can be silent, when this folder was opened (bugos_files_silent)
         self.reader = Reader(self)               # for not_answering (bugos_files_rows)
         self.bezig: set[str] = set()             # schijven die nu open of dicht gaan
         self.ruimte: dict[str, int] | None = None  # hoe groot Afbeeldingen, Video's, ... zijn (geteld)
@@ -332,7 +331,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
         self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
-        self.model.own.slow.connect(self.ververs_staat)
+        self.model.folders.slow.connect(self.ververs_staat)
         self.model.not_for_qt.connect(lambda p: self.ga_naar(Path(p)), Qt.ConnectionType.QueuedConnection)
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
         self.sorteer.rowsRemoved.connect(lambda *_: self.ververs_staat())
@@ -479,8 +478,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         aantal = model.rowCount(self.lijst.rootIndex())
         damaged = self.damaged.count(self.huidig) if self.in_folder else 0   # files that the model leaves out without a word (B479)
         gekozen = len(self.gekozen())
-        loading = self.in_folder and self.model.loading(self.huidig)
-        slow = loading and self.model.loading(self.huidig, slow=True)
+        loading = self.in_folder and self.model.folders.loading(self.huidig)
+        slow = loading and self.model.folders.loading(self.huidig, slow=True)
         soort = ""
         if aantal == 0 and (slow or not self.in_folder or self.damaged.known() and not loading):
             soort = "map"
@@ -653,7 +652,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.ga_naar(self.drive_level, geschiedenis=False)   # the same level, filled again
             return
         self.voorbeelden.vergeet()
-        self.model.read_again()
+        self.model.folders.read_again()
         self.ga_naar(self.huidig, geschiedenis=False)
 
     def wissel_verborgen(self) -> None:

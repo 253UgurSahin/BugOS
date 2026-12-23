@@ -32,6 +32,7 @@ from PySide6.QtCore import (
     QDateTime, QDir, QMimeData, QMimeDatabase, QMimeType, QModelIndex, QObject, QSocketNotifier, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QFileSystemModel
 
 SLEEPS = 10.0   # a drive can be asleep: as long as you wait for it to wake up, in seconds
 _ROW_ROL = int(Qt.ItemDataRole.UserRole) + 61
@@ -187,7 +188,6 @@ class OwnRows(QStandardItemModel):
         self._no_row: set[str] = set()               # what find() looked for, and what has no row (a pipe)
         self._found.connect(self._read_done, Qt.ConnectionType.QueuedConnection)
         self._back.connect(self._drive_is_back, Qt.ConnectionType.QueuedConnection)
-        listen(self._back.emit)
         self._watch = FolderWatch(self)
         self._watch.changed.connect(self._changed)
         self._pause = self._timer(20, self._read_again)
@@ -221,6 +221,8 @@ class OwnRows(QStandardItemModel):
 
     def _read(self, folder: str, wait: float = 0, patience: float = 0.05) -> None:
         self._turn += 1
+        if self._turn == 1:
+            listen(self._back.emit)
         turn = self._reading[folder] = self._turn
         found, ready, watch, before = [], threading.Event(), self._watch, self._rows.get(folder, {})
         watch.start()
@@ -397,6 +399,54 @@ class OwnRows(QStandardItemModel):
         return data
 
 
+class Folders(QObject):
+    """Who reads the folders of a window: Qt, or OwnRows as long as a drive is open that can be silent."""
+
+    directoryLoaded = Signal(str)
+    slow = Signal()       # nothing after a second (see loading)
+    switched = Signal()   # it is the other one now
+
+    def __init__(self, qt: QFileSystemModel, parent: QObject):
+        super().__init__(parent)
+        self.qt, self.own = qt, OwnRows(self)
+        self.files, self._near = qt, places()   # files: the model that has the folder that is open now
+        for model in (self.qt, self.own):
+            model.directoryLoaded.connect(self.directoryLoaded)
+        self.own.slow.connect(self.slow)
+
+    def open(self, folder: str) -> QModelIndex:
+        """QFileSystemModel.setRootPath()"""
+        self._near = places()
+        files = self.own if self._near else self.qt
+        if files is not self.files:
+            self.files.setRootPath("")   # (it keeps an eye on the folder that it has open)
+            self.files = files
+            self.switched.emit()
+        return files.setRootPath(folder)
+
+    def not_for_qt(self, folder: str) -> bool:
+        """Was a drive opened since, and does this folder lead to it? Then Qt may not read it any more: open it again."""
+        before, self._near = self._near, places()
+        return before != self._near and self.files is self.qt and bool(self._near) and leads_away(folder)
+
+    def read_again(self) -> None:
+        """The next open() reads the folder again, also when it is the one that is open."""
+        if self.files is self.qt:   # (Qt does that only when it was somewhere else in between)
+            self.qt.setRootPath("")
+
+    def find(self, path: str, column: int = 0) -> QModelIndex:
+        """QFileSystemModel.index(path, column)"""
+        return self.own.find(path, column) if self.files is self.own else self.qt.index(path, column)
+
+    def setFilter(self, filters) -> None:  # noqa: N802
+        self.qt.setFilter(filters)
+        self.own.setFilter(filters)
+
+    def loading(self, folder: str | Path, slow: bool = False) -> bool:
+        """See OwnRows.loading. (Qt does not say.)"""
+        return self.files is self.own and self.own.loading(str(folder), slow)
+
+
 # ================================================================ the window ===
 
 def waiting_text() -> str:
@@ -404,7 +454,7 @@ def waiting_text() -> str:
 
 
 class WaitsForDrives:
-    """For the window of Files: what to do with something on a drive that does not answer. The window never stands still for it."""
+    """For a window that shows files: what to do with something on a drive that does not answer. The window never stands still for it."""
 
     reader: Reader
     _wait_turn: object = None     # what we are waiting for

@@ -342,9 +342,11 @@ def namen_in_beeld(v) -> list[str]:
 def kies_tegels(v, *namen: str) -> None:
     sel = v.lijst.selectionModel()
     sel.clear()
-    for n in namen:
-        idx = v.sorteer.mapFromSource(v.model.index(str(v.huidig / n)))
-        sel.select(idx, QItemSelectionModel.SelectionFlag.Select)
+    wortel = v.lijst.rootIndex()
+    for r in range(v.sorteer.rowCount(wortel)):
+        idx = v.sorteer.index(r, 0, wortel)
+        if Path(idx.data(bk.PAD_ROL)).name in namen:
+            sel.select(idx, QItemSelectionModel.SelectionFlag.Select)
 
 
 def tijdens(doe) -> None:
@@ -1519,6 +1521,236 @@ _rows680.SLEEPS, _mute680.AT_WORK = _slept680
 bugos_ui.Melding.toon = _toon680
 klopt(_closed680 < 3 and _ended680 == 7 and not _asked680,
       f"B680: the window closes, and its program ends, while a preview waits for that drive ({_closed680:.1f} s, {_ended680}, {_asked680})")
+
+# B681: Qt leaves a shortcut that leads nowhere, or to itself, out of the list without a word: a folder with only such shortcuts said that it
+# was empty. And one shortcut to a drive that does not answer, and that folder and every one after it said so too. It is as in Files now (B630).
+import bugos_files_links as _links681  # noqa: E402
+from PySide6.QtCore import QRect as _QRect681  # noqa: E402
+from PySide6.QtWidgets import QFileSystemModel as _Qt681  # noqa: E402
+
+_l681 = TMP / "Shortcuts"
+_all681, _only681, _pipe681 = _l681 / "all", _l681 / "only", _l681 / "pipe"
+for _sub681 in ("all/Folder", "only", "pipe", "there"):
+    (_l681 / _sub681).mkdir(parents=True)
+for _name681, _to681 in {"only/Old photos": "../gone/Old photos", "only/list": "../there/list", "all/Holiday.jpg": "../gone/Holiday.jpg",
+                         "all/loop": "loop", "all/there": "../there", "all/to the pipe": "../pipe/pipe"}.items():
+    os.symlink(_to681, _l681 / _name681)
+for _name681 in ("all/note", "all/Other.jpg", "there/a.txt"):
+    (_l681 / _name681).write_text("note")
+os.mkfifo(_pipe681 / "pipe")
+_said681, _toon681 = [], bugos_ui.Melding.toon
+bugos_ui.Melding.toon = lambda self, text, *a, **k: (_said681.append(text), _toon681(self, text, *a, **k))[1]
+
+
+def _page681(w) -> str:
+    """What stands in the place of the list, "" for the list itself."""
+    return "" if w.stapel.currentWidget() is w.lijst else w.leeg_kop.text()
+
+
+def _names681(w) -> list[str]:
+    """What is in the list, in its order."""
+    root = w.lijst.rootIndex()
+    return [Path(w.sorteer.index(r, 0, root).data(bk.PAD_ROL)).name for r in range(w.sorteer.rowCount(root))]
+
+
+def _look681(kind: str, folder: Path, **k) -> tuple:
+    w = _window680(kind, map_=folder, map_vast=True, **k)
+    wacht_tot(lambda: w._geladen, 2000)
+    even(30)
+    found = (_names681(w), _page681(w))
+    w.reject()
+    return found
+
+
+_pictures681 = bk.Filter("Images", [(bk.GLOB, "*.jpg")])
+_shown681 = {"open": _look681("open", _all681), "save": _look681("bewaar", _all681, naam="x"), "folder": _look681("map", _all681),
+             "several": _look681("bewaar_meer", _all681, namen=["a"]), "images": _look681("open", _all681, filters=[_pictures681]),
+             "only broken": _look681("open", _only681), "only broken, folder": _look681("map", _only681), "a pipe": _look681("open", _pipe681)}
+_files681, _folders681 = ["Folder", "there", "Holiday.jpg", "loop", "note", "Other.jpg"], ["Folder", "there"]
+klopt(_shown681 == {"open": (_files681, ""), "save": (_files681, ""), "folder": (_folders681, ""), "several": (_folders681, ""),
+                    "images": (["Folder", "there", "Holiday.jpg", "Other.jpg"], ""), "only broken": (["list", "Old photos"], ""),
+                    "only broken, folder": ([], "Hier staan geen mappen meer"), "a pipe": ([], "Deze map is leeg")},
+      f"B681: shortcuts that lead nowhere are in the list, and only folders where you choose one ({_shown681})")
+
+_open681 = _window680("open", map_=_all681, map_vast=True, meer=True)
+wacht_tot(lambda: "note" in namen_in_beeld(_open681), 2000)
+
+
+def _picture681(w, name: str):
+    """The picture of this row, without its name."""
+    if name not in namen_in_beeld(w):
+        return None
+    r = w.lijst.visualRect(_index680(w, name))
+    return w.lijst.viewport().grab(_QRect681(r.left(), r.top(), r.width(), 108) if w._weergave_nu == "tegels" else
+                                   _QRect681(r.left(), r.top(), r.height() + 8, r.height())).toImage()
+
+
+_marks681 = {}
+for _view681 in ("lijst", "tegels"):
+    _open681.zet_weergave(_view681, bewaar=False)
+    even(50)
+    _pairs681 = [(_picture681(_open681, a), _picture681(_open681, b)) for a, b in (("Holiday.jpg", "Other.jpg"), ("loop", "note"), ("there", "Folder"))]
+    _marks681[_view681] = tuple(None not in p and (p[0] != p[1]) for p in _pairs681)
+_words681 = {n: _index680(_open681, n).data(Qt.ItemDataRole.ToolTipRole) for n in ("Holiday.jpg", "there") if n in namen_in_beeld(_open681)}
+klopt(_marks681 == dict.fromkeys(("lijst", "tegels"), (True, True, False))
+      and _words681 == {"Holiday.jpg": f"Kapotte snelkoppeling naar {_l681}/gone/Holiday.jpg", "there": None},
+      f"B681: they have the mark of Files, in the tiles and in the list ({_marks681}, {_words681})")
+
+# Open, in every way: it says what is wrong with it, and the window stays.
+_gone681 = "'Holiday.jpg' verwijst naar iets dat er niet meer is."
+
+
+def _try681(w, do, *names: str) -> tuple:
+    if not set(names) <= set(namen_in_beeld(w)):
+        return "not in the list",
+    if names:
+        kies_tegels(w, *names)
+    _said681.clear()
+    do()
+    even(20)
+    return (*_said681, w.isVisible())
+
+
+def _typed681(w, text: str, enter: bool = False):
+    def do() -> None:
+        w.lijst.selectionModel().clear()
+        w.naam.setText(text)
+        QTest.keyClick(w.naam, Qt.Key.Key_Return) if enter else w.ja.click()
+    return do
+
+
+_pick681, _save681 = _window680("map", map_=_all681, map_vast=True), _window680("bewaar", map_=_all681, map_vast=True, naam="x")
+for _w681 in (_pick681, _save681):
+    wacht_tot(lambda: "there" in namen_in_beeld(_w681), 2000)
+_tries681 = {
+    "button": _try681(_open681, _open681.ja.click, "Holiday.jpg"),
+    "double click": _try681(_open681, lambda: _open681.geactiveerd(_index680(_open681, "loop")), "loop"),
+    "one of two": _try681(_open681, _open681.ja.click, "Holiday.jpg", "note"),
+    "both": _try681(_open681, _open681.ja.click, "Holiday.jpg", "loop"),
+    "typed": _try681(_open681, _typed681(_open681, "Holiday.jpg")),
+    "typed, Enter": _try681(_open681, _typed681(_open681, "Holiday.jpg", True)),
+    "not there": _try681(_open681, _typed681(_open681, "nothing.jpg")),
+    "a folder": _try681(_pick681, _typed681(_pick681, "loop"))}
+_questions681 = []
+bk.vraag_ja = lambda *a, **k: _questions681.append(a[1]) or False
+_tries681 |= {f"save, {name}": _try681(_save681, _typed681(_save681, name)) for name in ("loop/x", "loop", "Holiday.jpg", "../only/list")}
+bk.vraag_ja = echte_vraag_ja
+_loop681 = "'loop' verwijst naar zichzelf."
+klopt(_tries681 == {"button": (_gone681, True), "double click": (_loop681, True), "one of two": (_gone681, True),
+                    "both": ("2 snelkoppelingen verwijzen naar iets dat er niet is.", True), "typed": (_gone681, True), "typed, Enter": (_gone681, True),
+                    "not there": ("Dat bestand is er niet: nothing.jpg", True), "a folder": (_loop681, True), "save, loop/x": (_loop681, True),
+                    "save, loop": (_loop681, True), "save, Holiday.jpg": (_gone681, True), "save, ../only/list": (True,)}
+      and _questions681 == ["Vervangen?"], f"B681: opening one, or saving there, says what is wrong with it ({_tries681}, {_questions681})")
+for _w681 in (_open681, _pick681, _save681):
+    _w681.reject()
+
+# With a drive that does not answer, by name and by shortcut. The window asks it nothing; what is on it says so, and the next folder is there too.
+_silent681, _on681, _asked681 = "Schijf reageert niet", _drive680.on, _drive680.questions
+(_music680 / "Photo.jpg").write_text("no real photo")
+os.symlink(_music680 / "Photo.jpg", _net680 / "Photo.jpg")
+_drive680.start()
+_on681.set()
+_open681 = _window680("open", map_=_net680, map_vast=True)
+wacht_tot(lambda: "note.txt" in namen_in_beeld(_open681), 2000)
+
+
+def _types681(w) -> dict[str, str]:
+    root = w.lijst.rootIndex()
+    rows = [w.sorteer.index(r, 0, root) for r in range(w.sorteer.rowCount(root))]
+    return {Path(i.data(bk.PAD_ROL)).name: i.siblingAtColumn(2).data() for i in rows}
+
+
+def _reads681(w) -> bool:
+    return isinstance(w.sorteer.sourceModel(), _Qt681)
+
+
+kies_tegels(_open681, "note.txt")
+_before681 = (_reads681(_open681), _types681(_open681).get("Song.txt") != _silent681, _open681.naam.text())
+wacht_tot(lambda: not _open681.voorbeelden.bezig, 2000)
+_open681.voorbeelden.vergeet()
+_on681.clear()
+_drive680.mount()
+_open681.vul_zijbalk([])   # (the window looks at the drives every 3 seconds)
+wacht_tot(lambda: _types681(_open681).get("nas") == _silent681, 3000)
+_taken681 = (_types681(_open681), _reads681(_open681), _open681.naam.text())
+_open681.zet_weergave("lijst", bewaar=False)
+even(50)
+_mark681 = [_picture681(_open681, "Song.txt") != _picture681(_open681, "note.txt"), sorted(_open681.voorbeelden.bezig)]
+_began681 = time.monotonic()
+_open681.ga_naar(DOCS)
+wacht_tot(lambda: "a.txt" in namen_in_beeld(_open681), 3000)
+_next681 = (time.monotonic() - _began681 < 1, "a.txt" in namen_in_beeld(_open681), _page681(_open681))
+_new681 = {kind: _window680(kind, map_=_net680, map_vast=True) for kind in ("open", "map")}
+wacht_tot(lambda: all(_types681(w).get("nas") == _silent681 for w in _new681.values()), 3000)
+_new681 = {kind: (_types681(w), _page681(w), w.reject())[:2] for kind, w in _new681.items()}
+_all681_ = {"Music": _silent681, "nas": _silent681, "note.txt": "Plain text document", "Photo.jpg": _silent681, "Song.txt": _silent681}
+_likely681 = {"Music": _silent681, "nas": _silent681}
+klopt(_before681 == (True, True, "note.txt") and _taken681 == (_all681_, False, "") and _mark681 == [True, []] and _next681 == (True, True, "")
+      and _new681 == {"open": (_all681_, ""), "map": (_likely681, "")} and list(_taken681[0]) == list(_all681_) and not _asked681,
+      f"B681: one shortcut to a drive that does not answer empties no folder ({_before681}, {_taken681}, {_mark681}, {_next681}, {_new681}, {_asked681})")
+
+# The drive is back: the list has everything by itself. A folder that takes its time is not called empty; after a second it says that it waits.
+_open681.ga_naar(_net680)
+wacht_tot(lambda: "nas" in _types681(_open681), 2000)
+_on681.set()
+wacht_tot(lambda: _silent681 not in _types681(_open681).values(), 3000)
+_back681 = _types681(_open681)
+_open681.ga_naar(_music680)
+_pages681 = [(_open681.huidig == _music680, sorted(_types681(_open681)))]
+_open681.ga_naar(_net680)
+_scan681, _slow681 = os.scandir, threading.Event()
+os.scandir = lambda path=".": ((_slow681.wait(10) if str(path) == str(_music680) else None), _scan681(path))[1]
+_open681.ga_naar(_music680)
+even(500)
+_pages681.append(_page681(_open681))
+wacht_tot(lambda: _page681(_open681) != "", 2000)
+_pages681.append(_page681(_open681))
+_slow681.set()
+wacht_tot(lambda: "song.txt" in namen_in_beeld(_open681), 3000)
+_pages681.append((_page681(_open681), sorted(_types681(_open681))))
+os.scandir = _scan681
+klopt(_back681 == {"Music": "Bestandsmap", "nas": "Bestandsmap", "note.txt": "Plain text document", "Photo.jpg": "JPEG-afbeelding",
+                   "Song.txt": "Plain text document"}
+      and _pages681 == [(True, ["Live", "Photo.jpg", "song.txt"]), "", _waiting680, ("", ["Live", "Photo.jpg", "song.txt"])] and not _asked681,
+      f"B681: it follows the drive, and a slow folder is not called empty ({_back681}, {_pages681}, {_asked681})")
+
+
+
+# The file that the app sends is chosen, and you see it, whoever reads the folder, and also when the drive has to wake up first.
+def _sent681(asleep: bool) -> tuple:
+    if asleep:
+        _on681.clear()
+    w = _window680("open", map_=_music680 / "many", map_vast=True, naam="file 149.txt")
+    even(50)
+    _on681.set()
+    wacht_tot(w.gekozen, 3000)
+    even(50)
+    at = w.lijst.visualRect(w.lijst.currentIndex())
+    found = ([p.name for p in w.gekozen()], w.lijst.viewport().rect().contains(at.center()), _reads681(w))
+    w.reject()
+    return found
+
+
+(_music680 / "many").mkdir()
+for _i681 in range(150):
+    (_music680 / "many" / f"file {_i681}.txt").write_text("x")
+_file681 = [_sent681(True), _sent681(False)]
+# F5 reads the folder again, also when Qt reads it: what was gone can be back. And without such a drive Qt reads the folders.
+_open681.ga_naar(DOCS)
+_drive680.stop()
+_file681.append(_sent681(False))
+_open681.ga_naar(_all681)
+wacht_tot(lambda: "note" in namen_in_beeld(_open681), 2000)
+_fresh681 = [_types681(_open681).get("Holiday.jpg")]
+(_l681 / "gone").mkdir()
+(_l681 / "gone" / "Holiday.jpg").write_text("a photo")
+_open681.ververs()
+wacht_tot(lambda: _types681(_open681).get("Holiday.jpg") == "JPEG-afbeelding", 2000)
+_fresh681 += [_types681(_open681).get("Holiday.jpg"), _reads681(_open681)]
+_open681.reject()
+bugos_ui.Melding.toon = _toon681
+klopt(_fresh681 == ["Kapotte snelkoppeling", "JPEG-afbeelding", True], f"B681: Refresh reads the folder again ({_fresh681})")
+klopt(_file681 == [*[(["file 149.txt"], True, False)] * 2, (["file 149.txt"], True, True)], f"B681: the file that the app sends is chosen and in view ({_file681})")
 
 # 8b. AppChooser: 'How do you want to open this file?' for a Store app (OpenURI), the bugos_open_with window.
 import bugos_open_with as ow  # noqa: E402

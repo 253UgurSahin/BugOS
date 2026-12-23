@@ -4706,7 +4706,7 @@ klopt(_took630 < 1 and _kinds630 == {"nas": _silent630, "Music": _silent630, "So
                                      "Old": "Kapotte snelkoppeling", "note.txt": _text630}
       and _order630 == ["Folder", "Here", "Music", "nas", "note.txt", "Old", "Song.txt"] and _now630 == ("", "7 items", []) and "Folder" in _by_us630[4],
       f"B630: a drive that does not answer does not empty the folder, nor the next one ({_took630:.2f} s, {_kinds630}, {_order630}, {_now630}, {_by_us630[4]})")
-klopt(_qt630 and venster.model.files is venster.model.own and _by_us630 == _by_qt630 and len(_by_qt630[4]) >= 4,
+klopt(_qt630 and venster.model.files is venster.model.folders.own and _by_us630 == _by_qt630 and len(_by_qt630[4]) >= 4,
       f"B630: a folder looks the same whether Qt reads it or Files ({_by_qt630}, {_by_us630})")
 
 # Opening it says so, and does not wait. A drive can also be asleep: when it wakes up in time, it opens after all.
@@ -4897,7 +4897,7 @@ _drive630.mount()
 _on630.clear()
 venster.vul_zijbalk([])
 _there630(kind=_silent630)
-_who630 += [venster.model.files is venster.model.own, _rows630(2).get("nas")]
+_who630 += [venster.model.files is venster.model.folders.own, _rows630(2).get("nas")]
 # Files can be started for a folder on such a drive: Home is open then, with the message. And it closes, also while it reads something there.
 _began630 = time.monotonic()
 _second630 = b.Bestanden(_nas630 / "music", None)

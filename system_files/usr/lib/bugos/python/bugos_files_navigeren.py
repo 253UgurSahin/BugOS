@@ -19,8 +19,8 @@ from bugos_drives import NoAnswer, Schijf, andere_plekken, mooie_maat, schijven
 from bugos_files_onderdelen import EXTRA_ROL
 from bugos_files_plekken import (PAD_ROL, eigen_ruimte, plek_namen, plekken, schijf_van, thuis, vastgezet, zet_vast,
                                  zit_in)
-from bugos_files_rows import WaitsForDrives, leads_away
-from bugos_files_silent import allowed, is_file, is_folder, is_there, places, real
+from bugos_files_rows import WaitsForDrives
+from bugos_files_silent import allowed, is_file, is_folder, is_there, real
 from bugos_files_acties import prullenbak_inhoud
 from bugos_files_drive import (DRIVE, beta_chip, drive_anchor, drive_folders, drive_name, drive_parent, drive_title,
                                is_drive, is_drive_level)
@@ -330,10 +330,8 @@ class Navigeren(WaitsForDrives):
         other drives, each with its size at the right (so two drives with almost the same name can be told apart).
 
         drives: what DriveWatch read in the background; without it they are read now."""
-        if places() != self.near:   # a drive was opened: perhaps in this folder, and then Qt may not read it any more (bugos_files_rows)
-            self.near = places()
-            if self.in_folder and self.model.files is self.model.qt and self.near and leads_away(str(self.huidig)):
-                self.ga_naar(self.huidig, geschiedenis=False)
+        if self.in_folder and self.model.folders.not_for_qt(str(self.huidig)):
+            self.ga_naar(self.huidig, geschiedenis=False)
         if drives is None:
             self.apparaten.skip()
             drives = schijven()
@@ -530,7 +528,6 @@ class Navigeren(WaitsForDrives):
             self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
         else:
             self.lijst.selectionModel().clear()  # niets uit de vorige map blijft gekozen
-        self.near = places()
         bron = self.model.setRootPath(str(pad))
         self.lijst.setRootIndex(self.sorteer.mapFromSource(bron))
         self.lijst.scrollToTop()

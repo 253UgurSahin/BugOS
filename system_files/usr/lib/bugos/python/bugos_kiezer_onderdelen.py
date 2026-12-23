@@ -23,9 +23,10 @@ from bugos_ui import K, LIJN, DropDown, lijn_pixmap, paint_item_ring, px, t
 from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
+from bugos_files_links import FILE, folder_look, item_kind, row_kind
 from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, thuis, toon_naam, xdg_map
 from bugos_files_silent import allowed, ask, is_folder, is_there, no_answer
-from bugos_files_tegels import Sorteerder, teken_map
+from bugos_files_tegels import Sorteerder, paint_mark, teken_map
 from PySide6.QtCore import QMimeDatabase, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QStyle, QStyledItemDelegate
@@ -83,6 +84,10 @@ class Opdracht:
     keep_ending: bool = False      # opslaan: only behind a name without any ending ('todo.py' stays todo.py)
     app_naam: str = ""             # portal: welke app het vraagt ('Firefox'), voor de regel bovenin
     naam_van_app: bool = False     # portal: naam came from the app; taken literally in the folder shown (no ~)
+
+    @property
+    def only_folders(self) -> bool:
+        return self.soort in ("map", "bewaar_meer")
 
 
 @dataclass
@@ -366,11 +371,12 @@ def standaard_titel(soort: str) -> str:
 
 class KiesSorteerder(Sorteerder):
     """Zoals in Bestanden (mappen eerst, 'Foto 2' voor 'Foto 10', zoeken in de open map), plus het gekozen filter.
-    Mappen blijven altijd staan: anders kom je nergens meer."""
+    Mappen blijven altijd staan: anders kom je nergens meer. only_folders: nothing else than those."""
 
-    def __init__(self):
+    def __init__(self, only_folders: bool = False):
         super().__init__()
         self.filter_: Filter | None = None
+        self.only_folders = only_folders
 
     def zet_filter(self, f: Filter | None) -> None:
         if hasattr(self, "beginFilterChange"):   # Qt 6.10 en nieuwer (zoals Sorteerder.zet_zoek)
@@ -388,7 +394,7 @@ class KiesSorteerder(Sorteerder):
         if bron.filePath(ouder) != self.wortel:
             return True   # de mappen boven de open map (het model is een boom) moeten blijven, anders is alles weg
         index = bron.index(rij, 0, ouder)
-        return bron.isDir(index) or past(bron.filePath(index), self.filter_)
+        return folder_look(row_kind(bron, index)) or not self.only_folders and past(bron.filePath(index), self.filter_)
 
 
 # ================================================================ de compacte lijst ===
@@ -446,7 +452,7 @@ class RijTekenaar(QStyledItemDelegate):
     voor de tegels, en een tegel is daar 222 x 246 px: er past nog geen hele rij (onderzoek, layout-proef). Een regel
     is px(36) hoog, dan zie je er toch vier of meer.
 
-    info(index) geeft (is_map, grootte in bytes, gewijzigd in seconden) voor een regel; het venster haalt dat uit
+    info(index) geeft (grootte in bytes, gewijzigd in seconden) voor een regel; het venster haalt dat uit
     zijn QFileSystemModel (die heeft het al, dus geen extra werk op de schijf bij elk tekenen)."""
 
     @staticmethod
@@ -479,10 +485,12 @@ class RijTekenaar(QStyledItemDelegate):
                 p.drawPath(vak)
         paint_item_ring(p, optie, r, 10)
         pad = index.data(PAD_ROL) or ""
+        kind = item_kind(index)
+        is_map = folder_look(kind)
         try:
-            is_map, grootte, datum = self.info(index)
+            grootte, datum = self.info(index)
         except Exception:  # noqa: BLE001  (een regel die net verdween: dan alleen de naam)
-            is_map, grootte, datum = is_folder(pad), -1, 0
+            grootte, datum = -1, 0
         # Het plaatje links: een map, een voorbeeldje (foto's) of een klein papiertje.
         s = r.height() - 10
         plek = QRectF(r.left() + 10, r.top() + 5, s, s)
@@ -490,8 +498,9 @@ class RijTekenaar(QStyledItemDelegate):
             m = QRectF(0, 0, s, s * 0.78)
             m.moveCenter(plek.center())
             teken_map(p, m, self.bijzonder.get(pad, ""))
+            paint_mark(p, m, kind)
         else:
-            voorbeeld = self.voorbeelden.pixmap(pad)
+            voorbeeld = self.voorbeelden.pixmap(pad) if kind == FILE else None
             if voorbeeld is not None and not voorbeeld.isNull():
                 maat = voorbeeld.size().scaled(plek.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
@@ -509,6 +518,7 @@ class RijTekenaar(QStyledItemDelegate):
                 papier = QRectF(0, 0, s * 0.76, s)
                 papier.moveCenter(plek.center())
                 teken_klein_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
+                paint_mark(p, papier, kind)
         # Rechts de datum en de grootte, zolang de naam dan nog genoeg ruimte heeft (eerst gaat de datum weg).
         f = QFont(optie.font)
         f.setPixelSize(px(13))
