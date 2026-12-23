@@ -294,6 +294,21 @@ try:
 except OSError as e:
     print(e)
 klopt([len(p.name) for p in _long.iterdir()] == [255], "B391: a playlist can be saved as a file with a name of 255 bytes")
+# B682: saving over a shortcut made a file of the shortcut, and the file that it points to stayed as it was.
+_synced, _link = PL / "synced/party.m3u8", PL / "party.m3u8"
+_synced.parent.mkdir()
+_synced.write_text("old")
+_synced.chmod(0o640)
+_link.symlink_to("synced/party.m3u8")
+ml.write_m3u8(_link, [ml.Entry("/new.mp3")])
+_saved = _synced.read_text()
+try:
+    ml.write_m3u8(_link, [ml.Entry("/\ud800.mp3")])    # (cannot be written)
+except ValueError:
+    pass
+klopt(_link.is_symlink() and os.readlink(_link) == "synced/party.m3u8" and _saved == "#EXTM3U\n/new.mp3\n" == _synced.read_text()
+      and _synced.stat().st_mode & 0o777 == 0o640 and [p.name for p in _synced.parent.iterdir()] == ["party.m3u8"]
+      and not list(PL.glob(".party*")), f"B682: a playlist saved over a shortcut goes to the file that it points to ({_link.is_symlink()}, {_saved!r})")
 
 lists = ml.Playlists(TMP / "lists")
 klopt(lists.names() == [], "no playlists yet")

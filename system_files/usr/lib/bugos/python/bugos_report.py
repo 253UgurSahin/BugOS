@@ -32,7 +32,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from bugos_base import fit_name, t
+from bugos_base import in_place_of, t
 
 UNAVAILABLE = "unavailable"
 NEEDS_ADMIN = "Needs an administrator."
@@ -381,24 +381,19 @@ def _zstd(data: bytes) -> bytes:
 
 
 def write_archive(dest: Path, files: dict[str, str], now: float | None = None) -> Path:
-    """Write the archive (.zip by its name, otherwise .tar.zst) with its files in one folder, through a temporary
-    file next to it (no half archive under the real name)."""
+    """Write the archive (.zip by its name, otherwise .tar.zst) with its files in one folder, in one go."""
     now = time.time() if now is None else now
     folder = time.strftime("bugos-report-%Y%m%d-%H%M", time.localtime(now))
     dest = Path(dest)
-    tmp = dest.with_name(fit_name(f".{dest.name}", ".part"))
-    try:
+    with in_place_of(dest) as new:
         if dest.suffix.lower() == ".zip":
-            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            with zipfile.ZipFile(new, "w", zipfile.ZIP_DEFLATED) as z:
                 for name, text in files.items():
                     zi = zipfile.ZipInfo(f"{folder}/{name}", time.localtime(now)[:6])
                     zi.compress_type = zipfile.ZIP_DEFLATED
                     z.writestr(zi, text)
         else:
-            tmp.write_bytes(_zstd(_tar_bytes(folder, files, now)))
-        os.replace(tmp, dest)
-    finally:
-        tmp.unlink(missing_ok=True)
+            new.write_bytes(_zstd(_tar_bytes(folder, files, now)))
     return dest
 
 

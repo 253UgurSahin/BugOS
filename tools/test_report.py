@@ -260,7 +260,8 @@ import re  # noqa: E402
 
 klopt(re.fullmatch(r"bugos-report-\d{8}-\d{4}\.tar\.zst", report.default_name()) is not None,
       f"save: the name is bugos-report-YYYYMMDD-HHMM.tar.zst ({report.default_name()})")
-_home_geopend = sorted({p for p, _m in opened if p.startswith(str(HOME)) and p not in (str(dest), str(dest.parent / f'.{dest.name}.part'))})
+_home_geopend = sorted({p for p, _m in opened if p.startswith(str(HOME)) and p != str(dest)
+                        and not (os.path.dirname(p) == str(dest.parent) and os.path.basename(p).startswith(f".{dest.name}."))})
 klopt(not _home_geopend, f"save: nothing in the home folder is opened but the archive itself ({_home_geopend})")
 klopt(all(p != str(HOME / "Documents" / "diary.txt") for p, _m in opened), "save: personal files are never read")
 with tarfile.open(fileobj=io.BytesIO(unzstd(dest.read_bytes()))) as tar:
@@ -289,6 +290,20 @@ try:
 except OSError as e:
     print(e)
 klopt([len(p.name) for p in _long.iterdir()] == [255], "B391: a report with a name of 255 bytes can be saved")
+# B682: saving over a shortcut made a file of the shortcut, and the file that it points to stayed as it was.
+_real, _links = HOME / "Documents" / "synced", HOME / "Documents" / "shortcuts"
+_real.mkdir()
+_links.mkdir()
+_after = {}
+for _name in ("report.zip", "report.tar.zst"):
+    (_real / _name).write_bytes(b"old")
+    (_links / _name).symlink_to(_real / _name)
+    _said = report.write_archive(_links / _name, {"a.txt": "a"})
+    _data = (_real / _name).read_bytes()
+    _after[_name] = ((_links / _name).is_symlink(), _data != b"old" and b"/a.txt" in (unzstd(_data) if _name.endswith("zst") else _data),
+                     _said == _links / _name)
+klopt(set(_after.values()) == {(True, True, True)} and sorted(p.name for d in (_real, _links) for p in d.iterdir()) == sorted(list(_after) * 2),
+      f"B682: a report saved over a shortcut goes to the file that it points to ({_after})")
 
 # ======================================================================================================= page ===
 lader = importlib.machinery.SourceFileLoader("instellingen", str(ROOT / "system_files" / "usr" / "bin" / "bugos-settings"))

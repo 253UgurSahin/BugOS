@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from bugos_base import fit_name
+from bugos_base import in_place_of
 
 PLAYLIST_EXT = (".m3u", ".m3u8", ".pls")
 MAX_NAME = 120
@@ -156,7 +156,7 @@ def read_playlist(path: str | os.PathLike, own: bool = False) -> list[Entry]:
 
 
 def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
-    """Write an extended .m3u8 (UTF-8), in one go: first next to it, then in place."""
+    """Write an extended .m3u8 (UTF-8), in one go."""
     path = Path(path)
     lines = ["#EXTM3U"]
     for e in entries:
@@ -164,13 +164,9 @@ def write_m3u8(path: str | os.PathLike, entries: Iterable[Entry]) -> None:
             lines.append(f"#EXTINF:{round(e.duration) if e.duration else -1},{' '.join(e.title.splitlines())}")
         lines.append(Path(e.location).as_uri() if "\n" in e.location and e.location.startswith("/") else e.location)
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(fit_name(f".{path.name}", ".new"))
-    try:
+    with in_place_of(path) as new:
         # surrogateescape: a song whose file name is not UTF-8 goes in with the bytes it has on the disk (B548).
         new.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
-        os.replace(new, path)
-    finally:
-        new.unlink(missing_ok=True)     # still there when it failed (a full disk)
 
 
 # ===================================================================================================== playlists
