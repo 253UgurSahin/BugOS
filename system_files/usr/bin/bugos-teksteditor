@@ -1808,11 +1808,12 @@ class Teksteditor(QWidget):
                 padding: 0 {bugos_ui.px(6)}px; }}
             QTreeView#boom::item {{ padding: {bugos_ui.px(4)}px 2px; }}
             QTreeView#boom::item:hover {{ background: transparent; color: {K['tekst']}; }}
-            QTreeView#boom::item:selected {{ background: transparent; color: {K['tekst']}; }}
+            QTreeView#boom::item:selected {{ background: transparent; color: {bugos_ui.row_colors(True)['tekst']}; }}
             QTreeView#boom::branch, QTreeView#boom::branch:selected, QTreeView#boom::branch:hover {{
                 background: transparent; border: none; }}
             QTreeView#boom::branch:has-children:closed {{ image: url("{dicht}"); }}
             QTreeView#boom::branch:has-children:open {{ image: url("{open_}"); }}
+            {bugos_ui.tree_arrows_css("QTreeView#boom")}
             QFrame#palet {{ background: {K['vlak']}; border: 1px solid {K['rand_sterk']}; border-radius: 14px; }}
             QLineEdit#paletveld {{ background: {K['achter']}; color: {K['tekst']}; border: 1px solid {K['rand']};
                 border-radius: 10px; padding: {bugos_ui.px(8)}px {bugos_ui.px(12)}px;
@@ -1820,7 +1821,7 @@ class Teksteditor(QWidget):
             QLineEdit#paletveld:focus {{ border-color: {K['accent']}; }}
             QListWidget#paletlijst {{ background: transparent; border: none; outline: none; }}
             QListWidget#paletlijst::item {{ border-radius: 8px; }}
-            QListWidget#paletlijst::item:selected {{ background: {K['accent_zacht']}; }}
+            QListWidget#paletlijst::item:selected {{ {bugos_ui.chosen_css('accent_zacht')} }}
             QListWidget#paletlijst::item:hover:!selected {{ background: {K['knop']}; }}
             QWidget#vergelijker {{ background: {K['vlak']}; }}
             QPlainTextEdit#vergelijkvak {{ background: {K['vlak']}; color: {K['tekst']}; border: none;

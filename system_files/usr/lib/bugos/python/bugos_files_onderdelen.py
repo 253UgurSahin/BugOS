@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import threading
 
-from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, schaal_css, t, zet_label_icoon
+from bugos_ui import K, Knop, Zoekveld, label, lijn_icoon, px, ronde_knop, row_colors, schaal_css, t, zet_label_icoon
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QStyledItemDelegate, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QStyle, QStyledItemDelegate, QWidget
 
 # A second, small text at the right of a sidebar row: the size of a drive ('83 GB'), so two drives with almost the
 # same name can be told apart at a glance.
@@ -62,7 +62,7 @@ class ZijbalkTekenaar(QStyledItemDelegate):
             return
         p.save()
         p.setFont(self._extra_font(optie.font))
-        p.setPen(QColor(K["tekst3"]))
+        p.setPen(QColor(row_colors(bool(optie.state & QStyle.StateFlag.State_Selected))["tekst3"]))
         p.drawText(QRectF(optie.rect).adjusted(0, 0, -12, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
                    extra)
         p.restore()

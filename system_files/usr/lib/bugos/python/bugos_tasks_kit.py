@@ -32,7 +32,7 @@ from bugos_ui import K, Kaart, Knop, Pagina, Plooi, Zoekveld, label, platte_tip,
 from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QStyledItemDelegate, QTreeView, QVBoxLayout,
+    QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QTreeView, QVBoxLayout,
     QWidget,
 )
 
@@ -297,11 +297,11 @@ class Ring(QWidget):
             p.drawArc(r, 90 * 16, -round(self.deel * 360 * 16))
 
 
-def draw_bar(p: QPainter, r: QRectF, deel: float, kleur: QColor) -> None:
-    """A thin pill: the track in the control colour, the fill in the meter colour (at least a dot)."""
+def draw_bar(p: QPainter, r: QRectF, deel: float, kleur: QColor, k: dict[str, str] = K) -> None:
+    """A thin pill: the track in the control colour, the fill in the meter colour (at least a dot). k: the colours of its row."""
     hoek = r.height() / 2
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(K["knop"]))
+    p.setBrush(QColor(k["knop"]))
     p.drawRoundedRect(r, hoek, hoek)
     if deel > 0:
         vol = QRectF(r.left(), r.top(), max(r.height(), r.width() * min(deel, 1.0)), r.height())
@@ -1081,7 +1081,7 @@ class TmTable(QTreeView):
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(QColor(K["tekst2"]), 1.5)
+        pen = QPen(QColor(bugos_ui.row_colors(self.is_chosen(index))["tekst2"]), 1.5)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.setPen(pen)
@@ -1093,19 +1093,23 @@ class TmTable(QTreeView):
             p.drawPolyline([QPointF(x - 2, y - 4), QPointF(x + 2, y), QPointF(x - 2, y + 4)])
         p.restore()
 
+    def is_chosen(self, index) -> bool:
+        sel = self.selectionModel()
+        return sel is not None and sel.isRowSelected(index.row(), index.parent())
+
     def drawRow(self, p, option, index) -> None:  # noqa: N802
         eerste = index.siblingAtColumn(0)
         if eerste.data(GROUP_HEADER_ROLE) is None:
-            sel = self.selectionModel()
-            gekozen = sel is not None and sel.isRowSelected(index.row(), index.parent())
+            gekozen = self.is_chosen(index)
             onder_muis = self._hover.isValid() and self._hover == eerste
             if gekozen or onder_muis:
                 r = QRectF(0.5, option.rect.top() + 1.5, self.viewport().width() - 1.0, option.rect.height() - 3.0)
                 p.save()
                 p.setRenderHint(QPainter.RenderHint.Antialiasing)
                 if gekozen:
-                    p.setPen(QPen(QColor(K["rand"]), 1))
-                    p.setBrush(QColor(K["vlak"]))
+                    k = bugos_ui.row_colors(True)
+                    p.setPen(QPen(QColor(k["rand"]), 1))
+                    p.setBrush(QColor(k["vlak"]))
                 else:
                     p.setPen(Qt.PenStyle.NoPen)
                     p.setBrush(QColor(K["knop"]))
@@ -1132,6 +1136,7 @@ class TableDelegate(QStyledItemDelegate):
         super().__init__(view)
         self.view, self.meters, self.naam_kolom = view, meters, naam_kolom
         self._fonts: dict[tuple, tuple[QFont, QFontMetrics]] = {}
+        self.k = K   # the colours of the row that is painted now
 
     def _font(self, grootte: int, gewicht=QFont.Weight.Normal, basis: QFont | None = None) -> tuple[QFont, QFontMetrics]:
         """The font of a size and weight (from the view's font, or from a model's FontRole), with its metrics."""
@@ -1153,14 +1158,15 @@ class TableDelegate(QStyledItemDelegate):
         return self._font(13, basis=eigen) if isinstance(eigen, QFont) else self._font(13)
 
     def _kleur(self, index) -> QColor:
-        k = index.data(Qt.ItemDataRole.ForegroundRole)
+        k = index.data(Qt.ItemDataRole.ForegroundRole) if self.k is K else None
         if isinstance(k, QColor):
             return k
         if k is not None and hasattr(k, "color"):
             return k.color()
-        return QColor(K["tekst"])
+        return QColor(self.k["tekst"])
 
     def paint(self, p, option, index) -> None:  # noqa: D102
+        self.k = bugos_ui.row_colors(bool(option.state & QStyle.StateFlag.State_Selected))
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -1239,7 +1245,7 @@ class TableDelegate(QStyledItemDelegate):
             boven = r.center().y() - hoog / 2
             p.drawText(QPointF(x, boven + fm.ascent()), naam)
             p.setFont(klein)
-            p.setPen(QColor(K["tekst2"]))
+            p.setPen(QColor(self.k["tekst2"]))
             p.drawText(QPointF(x, boven + fm.height() + kfm.ascent()),
                        kfm.elidedText(sub, Qt.TextElideMode.ElideRight, int(breed)))
         else:
@@ -1249,7 +1255,7 @@ class TableDelegate(QStyledItemDelegate):
         soort = index.data(DOT_ROLE)
         if not soort:
             return False
-        kleur = {"goed": K["goed"], "fout": K["fout"], "let_op": K["let_op"]}.get(soort, K["tekst3"])
+        kleur = self.k[soort if soort in ("goed", "fout", "let_op") else "tekst3"]
         d = px(8)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(kleur))
@@ -1272,7 +1278,7 @@ class TableDelegate(QStyledItemDelegate):
             if eind - links >= px(20):
                 h = px(6)
                 draw_bar(p, QRectF(links, r.center().y() - h / 2, eind - links, h), float(deel),
-                         meter_kleur(self.meters[index.column()]))
+                         meter_kleur(self.meters[index.column()]) if self.k is K else QColor(self.k["tekst"]), self.k)
 
     def _tekst(self, p, r: QRectF, index) -> None:
         tekst = index.data(Qt.ItemDataRole.DisplayRole)

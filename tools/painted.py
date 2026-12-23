@@ -1,6 +1,7 @@
 """What a widget really paints: colours read from a picture of it (for the tests, with Qt running)."""
 from __future__ import annotations
 
+import functools
 from collections import Counter
 
 from PySide6.QtCore import QPoint, QRect
@@ -8,6 +9,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QAbstractItemView, QWidget
 
 
+@functools.lru_cache(maxsize=None)
 def luminance(colour: str) -> float:
     h = colour.lstrip("#")
     c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
@@ -23,9 +25,12 @@ def ratio(a: str, b: str) -> float:
 
 def pixels(picture: QImage, box: QRect | None = None) -> Counter:
     """How often each colour is in (this part of) the picture."""
-    box = (box or picture.rect()).intersected(picture.rect())
-    return Counter(picture.pixelColor(x, y).name() for y in range(box.top(), box.bottom() + 1)
-                   for x in range(box.left(), box.right() + 1))
+    box, found = (box or picture.rect()).intersected(picture.rect()), Counter()
+    if not box.isEmpty():
+        part = picture.copy(box).convertToFormat(QImage.Format.Format_RGB32)
+        for rgb, times in Counter(memoryview(part.constBits()).cast("I")).items():
+            found[f"#{rgb & 0xFFFFFF:06x}"] += times
+    return found
 
 
 def surface(picture: QImage, colour: str) -> QRect:

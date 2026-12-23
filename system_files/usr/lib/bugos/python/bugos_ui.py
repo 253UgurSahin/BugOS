@@ -159,6 +159,9 @@ CONTRAST_NAMES = {"aquatic": ("Water", "Aquatic"), "desert": ("Woestijn", "Deser
                   "night-sky": ("Nachthemel", "Night sky")}
 CONTRAST_SCHEMES = {"aquatic": "BugOSContrastAquatic", "desert": "BugOSContrastDesert",
                     "dusk": "BugOSContrastDusk", "night-sky": "BugOSContrastNightSky"}
+# What is a surface in a palette. The rest lies on it.
+_SURFACES = {"achter", "zijbalk", "vlak", "vlak_hover", "knop", "knop_hover", "knop_druk", "accent_tekst", "accent_zacht", "goed_zacht",
+             "let_op_zacht", "fout_zacht", "map_teken"}
 
 
 def contrast_is_dark(name: str) -> bool:
@@ -399,6 +402,47 @@ def systeem_donker() -> bool | None:
     return r * 299 + g * 587 + b * 114 < 128000
 
 
+def row_colors(chosen: bool) -> dict[str, str]:
+    """K for what paints the rows of a list. The soft surface of a chosen row is (nearly) the page in a contrast theme: there the row has
+    the theme's selection colours, one for every surface and the other for all that lies on it (B696)."""
+    if not (chosen and CONTRAST):
+        return K
+    surface, text = CONTRAST_SELECTION[CONTRAST]
+    return {name: surface if name in _SURFACES else text for name in K}
+
+
+def chosen_css(surface: str, text: str = "tekst") -> str:
+    """The same in a style sheet: 'background: ...; color: ...;' of the chosen row."""
+    k = row_colors(True)
+    return f"background: {k[surface]}; color: {k[text]};"
+
+
+def row_ring_css(up: int, side: int, *lists: str, button: bool = False) -> str:
+    """The style rules for the keyboard's ring on the row that you are on, inside its edge: a row with this padding does not move. On the
+    chosen row of a contrast theme the accent colour hardly shows: there the ring has the colour of the text, with some of the surface
+    around it. button: the rows are buttons."""
+    def rule(row: str, body: str) -> str:
+        return ", ".join(name + row for name in lists) + f" {{ {body} }}\n"
+
+    ring = rule('[ring="true"]' if button else '[ring="true"]::item:focus', f"border: 2px solid {K['accent']}; padding: {up - 2}px {side - 2}px;")
+    if CONTRAST:
+        ring += rule(':checked[ring="true"]' if button else '[ring="true"]::item:focus:selected',
+                     f"border: 2px solid {row_colors(True)['tekst']}; margin: 3px; background-clip: margin; padding: {up - 5}px {side - 5}px;")
+    return ring
+
+
+def tree_arrows_css(tree: str = "QTreeView") -> str:
+    """The style rules for the arrows of a tree with a contrast theme: light or dark, like the text of their row. (Qt's own arrows, and
+    those of an app, have one colour for every row.)"""
+    if not CONTRAST:
+        return ""
+    rules = []
+    for state, colors in (("", K), (":selected", row_colors(True))):
+        tint = "" if QColor(colors["tekst"]).lightness() > 127 else "-dark"
+        rules += [f'{tree}::branch:has-children:{way}{state} {{ image: url("{_SHARE}/tree-{way}{tint}.svg"); }}\n' for way in ("closed", "open")]
+    return "".join(rules)
+
+
 def _laad_lettertypes() -> None:
     mappen = [Path("/usr/share/fonts/bugos"), Path("/usr/share/bugos/lettertypes")]
     extra = os.environ.get("BUGOS_LETTERS")
@@ -508,8 +552,8 @@ QListWidget#keuzelijst {{ background: {k['vlak']}; border: 1px solid {k['rand']}
   outline: 0; font-size: 14px; }}
 QListWidget#keuzelijst::item {{ padding: 6px 12px; border-radius: 10px; color: {k['tekst']}; }}
 QListWidget#keuzelijst::item:hover {{ background: {k['knop']}; }}
-QListWidget#keuzelijst::item:selected {{ background: {k['accent_zacht']}; color: {k['accent_gekozen']}; font-weight: 600; }}
-QListWidget#keuzelijst[ring="true"]::item:focus {{ border: 2px solid {k['accent']}; padding: 4px 10px; }}
+QListWidget#keuzelijst::item:selected {{ {chosen_css('accent_zacht', 'accent_gekozen')} font-weight: 600; }}
+{row_ring_css(6, 12, 'QListWidget#keuzelijst')}
 
 /* Sidebar: calm and neutral. The chosen item is bold on a soft surface, not red (redesign 2026-12). */
 QListWidget#zijbalk {{ background: transparent; border: none; outline: 0; font-size: 13px; }}
@@ -518,8 +562,8 @@ QListWidget#zijbalk::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 
    ::item: the sidebar's painter in bugos_pages makes it and the chosen row bold.) */
 QListWidget#zijbalk::item:checked {{ color: {k['tekst']}; }}
 QListWidget#zijbalk::item:hover {{ background: {k['knop']}; color: {k['tekst']}; }}
-QListWidget#zijbalk::item:selected {{ background: {k['knop']}; color: {k['tekst']}; font-weight: 600; }}
-QListWidget#zijbalk[ring="true"]::item:focus {{ border: 2px solid {k['accent']}; padding: 5px 8px; }}
+QListWidget#zijbalk::item:selected {{ {chosen_css('knop')} font-weight: 600; }}
+{row_ring_css(7, 10, 'QListWidget#zijbalk')}
 QWidget#zijkant {{ background: {k['zijbalk']}; border: none; }}
 /* Venster(kopbalk=True), step 3: one top row over the whole width and a thin status line at the bottom. One surface
    per window (docs/BRAND.md): both have the window colour, like the title bar above, and no line under or over them. */
@@ -596,7 +640,7 @@ QTreeView, QTableView {{ background: {k['vlak']}; border: none; alternate-backgr
 QTreeView[ring="true"], QTableView[ring="true"] {{ border: 2px solid {k['accent']}; }}
 QTreeView::item, QTableView::item {{ padding: 4px 2px; border: none; }}
 QTreeView::item:hover, QTableView::item:hover {{ background: {k['vlak_hover']}; }}
-QTreeView::item:selected, QTableView::item:selected {{ background: {k['accent_zacht']}; color: {k['tekst']}; }}
+QTreeView::item:selected, QTableView::item:selected {{ {chosen_css('accent_zacht')} }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
 QScrollBar::handle:vertical {{ background: {k['rand_sterk']}; border-radius: 3px; min-height: 40px; }}
@@ -666,6 +710,7 @@ QPushButton:disabled, QPushButton[soort="hoofd"]:disabled, QPushButton[soort="ra
 QPushButton#keuze:disabled, QLineEdit:disabled, QComboBox:disabled, QFrame#segment:disabled {{ border-color: {k['rand']}; }}
 QFrame#segment QPushButton:checked:disabled, QFrame#segment[titlebar="true"] QPushButton:checked:disabled {{
   background: {k['rand']}; color: {k['achter']}; }}
+{tree_arrows_css()}
 QCheckBox::indicator:unchecked:enabled, QRadioButton::indicator:unchecked:enabled {{ border-color: {k['rand_sterk']}; }}
 QCheckBox::indicator:unchecked:disabled, QRadioButton::indicator:unchecked:disabled {{ border-color: {k['rand']}; }}
 QSlider::sub-page:horizontal {{ background: {k['accent']}; }}
@@ -934,14 +979,15 @@ def ring_zichtbaar(w: QWidget) -> bool:
     return w.hasFocus() and w.property("ring") is True
 
 
-def paint_item_ring(p: QPainter, option, r: QRectF, corner: float, color: QColor | None = None) -> None:
+def paint_item_ring(p: QPainter, option, r: QRectF, corner: float, color: QColor | None = None, chosen: bool = False) -> None:
     """In the painter of a list: the focus ring on the item you are on, when you came with the keyboard. color: for a list
-    that is dark in every theme."""
+    that is dark in every theme. chosen: this item has the surface of a chosen row (see row_ring_css)."""
     lijst = option.widget
     if option.state & QStyle.StateFlag.State_HasFocus and lijst is not None and lijst.property("ring") is True:
-        p.setPen(QPen(color or QColor(K["accent"]), 2))
+        inside = 4 if chosen and CONTRAST else 1
+        p.setPen(QPen(color or QColor(K["accent"] if inside == 1 else row_colors(True)["tekst"]), 2))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(r.adjusted(1, 1, -1, -1), corner - 1, corner - 1)
+        p.drawRoundedRect(r.adjusted(inside, inside, -inside, -inside), corner - inside, corner - inside)
 
 
 class FocusRing(QWidget):
@@ -1720,14 +1766,17 @@ class _LijnTekenaar(QIconEngine):
     bleven de icoontjes in de open app donkergrijs op donker. kleur_ en gekozen zijn een naam uit K
     ('tekst2', 'accent') of een vaste kleur; een naam wordt bij elke keer tekenen opnieuw opgezocht."""
 
-    def __init__(self, naam: str, kleur_: str | QColor, gekozen: str | QColor | None):
+    def __init__(self, naam: str, kleur_: str | QColor, gekozen: str | QColor | None, row_button: bool = False):
         super().__init__()
-        self.naam, self.kleur_, self.gekozen = naam, kleur_, gekozen
+        self.naam, self.kleur_, self.gekozen, self.row_button = naam, kleur_, gekozen, row_button
         _LIJN_TEKENAARS.append(self)
 
-    def _pixmap(self, size: QSize, mode: QIcon.Mode, schaal: float = 1.0) -> QPixmap:
+    def _pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State, schaal: float = 1.0) -> QPixmap:
         # De gekozen stand (in een lijst) in 'gekozen'; zonder 'gekozen' gewoon de normale kleur.
-        kleur_ = self.gekozen if (mode == QIcon.Mode.Selected and self.gekozen is not None) else self.kleur_
+        chosen = mode == QIcon.Mode.Selected or (self.row_button and state == QIcon.State.On)
+        kleur_ = self.gekozen if (chosen and self.gekozen is not None) else self.kleur_
+        if chosen and isinstance(kleur_, str) and kleur_ in K:
+            kleur_ = row_colors(True)[kleur_]
         off = mode == QIcon.Mode.Disabled
         if off and isinstance(kleur_, str) and kleur_ in K:
             kleur_, off = "text_off", False   # the grey of the words next to it (B675)
@@ -1753,17 +1802,17 @@ class _LijnTekenaar(QIconEngine):
         pm.setDevicePixelRatio(schaal)
         return pm
 
-    def pixmap(self, size, mode, state):  # noqa: ARG002 (state: een lijnicoon heeft geen aan/uit-stand)
-        return self._pixmap(size, mode)
+    def pixmap(self, size, mode, state):
+        return self._pixmap(size, mode, state)
 
-    def scaledPixmap(self, size, mode, state, scale):  # noqa: N802, ARG002 (Qt-naam)
+    def scaledPixmap(self, size, mode, state, scale):  # noqa: N802 (Qt-naam)
         # Qt vraagt bij 150 % of 200 % om een scherp plaatje: size in logische punten, scale de verhouding.
-        return self._pixmap(size, mode, scale or 1.0)
+        return self._pixmap(size, mode, state, scale or 1.0)
 
-    def paint(self, painter, rect, mode, state):  # noqa: ARG002
+    def paint(self, painter, rect, mode, state):
         apparaat = painter.device()
         schaal = apparaat.devicePixelRatioF() if apparaat is not None else 1.0
-        painter.drawPixmap(rect, self._pixmap(rect.size(), mode, schaal))
+        painter.drawPixmap(rect, self._pixmap(rect.size(), mode, state, schaal))
 
     def actualSize(self, size, mode, state):  # noqa: N802, ARG002
         # Een lijnicoon is vierkant en kan elke maat aan.
@@ -1771,25 +1820,26 @@ class _LijnTekenaar(QIconEngine):
         return QSize(kant, kant)
 
     def clone(self):
-        return _LijnTekenaar(self.naam, self.kleur_, self.gekozen)
+        return _LijnTekenaar(self.naam, self.kleur_, self.gekozen, self.row_button)
 
     def key(self):
         return "bugos-lijn"
 
 
 def lijn_icoon(naam: str, kleur_: str | QColor = "tekst2", maat: int = 20,
-               gekozen: str | QColor | None = "accent") -> QIcon:
+               gekozen: str | QColor | None = "accent", row_button: bool = False) -> QIcon:
     """Een QIcon van een lijnicoon; de gekozen stand (in een lijst) is rood.
 
     Het icoon tekent zichzelf bij elke keer tekenen in de kleur van dat moment (licht of donker), zie
-    _LijnTekenaar. maat is de gewone maat; Qt vraagt zelf om grotere plaatjes bij een hogere schaal."""
+    _LijnTekenaar. maat is de gewone maat; Qt vraagt zelf om grotere plaatjes bij een hogere schaal. row_button: for a button that looks
+    like a chosen row when it is on (chosen_css)."""
     del maat   # alleen nog voor de leesbaarheid van de aanroepen: de tekenaar kan elke maat aan
     # One painter per icon and colour, shared by every QIcon that asks for it: a page that rebuilds its rows on each
     # refresh would otherwise add a painter to _LIJN_TEKENAARS every time, for as long as the window is open.
-    sleutel = (naam, _kleur_sleutel(kleur_), _kleur_sleutel(gekozen))
+    sleutel = (naam, _kleur_sleutel(kleur_), _kleur_sleutel(gekozen), row_button)
     ic = _LIJN_ICONEN.get(sleutel)
     if ic is None:
-        ic = _LIJN_ICONEN[sleutel] = QIcon(_LijnTekenaar(naam, kleur_, gekozen))
+        ic = _LIJN_ICONEN[sleutel] = QIcon(_LijnTekenaar(naam, kleur_, gekozen, row_button))
     return QIcon(ic)
 
 

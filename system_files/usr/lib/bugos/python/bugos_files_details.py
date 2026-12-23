@@ -16,7 +16,7 @@ from bugos_files_kolommen import teken_blaadje
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, folder_look, item_kind
 from bugos_files_tegels import Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_map, teken_slot
-from bugos_ui import K, paint_item_ring, px, schaal_css, t
+from bugos_ui import K, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTreeView
@@ -74,6 +74,7 @@ class DetailTekenaar(QStyledItemDelegate):
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
         drop = is_drop_target(optie, index.siblingAtColumn(0).data(PAD_ROL) or "")   # the folder that receives a drag
+        k = row_colors(gekozen and not drop)
         if gekozen or boven or drop:
             r = cel.adjusted(2 if eerste else -12, 1, -2 if laatste else 12, -1)
             p.setClipRect(cel)
@@ -82,7 +83,7 @@ class DetailTekenaar(QStyledItemDelegate):
             else:
                 vak = QPainterPath()
                 vak.addRoundedRect(r, 8, 8)
-                p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+                p.fillPath(vak, QColor(k["knop_hover"] if gekozen else K["knop"]))
             p.setClipping(False)
         f = QFont(optie.font)
         f.setPixelSize(px(13))
@@ -97,7 +98,7 @@ class DetailTekenaar(QStyledItemDelegate):
             icoon = QRectF(cel.left() + 12, cel.center().y() - im.height() / 2, im.width(), im.height())
             if is_map:
                 folder = QRectF(icoon.left(), icoon.top() + 1.5 * z, im.width(), 15.5 * z)
-                teken_map(p, folder)
+                teken_map(p, folder, k=k)
                 if system_locked(pad):
                     teken_slot(p, folder)
                 paint_mark(p, folder, kind)
@@ -123,14 +124,14 @@ class DetailTekenaar(QStyledItemDelegate):
             naam = self.namen.get(pad) if is_map else None
             naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
             tekst_r = QRectF(icoon.right() + 10, cel.top(), cel.right() - icoon.right() - 18, cel.height())
-            p.setPen(QColor(K["tekst"]))
+            p.setPen(QColor(k["tekst"]))
             p.drawText(tekst_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                        fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, int(tekst_r.width())))
         else:
             tekst = index.data(Qt.ItemDataRole.DisplayRole) or ""
             rechts = index.column() == GROOTTE
             tekst_r = cel.adjusted(10, 0, -12 if rechts else -8, 0)
-            p.setPen(QColor(K["tekst2"]))
+            p.setPen(QColor(k["tekst2"]))
             p.drawText(tekst_r, Qt.AlignmentFlag.AlignVCenter |
                        (Qt.AlignmentFlag.AlignRight if rechts else Qt.AlignmentFlag.AlignLeft),
                        fm.elidedText(str(tekst), Qt.TextElideMode.ElideRight, int(tekst_r.width())))
@@ -194,7 +195,8 @@ class Details(QTreeView):
         left = min((kop.sectionViewportPosition(k) for k in range(kop.count()) if not kop.isSectionHidden(k)), default=0)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        paint_item_ring(p, here, QRectF(left + 2, option.rect.top() + 1, kop.length() - 4, option.rect.height() - 2), 8)
+        paint_item_ring(p, here, QRectF(left + 2, option.rect.top() + 1, kop.length() - 4, option.rect.height() - 2), 8,
+                        chosen=self.selectionModel().isRowSelected(index.row(), index.parent()))
         p.restore()
 
     def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:  # noqa: N802

@@ -2293,7 +2293,7 @@ class PdfLezer(QWidget):
             QTreeView#inhoud, QListWidget#paginas {{ background: transparent; border: none; }}
             QTreeView#inhoud::item {{ padding: 5px 2px; border-radius: 6px; }}
             QTreeView#inhoud::item:hover {{ background: {K['knop']}; }}
-            QTreeView#inhoud::item:selected {{ background: {K['accent_zacht']}; color: {K['tekst']}; }}
+            QTreeView#inhoud::item:selected {{ {bugos_ui.chosen_css('accent_zacht')} }}
             QListWidget#paginas::item {{ border: none; padding: 2px; color: {K['tekst3']}; font-size: 11px; }}
             QListWidget#paginas::item:selected {{ background: transparent; color: {K['tekst']}; }}
             QListWidget#paginas::item:hover:!selected {{ background: transparent; color: {K['tekst']}; }}

@@ -199,7 +199,8 @@ class _ZijbalkTekenaar(QStyledItemDelegate):
             maat = bugos_ui.px(ZIJBALK_PIJL)
             r = opt.rect
             plek = QRect(r.right() - maat - 10, r.top() + (r.height() - maat) // 2, maat, maat)
-            lijn_icoon("onder" if open_ else "rechts", "tekst3", maat, gekozen=None).paint(painter, plek)
+            mode = QIcon.Mode.Selected if opt.state & QStyle.StateFlag.State_Selected else QIcon.Mode.Normal
+            lijn_icoon("onder" if open_ else "rechts", "tekst3", maat, gekozen=None).paint(painter, plek, mode=mode)
 
 
 class Zoekveld(QLineEdit):

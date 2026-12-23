@@ -23,7 +23,7 @@ from bugos_files_links import FILE, FOLDER, SILENT, folder_look, item_kind, mark
 from bugos_files_rows import mime_of
 from bugos_files_silent import ask, no_answer
 from bugos_files_tegels import Voorbeelden, paint_mark, teken_map, teken_papier, teken_slot
-from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, schaal_css, t
+from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import (
     QLocale,
     QMimeType,
@@ -239,16 +239,17 @@ class RijTekenaar(QStyledItemDelegate):
         op_pad = is_map and bool(self.pad_nu) and (self.pad_nu + "/").startswith(pad.rstrip("/") + "/")
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected) or op_pad
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
+        k = row_colors(gekozen)
         if gekozen or boven:
             vak = QPainterPath()
             vak.addRoundedRect(r, 8, 8)
-            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        paint_item_ring(p, optie, r, 8)
+            p.fillPath(vak, QColor(k["knop_hover"] if gekozen else K["knop"]))
+        paint_item_ring(p, optie, r, 8, chosen=gekozen)
         z = self.zoom
         icoon = QRectF(r.left() + 8, r.center().y() - 9 * z, 20 * z, 18 * z)
         if is_map:
             folder = QRectF(icoon.left(), icoon.top() + 1.5 * z, 20 * z, 15.5 * z)
-            teken_map(p, folder)
+            teken_map(p, folder, k=k)
             if system_locked(pad):
                 teken_slot(p, folder)
             paint_mark(p, folder, kind)
@@ -277,12 +278,12 @@ class RijTekenaar(QStyledItemDelegate):
         p.setFont(f)
         rechts = r.right() - (24 if kind == FOLDER else 8)
         tekst_r = QRectF(icoon.right() + 10, r.top(), rechts - icoon.right() - 10, r.height())
-        p.setPen(QColor(K["tekst"]))
+        p.setPen(QColor(k["tekst"]))
         p.drawText(tekst_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    QFontMetrics(f).elidedText(naam, Qt.TextElideMode.ElideMiddle, int(tekst_r.width())))
         if kind == FOLDER:
             dpr = p.device().devicePixelRatioF() if p.device() else 1.0
-            pm = lijn_pixmap("rechts", QColor(K["tekst3"]), int(14 * dpr), 1.5)
+            pm = lijn_pixmap("rechts", QColor(k["tekst3"]), int(14 * dpr), 1.5)
             p.drawPixmap(QRectF(r.right() - 20, r.center().y() - 7, 14, 14), pm, QRectF(pm.rect()))
         p.restore()
 

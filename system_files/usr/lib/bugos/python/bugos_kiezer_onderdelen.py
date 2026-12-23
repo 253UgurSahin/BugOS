@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bugos_ui import K, LIJN, DropDown, lijn_pixmap, paint_item_ring, px, t
+from bugos_ui import K, LIJN, DropDown, lijn_pixmap, paint_item_ring, px, row_colors, t
 from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
@@ -476,14 +476,15 @@ class RijTekenaar(QStyledItemDelegate):
         r = QRectF(optie.rect).adjusted(2, 1, -2, -1)
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
+        k = row_colors(gekozen)
         if gekozen or boven:
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
-            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
+            p.fillPath(vak, QColor(k["knop_hover"] if gekozen else K["knop"]))
             if gekozen:
-                p.setPen(QPen(QColor(K["rand_sterk"]), 1.2))
+                p.setPen(QPen(QColor(k["rand_sterk"]), 1.2))
                 p.drawPath(vak)
-        paint_item_ring(p, optie, r, 10)
+        paint_item_ring(p, optie, r, 10, chosen=gekozen)
         pad = index.data(PAD_ROL) or ""
         kind = item_kind(index)
         is_map = folder_look(kind)
@@ -497,7 +498,7 @@ class RijTekenaar(QStyledItemDelegate):
         if is_map:
             m = QRectF(0, 0, s, s * 0.78)
             m.moveCenter(plek.center())
-            teken_map(p, m, self.bijzonder.get(pad, ""))
+            teken_map(p, m, self.bijzonder.get(pad, ""), k)
             paint_mark(p, m, kind)
         else:
             voorbeeld = self.voorbeelden.pixmap(pad) if kind == FILE else None
@@ -536,7 +537,7 @@ class RijTekenaar(QStyledItemDelegate):
         elif ruimte - maat_breed >= px(140):
             stukken = [(maat_tekst, maat_breed)]
         p.setFont(f)
-        p.setPen(QColor(K["tekst2"]))
+        p.setPen(QColor(k["tekst2"]))
         x = rechts
         for tekst, breed in reversed(stukken):
             x -= breed
@@ -551,7 +552,7 @@ class RijTekenaar(QStyledItemDelegate):
         p.setFont(fn)
         fm = QFontMetrics(fn)
         breed = max(10, int(x - links - px(8)))
-        p.setPen(QColor(K["tekst"]))
+        p.setPen(QColor(k["tekst"]))
         p.drawText(QRectF(links, r.top(), breed, r.height()),
                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
                    fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, breed))

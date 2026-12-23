@@ -773,6 +773,8 @@ class Fotos(QWidget):
         self._actie(("Ctrl+W",), self.close)
 
     def thema_veranderd(self) -> None:
+        # The strip is dark in every theme, and a dark accent colour (Desert) hardly shows on it.
+        chosen = K["accent"] if QColor(K["accent"]).lightness() >= 100 else "#FFFFFF"
         self.setStyleSheet(f"""
             QWidget#fotos {{ background: {K['achter']}; }}
             QFrame#boven {{ background: {K['achter']}; border: none; }}
@@ -782,7 +784,7 @@ class Fotos(QWidget):
                 border-top: 1px solid {'#23252B' if bugos_ui.DONKER else '#26282E'}; padding: 6px 8px; }}
             QListWidget#strook::item {{ border-radius: 8px; padding: 2px; border: 2px solid transparent; }}
             QListWidget#strook::item:hover {{ border-color: #4A4E58; }}
-            QListWidget#strook::item:selected {{ background: transparent; border: 2px solid {K['accent']}; }}
+            QListWidget#strook::item:selected {{ background: transparent; border: 2px solid {chosen}; }}
             QFrame#zweefbalk {{ background: {K['vlak']}; border: 1px solid {K['rand']}; border-radius: 12px; }}
             QFrame#zweefstreep {{ background: {K['rand']}; }}
             QPushButton#zoomknop {{ background: transparent; border: none; border-radius: 8px; padding: 4px 8px;

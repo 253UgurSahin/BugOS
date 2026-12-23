@@ -23,6 +23,7 @@
   K. A drop-down list has an arrow, a long value does not lie under it, and the wheel is for the page around it (B676).
   L. You see which entry of a menu or of an open list you are on, also in the menus of KDE's programs (B691, B692).
   M. You can read the example text in an empty field ("e.g. 1-3, 5"), and it is quieter than what you type (B693).
+  N. You see which row of a list or a sidebar is chosen, and you can read what is on it: every list of the apps (B696).
 
 Run: QT_QPA_PLATFORM=offscreen python3 tools/test_contrast_themes.py
 """
@@ -47,7 +48,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # A clean home, so the theme the computer running the test uses does not leak in.
 _HOME = tempfile.mkdtemp(prefix="bugos-contrast-")
 atexit.register(shutil.rmtree, _HOME, True)
-os.environ["XDG_CONFIG_HOME"] = _HOME
+os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_CACHE_HOME"] = _HOME
 os.environ.pop("BUGOS_THEMA", None)
 
 failures = 0
@@ -1005,6 +1006,322 @@ for name in THEMES:
     check(all(example >= least and typed >= 1.1 * example and off >= 2.5 for example, typed, off in seen.values()),
           f"{name}: you can read the example text in an empty field, and it is quieter than what you type (example, typed, example when the "
           f"field is off: {({kind: tuple(round(v, 1) for v in values) for kind, values in seen.items()})})")
+
+# --- N. The chosen row of a list or a sidebar (B696) -------------------------------------------------------------------
+# Light and dark give it a soft surface. In a contrast theme that surface is (nearly) the page: there the row has the theme's
+# selection colours, and so has what lies on it.
+import bugos_files_details  # noqa: E402
+import bugos_files_kolommen  # noqa: E402
+import bugos_files_onderdelen  # noqa: E402
+import bugos_files_tegels  # noqa: E402
+import bugos_kiezer_onderdelen  # noqa: E402
+import bugos_tasks_kit  # noqa: E402
+import bugos_teksteditor_code  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+from unittest.mock import MagicMock, patch  # noqa: E402
+from bugos_files_links import FILE, FOLDER, KIND_ROL  # noqa: E402
+from bugos_files_plekken import PAD_ROL  # noqa: E402
+from PySide6.QtGui import QPixmap  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractItemView, QListView, QListWidget, QListWidgetItem, QTableWidget, QTableWidgetItem, QTreeView, QTreeWidget, QTreeWidgetItem,
+)
+
+APPS = {name: runpy.run_path(str(SYSTEM / f"usr/bin/bugos-{name}"), run_name=name)
+        for name in ("muziek", "videos", "pdf", "fotos", "teksteditor", "uitpakken", "quarantaine")}
+WORDS = ("Music", "Photos", "Videos")
+
+
+def sheet_of(window: type) -> str:
+    """The style sheet that this window of an app gives itself."""
+    me = MagicMock(**{"status_font.return_value.pixelSize.return_value": 12})
+    window.thema_veranderd(me)
+    return me.setStyleSheet.call_args[0][0]
+
+
+def sign() -> QIcon:
+    return bugos_ui.lijn_icoon("map", "tekst3", 16, gekozen=None)
+
+
+def listed(name: str, sheet: str = "", kind=QListWidget, columns: int = 1):
+    """A list with this name, in the style sheet of its window: three rows with an icon, the first one of a tree with a row under it."""
+    view = kind()
+    view.setObjectName(name)
+    for r, word in enumerate(WORDS):
+        if isinstance(view, QListWidget):
+            view.addItem(QListWidgetItem(sign(), word))
+        elif isinstance(view, QTableWidget):
+            view.setRowCount(3)
+            view.setColumnCount(1)
+            view.setItem(r, 0, QTableWidgetItem(sign(), word))
+        elif isinstance(view, QTreeWidget):
+            view.setColumnCount(columns)
+            view.addTopLevelItem(QTreeWidgetItem([word] + ["3 MB"] * (columns - 1)))
+            view.topLevelItem(r).setIcon(0, sign())
+    if isinstance(view, QTreeWidget):
+        QTreeWidgetItem(view.topLevelItem(0), ["One more"])
+    elif isinstance(view, QTreeView):
+        rows = QStandardItemModel(view)
+        for word in WORDS:
+            rows.appendRow(QStandardItem(sign(), word))
+        rows.item(0).appendRow(QStandardItem("One more"))
+        view.setModel(rows)
+    return styled(view, sheet) if sheet else view
+
+
+def files(view, painter=None):
+    """A list of Files or of Open and Save: two folders and a paper."""
+    rows = QStandardItemModel(3, 4, view)
+    for r, (name, kind) in enumerate((("Music", FOLDER), ("Photos", FOLDER), ("notes.txt", FILE))):
+        for c, text in enumerate((name, "3 MB", "Text document", "21-12-2026 14:05")):
+            rows.setItem(r, c, QStandardItem(text))
+            rows.item(r, c).setData(f"/home/ann/{name}", PAD_ROL)
+            rows.item(r, c).setData(kind, KIND_ROL)
+    if painter is not None:
+        painter.setParent(view)
+        view.setItemDelegate(painter)
+    view.setModel(rows)
+    return view
+
+
+NO_PICTURES = SimpleNamespace(pixmap=lambda _path: None, heeft_voorbeeld=lambda _path: False, bezig=set())
+
+
+def pictures(view):
+    """As pictures next to each other, not under each other."""
+    view.setViewMode(QListView.ViewMode.IconMode)
+    return view
+
+
+def sidebar(sub_pages: bool = False, only_icons: bool = False, extra: bool = False) -> bugos_pages.Zijbalk:
+    bar = bugos_pages.Zijbalk()
+    for icon, word in zip(("lijn:muziek", "lijn:beeld", "lijn:film"), WORDS):
+        bar.voeg_toe(icon, word, word)
+        bar.item(bar.count() - 1).setData(bugos_files_onderdelen.EXTRA_ROL, "12 GB" if extra else None)
+    if sub_pages:
+        bar.voeg_deel("Albums", "Albums", "Music", 0)
+        bar.zet_open("" if only_icons else "Music")
+        bar.fold(only_icons)
+    if extra:
+        bar.setItemDelegate(bugos_files_onderdelen.ZijbalkTekenaar(bar))
+    return bar
+
+
+def programs():
+    table = bugos_tasks_kit.TmTable({1: "processor"})
+    rows = QStandardItemModel(3, 3, table)
+    for r, word in enumerate(WORDS):
+        for c, text in enumerate((word, "23%", "Running")):
+            rows.setItem(r, c, QStandardItem(text))
+        rows.item(r, 0).setData("2 processes", bugos_tasks_kit.SUB_ROLE)
+        rows.item(r, 1).setData(0.6, bugos_tasks_kit.FRACTION_ROLE)
+        rows.item(r, 2).setData("goed", bugos_tasks_kit.DOT_ROLE)
+        rows.item(r, 2).setForeground(QColor(bugos_ui.K["tekst2"]))
+    rows.item(0, 0).setIcon(sign())
+    rows.item(0, 0).appendRow(QStandardItem("One more"))
+    table.setModel(rows)
+    return styled(table, bugos_tasks_kit.stijl())
+
+
+def songs():
+    model = APPS["muziek"]["NummerModel"]()
+    model.rijen = [SimpleNamespace(pad=word, toon_titel=word, toon_artiest="Ann", toon_album="Live", duur=200, nummer=1) for word in WORDS]
+    model.huidig = "Videos"     # this one plays: a small loudspeaker before its name
+    view = APPS["muziek"]["maak_tabel"](model)
+    model.setParent(view)
+    return styled(view, sheet_of(APPS["muziek"]["Muziek"]))
+
+
+def of_music(name: str, kind=QListWidget, columns: int = 1):
+    return lambda: listed(name, sheet_of(APPS["muziek"]["Muziek"]), kind, columns)
+
+
+def albums():
+    view = pictures(of_music("albums")())
+    view.setItemDelegate(APPS["muziek"]["AlbumTekenaar"]({}, view))
+    return view
+
+
+def videos():
+    view = APPS["videos"]["maak_rooster"]("Videos")
+    for word in WORDS[:2]:
+        view.addItem(QListWidgetItem(word))
+        view.item(view.count() - 1).setData(APPS["videos"]["DATA"] + 2, "12 min")
+        view.item(view.count() - 1).setData(APPS["videos"]["DATA"] + 3, ("", 720_000, None))
+    return view
+
+
+def photos():
+    view = pictures(listed("strook", sheet_of(APPS["fotos"]["Fotos"])))
+    for r, colour in enumerate(("#4A7A3A", "#C9A227", "#3A5A9A")):
+        photo = QPixmap(48, 48)
+        photo.fill(QColor(colour))
+        icon = QIcon(photo)
+        icon.addPixmap(photo, QIcon.Mode.Selected)
+        view.item(r).setText("")
+        view.item(r).setIcon(icon)
+    return view
+
+
+def commands():
+    view = listed("paletlijst", sheet_of(APPS["teksteditor"]["Teksteditor"]))
+    for r, word in enumerate(WORDS):
+        view.item(r).setData(Qt.ItemDataRole.UserRole + 1, (word, "Ctrl+Shift+P"))
+    bugos_teksteditor_code.PaletRegel.maak(view)
+    return view
+
+
+def apps_to_try():
+    with patch.object(bugos_ui, "uitvoeren", lambda _app, window: window):
+        window = APPS["quarantaine"]["kiezer"]()
+    view = window.lijst
+    view.clear()
+    for word in WORDS:
+        view.addItem(QListWidgetItem(sign(), word))
+    view.setParent(None)
+    return view
+
+
+class Sections(QWidget):
+    """The sidebar of Music: its buttons say which page is open. folds: a narrow window (True), a wide one again (False)."""
+
+    def __init__(self, *pages: str, folds: tuple[bool, ...] = ()):
+        super().__init__()
+        me = MagicMock()
+        bar = APPS["muziek"]["Muziek"]._maak_zijbalk(me)
+        bar.setParent(self)
+        self.setStyleSheet(sheet_of(APPS["muziek"]["Muziek"]))
+        for on in folds:
+            APPS["muziek"]["Muziek"].fold(me, on)
+        self.rows = [me.nav[page] for page in pages]
+
+
+LISTS = {
+    "sidebar": sidebar, "sidebar with sub-pages": lambda: sidebar(sub_pages=True), "sidebar of only icons": lambda: sidebar(True, True),
+    "places in Files": lambda: sidebar(extra=True), "list to choose from": lambda: listed("keuzelijst"),
+    "tree": lambda: listed("", kind=QTreeWidget), "table": lambda: listed("", kind=QTableWidget),
+    "files as tiles": lambda: pictures(files(QListView(), bugos_files_tegels.TegelTekenaar(NO_PICTURES, {}, {}))),
+    "files in columns": lambda: files(QListView(), bugos_files_kolommen.RijTekenaar(NO_PICTURES)),
+    "files in a list": lambda: files(bugos_files_details.Details()),
+    "files in Open and Save": lambda: files(QListView(), bugos_kiezer_onderdelen.RijTekenaar(
+        NO_PICTURES, {}, lambda index: (index.data(KIND_ROL) == FOLDER, 3_000_000, 1_766_000_000))),
+    "programs in Task Manager": programs, "commands in Text Editor": commands,
+    "files in Text Editor": lambda: listed("boom", sheet_of(APPS["teksteditor"]["Teksteditor"]), bugos_teksteditor_code.Boom),
+    "songs": songs, "albums": albums, "playlists in the sidebar": of_music("zijlijsten"), "playlists": of_music("lijsten"),
+    "artists": of_music("artiesten"), "play queue": of_music("wachtrij"), "radio stations": of_music("zenders", QTreeWidget, 2),
+    "pages of Music": lambda: Sections("nummers", "radio"), "pages of Music as icons": lambda: Sections("lijsten", "radio", folds=(True,)),
+    "Playlists in the sidebar of Music": lambda: Sections("lijsten", "radio", folds=(True, False)),
+    "videos": videos, "photos at the bottom": photos,
+    "contents of a PDF": lambda: listed("inhoud", sheet_of(APPS["pdf"]["PdfLezer"]), QTreeView),
+    "files in an archive": lambda: listed("lijst", sheet_of(APPS["uitpakken"]["Uitpakken"]), lambda: APPS["uitpakken"]["Lijst"](MagicMock()), 3),
+    "apps in Quarantine": apps_to_try,
+}
+# These have no ring on the row that you are on.
+NO_RING = {
+    "contents of a PDF", "files in an archive", "files in Text Editor",     # (nor around the list)
+    "albums", "photos at the bottom",                                   # (a line around the chosen one, which goes along with the keyboard)
+    "commands in Text Editor",                                          # (the keyboard stays in the field above it)
+}
+# What shows the chosen one in another way.
+OTHER_LISTS = {
+    "#paginas",      # the pages of a PDF: a line in the accent colour around the picture
+    "_OpenRow",      # an open drop-down list: see L
+    "PaneelRij",     # the playlist next to a film, dark in every theme: the one that plays says so
+}
+listed_here: set[str] = set()
+
+
+def chosen_rows(make) -> tuple[list[QImage], list[QRect], QImage]:
+    """Pictures of this list with its first and with its last row chosen, where those two rows are, and the first picture with the
+    keyboard on the list."""
+    window = QWidget()
+    window.setObjectName("venster")
+    window.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+    window.resize(560, 300)
+    view = make()
+    view.setParent(window)
+    view.setGeometry(10, 10, 540, 280)
+    window.show()
+    window.activateWindow()
+    shots, places = [], []
+    for last in (False, True):
+        if isinstance(view, Sections):
+            for button in view.rows:
+                button.setChecked(button is view.rows[-1 if last else 0])
+            stop, button = view.rows[0], view.rows[-1 if last else 0]
+            row = QRect(button.mapTo(window, QPoint(0, 0)), button.size())
+            listed_here.add(f"#{stop.objectName()}")
+        else:
+            index = view.model().index(view.model().rowCount() - 1 if last else 0, 0)
+            view.setCurrentIndex(index)
+            app.processEvents()
+            stop, row = view, view.visualRect(index)
+            if isinstance(view, QTreeView):
+                row = QRect(0, row.top(), view.viewport().width(), row.height())
+            row.translate(view.viewport().mapTo(window, QPoint(0, 0)))
+            listed_here.update({f"#{view.objectName()}", type(view.itemDelegateForIndex(index)).__name__, type(view).__name__})
+        window.setFocus()
+        app.processEvents()
+        shots.append(window.grab().toImage())
+        places.append(row)
+        if not last:
+            stop.setFocus(Qt.FocusReason.ShortcutFocusReason)   # (counts as the keyboard, as Tab does)
+            app.processEvents()
+            ring = window.grab().toImage()
+    window.close()
+    return shots, places, ring
+
+
+def pieces(picture: QImage, row: QRect, back: str, least: float) -> list[QRect]:
+    """What is drawn on this row, from left to right: an icon, a word, a number."""
+    inside = row.adjusted(4, 3, -4, -3)
+    found: list[QRect] = []
+    for x in range(inside.left(), inside.right() + 1):
+        if any(ratio(colour, back) >= least for colour in pixels(picture, QRect(x, inside.top(), 1, inside.height()))):
+            if found and x - found[-1].right() <= 7:
+                found[-1].setRight(x)
+            else:
+                found.append(QRect(x, inside.top(), 1, inside.height()))
+    return found
+
+
+for name in THEMES:
+    set_theme(name)
+    strong = name in bugos_ui.CONTRAST_THEMES
+    seen, lost, no_ring = {}, [], []
+    for kind, make in LISTS.items():
+        (first, last), rows, ring = chosen_rows(make)
+        for on, off, row in ((first, last, rows[0]), (last, first, rows[1])):
+            back, surface = (pixels(shot, row.adjusted(4, 4, -4, -4)).most_common(1)[0][0] for shot in (off, on))
+            # What differs between chosen and not chosen: a surface, or a line around it (2 px wide, that is 4).
+            differs = sum(n for (a, b), n in pairs(on.copy(row), off.copy(row)).items() if a != b and ratio(a, b) >= (4.5 if strong else 1.05))
+            seen[kind] = min(seen.get(kind, 99), round(differs / (row.width() + row.height()), 1))
+            if kind == "videos":
+                row = row.adjusted(0, 145, 0, 0)    # (a picture has colours of its own: only the words under it)
+            least = 3 if strong else 2
+            for piece in pieces(off, row, back, least + 0.5):
+                clear, was = (sum(n for colour, n in pixels(shot, piece.adjusted(-3, 0, 3, 0)).items() if ratio(colour, under) >= limit)
+                              for shot, under, limit in ((on, surface, least), (off, back, least + 0.5)))
+                if clear < was / 3:
+                    lost.append(f"{kind}, {piece.left() - row.left()} to {piece.right() - row.left()} px")
+        if kind not in NO_RING and clear_change(ring, first) < 1.8 * (rows[0].width() + rows[0].height()):
+            no_ring.append(kind)
+    if not strong:
+        del seen["Playlists in the sidebar of Music"]   # (a small heading: its words get darker)
+    weak = {kind: much for kind, much in seen.items() if much < 1.5}
+    check(not weak, f"{name}: you see which row is chosen in each of {len(seen)} kinds of list" + (f": not {weak}" if weak else ""))
+    check(not lost, f"{name}: you can read the words, icons and numbers on it" + (f": not {lost}" if lost else ""))
+    check(not no_ring, f"{name}: with the keyboard you see a ring on it or around the list" + (f": not {no_ring}" if no_ring else ""))
+
+check(bugos_ui._SURFACES <= set(bugos_ui.K), "the names of the surfaces are colours of the palette (row_colors)")
+# A new list with a look of its own has to join the table above.
+looks: dict[str, str] = {}
+for path in [*sorted((ROOT / "system_files/usr/lib/bugos/python").glob("*.py")), *sorted((ROOT / "system_files/usr/bin").glob("bugos-*"))]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    looks.update({look: path.name for look in [f"#{n}" for n in re.findall(r"(?<!QMenu)#(\w+)::item:selected", text)]
+                  + re.findall(r"class (\w+)\(QStyledItemDelegate\)", text)})
+missing = sorted(f"{look} ({where})" for look, where in looks.items() if look not in listed_here | OTHER_LISTS)
+check(len(looks) >= 25 and not missing, f"every list with a look of its own ({len(looks)} rules and painters) is in the table"
+      + (f": not {missing}" if missing else ""))
 
 print()
 print("All good." if not failures else f"{failures} failure(s).")

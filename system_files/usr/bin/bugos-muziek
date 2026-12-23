@@ -40,7 +40,7 @@ from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, Plooi, Segment, TitleB
 from PySide6.QtCore import (QAbstractTableModel, QBuffer, QDeadlineTimer, QEvent, QIODevice, QLocale,  # noqa: E402
                             QModelIndex, QPoint, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,  # noqa: E402
-                           QPixmap, QPixmapCache)
+                           QPen, QPixmap, QPixmapCache)
 from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView,  # noqa: E402
                                QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton,
@@ -174,7 +174,7 @@ class AlbumTekenaar(QStyledItemDelegate):
         onder = bool(opt.state & QStyle.StateFlag.State_MouseOver)
         gekozen = bool(opt.state & QStyle.StateFlag.State_Selected)
         if gekozen or opt.state & QStyle.StateFlag.State_HasFocus and gekozen:
-            p.setPen(QColor(K["accent"]))
+            p.setPen(QPen(QColor(K["accent"]), 2 if bugos_ui.CONTRAST else 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(hoes.adjusted(-2, -2, 2, 2), 10, 10)
         bugos_ui.paint_item_ring(p, opt, QRectF(hoes).adjusted(-4, -4, 4, 4), 12)
@@ -226,7 +226,7 @@ class NummerModel(QAbstractTableModel):
         self.huidig: str | None = None
         self.kolommen = (["#"] if met_nummer else []) + [t("Titel", "Title"), t("Artiest", "Artist"),
                                                           t("Album", "Album"), t("Duur", "Length")]
-        self._speelt = lijn_icoon("geluid", "accent", 16, gekozen="accent_tekst")
+        self._speelt = lijn_icoon("geluid", "accent", 16, gekozen=None)
 
     def zet(self, rijen: list[mz.Nummer]) -> None:
         self.beginResetModel()
@@ -528,7 +528,7 @@ class Muziek(QWidget):
             k = QPushButton(tekst)
             k.setObjectName("nav")
             k.setAccessibleName(tekst)
-            k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen=None))
+            k.setIcon(lijn_icoon(ic, "tekst2", 18, gekozen=None, row_button=True))
             k.setIconSize(QSize(18, 18))
             k.setCursor(Qt.CursorShape.PointingHandCursor)
             lay.addWidget(k)
@@ -943,13 +943,14 @@ class Muziek(QWidget):
             QPushButton#nav {{ text-align: left; padding: 7px 10px; border: none; border-radius: 8px;
                 background: transparent; color: {K['tekst']}; font-weight: 400; }}
             QPushButton#nav:hover {{ background: {K['knop']}; }}
-            QPushButton#nav:checked {{ background: {K['knop_hover']}; color: {K['tekst']}; font-weight: 600; }}
-            QPushButton#nav[ring="true"] {{ border: 2px solid {K['accent']}; padding: 5px 8px; }}
+            QPushButton#nav:checked {{ {bugos_ui.chosen_css('knop_hover')} font-weight: 600; }}
+            {bugos_ui.row_ring_css(7, 10, 'QPushButton#nav', button=True)}
             QPushButton#navsectie {{ text-align: left; padding: 4px 10px; border: none; border-radius: 6px;
                 background: transparent; color: {K['tekst3']}; font-size: {bugos_ui.px(11)}px; font-weight: 600;
                 letter-spacing: 0.6px; }}
-            QPushButton#navsectie:hover, QPushButton#navsectie:checked {{ color: {K['tekst']}; }}
-            QPushButton#navsectie[ring="true"] {{ border: 2px solid {K['accent']}; padding: 2px 8px; }}
+            QPushButton#navsectie:hover {{ color: {K['tekst']}; }}
+            QPushButton#navsectie:checked {{ {bugos_ui.chosen_css('achter')} }}
+            {bugos_ui.row_ring_css(4, 10, 'QPushButton#navsectie', button=True)}
             QPushButton#navplus {{ border: none; background: transparent; border-radius: 6px; min-width: 22px;
                 max-width: 22px; min-height: 22px; max-height: 22px; }}
             QPushButton#navplus:hover {{ background: {K['knop']}; }}
@@ -957,8 +958,8 @@ class Muziek(QWidget):
             QListWidget#zijlijsten {{ background: transparent; border: none; }}
             QListWidget#zijlijsten::item {{ padding: 5px 6px; border-radius: 8px; color: {K['tekst']}; }}
             QListWidget#zijlijsten::item:hover {{ background: {K['knop']}; }}
-            QListWidget#zijlijsten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
-            QListWidget#zijlijsten[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 3px 4px; }}
+            QListWidget#zijlijsten::item:selected {{ {bugos_ui.chosen_css('knop_hover')} }}
+            {bugos_ui.row_ring_css(5, 6, 'QListWidget#zijlijsten')}
             QFrame#spelerbalk {{ background: {K['achter']}; border: none; }}
             QPushButton#speelknop {{ background: {K['tekst']}; border: none; border-radius: {bugos_ui.px(36) // 2}px; }}
             QPushButton#speelknop:hover {{ background: {K['tekst2']}; }}
@@ -968,12 +969,11 @@ class Muziek(QWidget):
             QTreeView#nummers[ring="true"], QTreeWidget#zenders[ring="true"] {{ border: 2px solid {K['accent']}; }}
             QTreeView#nummers::item {{ padding: 5px 4px; }}
             QTreeView#nummers::item:selected, QListWidget#wachtrij::item:selected,
-            QListWidget#artiesten::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
+            QListWidget#artiesten::item:selected {{ {bugos_ui.chosen_css('knop_hover')} }}
             QListWidget#artiesten::item, QListWidget#wachtrij::item, QListWidget#lijsten::item {{ padding: 7px 12px; }}
-            QListWidget#artiesten[ring="true"]::item:focus, QListWidget#wachtrij[ring="true"]::item:focus,
-            QListWidget#lijsten[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 5px 10px; }}
+            {bugos_ui.row_ring_css(7, 12, 'QListWidget#artiesten', 'QListWidget#wachtrij', 'QListWidget#lijsten')}
             QListWidget#lijsten::item:selected, QTreeWidget#zenders::item:selected {{
-                background: {K['knop_hover']}; color: {K['tekst']}; }}
+                {bugos_ui.chosen_css('knop_hover')} }}
             QTreeWidget#zenders::item {{ padding: 6px 4px; }}
             QLabel#radio_note {{ color: {K['tekst3']}; }}
             QLabel#ntitel {{ font-weight: 600; }}
@@ -1132,7 +1132,7 @@ class Muziek(QWidget):
     def vul_wachtrij(self) -> None:
         self._know(self.wachtrij.items)
         self.v_wachtrij.clear()
-        speelt = lijn_icoon("geluid", "accent", 16, gekozen="accent_tekst")
+        speelt = lijn_icoon("geluid", "accent", 16, gekozen=None)
         leeg = QIcon()
         for plek, item in enumerate(self.wachtrij.volgorde):
             n = self.nummer(self.wachtrij.items[item])
@@ -1501,7 +1501,7 @@ class Muziek(QWidget):
         self.sidebar.layout().setContentsMargins(*((13, 12, 13, 10) if on else (8, 12, 8, 10)))    # (the icons in the middle)
         lists = self.nav["lijsten"]
         lists.setObjectName("nav" if on else "navsectie")
-        lists.setIcon(lijn_icoon("afspeellijst", "tekst2", 18, gekozen=None) if on else QIcon())
+        lists.setIcon(lijn_icoon("afspeellijst", "tekst2", 18, gekozen=None, row_button=True) if on else QIcon())
         lists.setIconSize(QSize(18, 18))
         for k, (name, tip) in self.side_buttons.items():
             k.setText("" if on else name)
@@ -2096,7 +2096,7 @@ class Muziek(QWidget):
     def _fill_station_tree(self, v: QTreeWidget, stations: list[ml.Station]) -> None:
         v.clear()
         gewoon = lijn_icoon("radio", "tekst2", 18, gekozen=None)
-        speelt = lijn_icoon("geluid", "accent", 18, gekozen="accent_tekst")
+        speelt = lijn_icoon("geluid", "accent", 18, gekozen=None)
         for st in stations:
             it = QTreeWidgetItem([st.name, st.detail])
             it.setData(0, DATA, st)

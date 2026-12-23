@@ -694,7 +694,8 @@ def venster_app(opties: dict, doel: q.Doel) -> int:
 def kiezer() -> int:
     """Quarantaine vanuit het startmenu (zonder iets erbij): uitleg, en kiezen welke app je veilig wilt proberen, of een
     programma (.exe, .msi, AppImage) uit je bestanden. Het gekozen ding start in het gewone quarantainevenster."""
-    from bugos_ui import FilterList, K, Kaart, Knop, TitleBar, label, maak_app, name_clear_button, start, t, uitvoeren
+    from bugos_ui import (FilterList, K, Kaart, Knop, TitleBar, chosen_css, label, maak_app, name_clear_button, row_ring_css, start, t,
+                          uitvoeren)
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QListWidgetItem, QVBoxLayout, QWidget
@@ -770,8 +771,8 @@ def kiezer() -> int:
                 QListWidget#applijst {{ background: transparent; border: none; outline: 0; }}
                 QListWidget#applijst::item {{ padding: 6px 8px; border-radius: 8px; color: {K['tekst']}; }}
                 QListWidget#applijst::item:hover {{ background: {K['knop']}; }}
-                QListWidget#applijst::item:selected {{ background: {K['knop_hover']}; color: {K['tekst']}; }}
-                QListWidget#applijst[ring="true"]::item:focus {{ border: 2px solid {K['accent']}; padding: 4px 6px; }}
+                QListWidget#applijst::item:selected {{ {chosen_css('knop_hover')} }}
+                {row_ring_css(6, 8, 'QListWidget#applijst')}
             """)
 
         def filter(self, tekst: str) -> None:

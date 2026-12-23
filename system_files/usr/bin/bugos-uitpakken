@@ -225,15 +225,16 @@ class Regel(QStyledItemDelegate):
         is_map = bool(idx.siblingAtColumn(1).data(NAAM))
         naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
         box = PurePosixPath(naam).suffix.lower() in TOON_ALTIJD_EXT     # a program or a package does not look like a document
+        chosen = bool(o.state & QStyle.StateFlag.State_Selected)
         bugos_ui.lijn_icoon("map" if is_map else "doos" if box else "document", "tekst3", 16, gekozen=None).paint(
-            p, x, r.center().y() - m // 2, m, m)
+            p, x, r.center().y() - m // 2, m, m, mode=QIcon.Mode.Selected if chosen else QIcon.Mode.Normal)
         x += m + bugos_ui.px(12)
         breed = max(10, r.right() - x - bugos_ui.px(8))
         f = QFont(o.font)
         f.setPixelSize(bugos_ui.px(13))
         p.save()
         p.setFont(f)
-        p.setPen(QColor("#C9CCD4" if bugos_ui.DONKER else K["tekst"]))
+        p.setPen(QColor("#C9CCD4" if bugos_ui.DONKER and not bugos_ui.CONTRAST else bugos_ui.row_colors(chosen)["tekst"]))
         p.drawText(QRectF(x, r.top(), breed, r.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    p.fontMetrics().elidedText(naam, Qt.TextElideMode.ElideMiddle, breed))
         p.restore()
@@ -648,10 +649,11 @@ class Uitpakken(QWidget):
             QTreeWidget#lijst::item {{ padding: 0 4px; border: none; border-bottom: 1px solid {lijn}; }}
             QTreeWidget#lijst::item:hover, QTreeWidget#lijst::branch:hover {{ background: {K['knop']}; }}
             QTreeWidget#lijst::item:selected, QTreeWidget#lijst::branch:selected {{
-                background: {K['accent_zacht']}; color: {K['tekst']}; }}
+                {bugos_ui.chosen_css('accent_zacht')} }}
             QTreeWidget#lijst::branch {{ background: transparent; }}
             QTreeWidget#lijst::branch:has-children:closed {{ image: url("{dicht}"); }}
             QTreeWidget#lijst::branch:has-children:open {{ image: url("{open_}"); }}
+            {bugos_ui.tree_arrows_css("QTreeWidget#lijst")}
             QFrame#voet {{ background: transparent; border: none; }}
             QLabel#tip {{ color: {K['tekst3']}; }}
             QFrame#leegvlak {{ background: transparent; border: 2px dashed {K['rand_sterk']}; border-radius: {r}px; }}

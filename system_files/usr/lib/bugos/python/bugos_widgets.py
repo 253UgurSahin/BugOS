@@ -463,6 +463,18 @@ def for_once(menu: QMenu) -> QMenu:
     return menu
 
 
+class _OpenRow(QStyledItemDelegate):
+    """A row of an open drop-down list. The one that you are on looks like the entry of a menu, not like the chosen row of a list: its icon
+    stays as it is."""
+
+    def initStyleOption(self, option, index) -> None:  # noqa: N802 (Qt name)
+        super().initStyleOption(option, index)
+        if option.state & QStyle.StateFlag.State_Selected and not option.icon.isNull():
+            picture = option.icon.pixmap(option.decorationSize, option.widget.devicePixelRatioF())
+            option.icon = QIcon(picture)
+            option.icon.addPixmap(picture, QIcon.Mode.Selected)
+
+
 class DropDown(QComboBox):
     """A drop-down list ("Paper", "File type"). The style sheet gives the place of the arrow a size of its own, and then Qt draws
     no arrow there: without one it looked like a text field, and you did not know that you could choose (B676).
@@ -473,7 +485,7 @@ class DropDown(QComboBox):
         super().__init__(parent)
         # Qt paints the rows of an open list as a menu of its own, which hardly showed the row that you are on. With this delegate the
         # style sheet gives them the look of BugOS's menus (B692).
-        self.setItemDelegate(QStyledItemDelegate(self))
+        self.setItemDelegate(_OpenRow(self))
         self.setIconSize(QSize(bugos_ui.px(16), bugos_ui.px(16)))
         self._name = QLabel("", self)   # heard, never seen
         self._name.hide()

@@ -410,12 +410,12 @@ class Voorbeelden(QObject):
 
 # ================================================================ tekenen ===
 
-def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
+def teken_map(p: QPainter, r: QRectF, teken: str = "", k: dict[str, str] = K) -> None:
     """Een BugOS-map in twee lagen grijs (step 3 design), met eventueel een tekentje erop, zoals bij Documenten.
 
     In lagen, van achter naar voor: een zachte schaduw, de achterkant met het lipje, een vel papier dat er net
-    uitsteekt, en de voorkant met een verloop en een lichte rand bovenaan."""
-    midden, donker, tekenkleur = QColor(K["map_voor"]), QColor(K["map_achter"]), QColor(K["map_teken"])
+    uitsteekt, en de voorkant met een verloop en een lichte rand bovenaan. k: the colours of its row (row_colors)."""
+    midden, donker, tekenkleur = QColor(k["map_voor"]), QColor(k["map_achter"]), QColor(k["map_teken"])
     licht = midden.lighter(106)
     onder = midden.darker(104)
     w, h = r.width(), r.height()
@@ -438,7 +438,7 @@ def teken_map(p: QPainter, r: QRectF, teken: str = "") -> None:
     # Het vel papier dat er bovenuit steekt.
     vel = QPainterPath()
     vel.addRoundedRect(QRectF(r.left() + w * 0.07, r.top() + h * 0.15, w * 0.86, h * 0.5), straal * 0.7, straal * 0.7)
-    p.fillPath(vel, QColor(K["tekst3"]) if bugos_ui.DONKER else QColor(K["vlak"]))
+    p.fillPath(vel, QColor(k["tekst3"]) if bugos_ui.DONKER and k is K else QColor(k["vlak"]))
     voor = QPainterPath()
     voor_r = QRectF(r.left(), r.top() + h * 0.24, w, h * 0.76)
     voor.addRoundedRect(voor_r, straal, straal)
@@ -665,15 +665,17 @@ class TegelTekenaar(QStyledItemDelegate):
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
         pad = index.data(PAD_ROL) or ""
-        if is_drop_target(optie, pad):
+        drop = is_drop_target(optie, pad)
+        k = bugos_ui.row_colors(gekozen and not drop)
+        if drop:
             paint_drop_target(p, r, 10)   # the folder that receives what you drag
         elif gekozen or boven:
             # Chosen: a calm grey surface, like the chosen place in the sidebar (step 3 design). Under the mouse:
             # a lighter grey.
             vak = QPainterPath()
             vak.addRoundedRect(r, 10, 10)
-            p.fillPath(vak, QColor(K["knop_hover"] if gekozen else K["knop"]))
-        bugos_ui.paint_item_ring(p, optie, r, 10)
+            p.fillPath(vak, QColor(k["knop_hover"] if gekozen else K["knop"]))
+        bugos_ui.paint_item_ring(p, optie, r, 10, chosen=gekozen and not drop)
         app_icoon = index.data(APP_ICON_ROL)
         is_app = isinstance(app_icoon, QIcon)
         # A level of Programs (bugos_files_programs) or App data in the home folder (bugos_files_appdata) is no
@@ -689,7 +691,7 @@ class TegelTekenaar(QStyledItemDelegate):
         elif is_map:
             m = QRectF(0, 0, 84 * z, 66 * z)
             m.moveCenter(plek.center())
-            teken_map(p, m, index.data(TEKEN_ROL) or self.bijzonder.get(pad, ""))
+            teken_map(p, m, index.data(TEKEN_ROL) or self.bijzonder.get(pad, ""), k)
             if system_locked(pad):
                 teken_slot(p, m)
             paint_mark(p, m, kind)
@@ -733,7 +735,7 @@ class TegelTekenaar(QStyledItemDelegate):
         fm = QFontMetrics(f)
         breed = int(r.width() - 16)
         regels = [fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, breed)] if notitie else twee_regels(fm, naam, breed)
-        p.setPen(QColor(K["tekst"]))
+        p.setPen(QColor(k["tekst"]))
         y = plek.bottom() + 10
         for regel in regels:
             p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm.height()), Qt.AlignmentFlag.AlignHCenter, regel)
@@ -743,7 +745,7 @@ class TegelTekenaar(QStyledItemDelegate):
             f2.setPixelSize(px(12))
             p.setFont(f2)
             fm2 = QFontMetrics(f2)
-            p.setPen(QColor(K["tekst2"]))
+            p.setPen(QColor(k["tekst2"]))
             p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm2.height()), Qt.AlignmentFlag.AlignHCenter,
                        fm2.elidedText(notitie, Qt.TextElideMode.ElideRight, breed))
         p.restore()

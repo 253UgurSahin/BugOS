@@ -263,7 +263,7 @@ class Boom(QTreeView):
 
     def drawRow(self, p: QPainter, opt, idx) -> None:  # noqa: N802
         gekozen = self.selectionModel() is not None and self.selectionModel().isSelected(idx)
-        kleur = QColor(K["knop"]) if gekozen or idx == self.onder_muis else None
+        kleur = QColor(bugos_ui.row_colors(gekozen)["knop"]) if gekozen or idx == self.onder_muis else None
         if kleur is not None and not gekozen:
             kleur.setAlpha(120)            # hover: half as strong as the chosen row
         if kleur is not None:
@@ -578,9 +578,11 @@ class PaletRegel:
                 stijl = o.widget.style()
                 stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, p, o.widget)
                 r = o.rect.adjusted(bugos_ui.px(10), 0, -bugos_ui.px(10), 0)
+                chosen = bool(o.state & QStyle.StateFlag.State_Selected)
+                k = bugos_ui.row_colors(chosen)
                 p.save()
                 if not ic.isNull():
-                    ic.paint(p, QRect(r.left(), r.center().y() - 8, 16, 16))
+                    ic.paint(p, QRect(r.left(), r.center().y() - 8, 16, 16), mode=QIcon.Mode.Selected if chosen else QIcon.Mode.Normal)
                     r.setLeft(r.left() + bugos_ui.px(26))
                 f = QFont(o.font)
                 f.setPixelSize(bugos_ui.px(12))
@@ -588,13 +590,13 @@ class PaletRegel:
                 if rechts:
                     p.setFont(f)
                     breed_rechts = min(r.width() // 2, p.fontMetrics().horizontalAdvance(rechts) + 4)
-                    p.setPen(QColor(K["tekst3"]))
+                    p.setPen(QColor(k["tekst3"]))
                     p.drawText(QRect(r.right() - breed_rechts, r.top(), breed_rechts, r.height()),
                                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                                p.fontMetrics().elidedText(rechts, Qt.TextElideMode.ElideLeft, breed_rechts))
                 f.setPixelSize(bugos_ui.px(14))
                 p.setFont(f)
-                p.setPen(QColor(K["tekst"]))
+                p.setPen(QColor(k["tekst"]))
                 ruimte = r.width() - breed_rechts - bugos_ui.px(12)
                 p.drawText(QRect(r.left(), r.top(), ruimte, r.height()),
                            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
