@@ -38,6 +38,7 @@ _SHARE = Path(__file__).resolve().parents[3] / "share/bugos"   # /usr/share/bugo
 # =================================================================== taal ===
 # Taal en programma's starten staan in bugos_base (zonder Qt).
 
+import bugos_pictures  # noqa: E402
 from bugos_base import (  # noqa: E402, F401  (doorgeven: apps halen dit uit bugos_ui)
     _CATALOGUS, TAAL, VERTALINGEN, _catalogus, _taal, bestaat, button_text, disk_full, draai, kde_instelling, open_folder, platte_tip,
     start, t, thread_run, zoeksleutel,
@@ -1855,7 +1856,7 @@ def icoon(naam: str) -> QIcon:
     """'lijn:naam' -> eigen lijnicoon, anders het pictogram uit het thema."""
     if naam.startswith("lijn:"):
         return lijn_icoon(naam[5:])
-    return QIcon.fromTheme(naam)
+    return bugos_pictures.icon(naam)
 
 
 # ===================================================== de rest van bugos_ui ===

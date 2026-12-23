@@ -414,10 +414,9 @@ def app_icon(item: ProgramItem):
 
     import bugos_pictures
     naam = item.icon
-    if "/" in naam:
-        return bugos_pictures.icon(naam)
-    if naam and QIcon.hasThemeIcon(naam):
-        return QIcon.fromTheme(naam)
+    found = bugos_pictures.icon(naam)
+    if "/" in naam or not found.isNull():
+        return found
     for d in item.icon_dirs:
         hicolor = d / "hicolor"
         kandidaten = [hicolor / "scalable" / "apps" / f"{naam}.svg"]

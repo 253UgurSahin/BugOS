@@ -692,7 +692,7 @@ done
 if [ -d "$REPO/tools" ]; then
     T="$(mktemp -d)"
     cp -a "$REPO/." "$T/"
-    for t in qml-test test_files test_task_manager test_settings test_start_data test_help test_backup test_logout test_edges test_os_settings test_os_apps test_menus test_quickmenu test_store_direct test_game_profiles; do
+    for t in qml-test test_files test_task_manager test_settings test_start_data test_help test_backup test_logout test_edges test_os_settings test_os_apps test_menus test_quickmenu test_store_direct test_game_profiles test_pictures; do
         if (cd "$T" && timeout 300 python3 "tools/$t.py" >"$T/$t.log" 2>&1); then ok "repo-test: $t"; else
             fout "repo-test: $t ($(grep -E '^(FOUT|FAIL)|Error' "$T/$t.log" | head -3 | tr '\n' ' '))"
             grep -qE '^(FOUT|FAIL)|Error' "$T/$t.log" || tail -n 15 "$T/$t.log" | sed 's/^/      | /'

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
+import bugos_pictures
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
 from bugos_base import t, visible_name
 from bugos_ui import K, TINTEN, lijn_icoon, lijn_pixmap, zoeksleutel
@@ -223,7 +224,7 @@ class Knop(GeenDubbel, QPushButton):
             self.setIcon(lijn_icoon(icoon[5:], "accent_tekst" if soort == "hoofd" else "tekst", 18, gekozen=None))
             self.setIconSize(QSize(18, 18))
         elif icoon:
-            ic = QIcon.fromTheme(icoon)
+            ic = bugos_pictures.icon(icoon)
             self.setIcon(wit_icoon(ic, 18) if soort == "hoofd" else ic)
             self.setIconSize(QSize(18, 18))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -345,7 +346,7 @@ class IcoonChip(QWidget):
         super().__init__()
         self.teken = icoon if icoon in self.TEKENS else ""
         self.lijn = icoon[5:] if icoon.startswith("lijn:") else ""
-        self.icoon = QIcon() if (self.teken or self.lijn) else QIcon.fromTheme(icoon, QIcon.fromTheme("application-x-executable"))
+        self.icoon = QIcon() if (self.teken or self.lijn) else bugos_pictures.icon(icoon) or QIcon.fromTheme("application-x-executable")
         self.neutraal = tint == "neutraal"
         self.tint = QColor(K["tekst2"]) if self.neutraal else QColor(TINTEN.get(tint, tint))
         self.vol = vol

@@ -14,9 +14,12 @@ that): bugos_picture_reader is a program that does, with a limit on the work and
 from __future__ import annotations
 
 import contextlib
+import functools
+import glob
 import json
 import math
 import os
+import re
 import select
 import signal
 import subprocess
@@ -24,13 +27,13 @@ import syslog
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 from bugos_picture_reader import free, start
-from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QColorSpace, QIcon, QImage, QPixmap
+from PySide6.QtCore import QObject, QSize, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QColorSpace, QGuiApplication, QIcon, QIconEngine, QImage, QPainter, QPixmap
 
 LIMIT = 10          # seconds for a preview (of a photo: seconds of work, however slow the drive is)
 MOST = 256          # MB for all the pixels of a picture: Qt's own limit
@@ -351,18 +354,131 @@ class Film(QObject):
 
 # ================================================================================================ the icon of a program
 
-_icons: dict[str, tuple[tuple[int, int] | None, QIcon]] = {}
+_icons: dict[str, tuple[tuple[int, int], QIcon]] = {}       # by file, as it was when we made it
+_engines: list[QIconEngine] = []                            # (a QIcon does not keep the Python side of its engine)
+_brought: tuple[str | None, dict, dict] = None, {}, {}      # the theme, the folders as they were, and what _from_apps() found there
+
+
+def _as_kde(image: QImage) -> QIcon:
+    """An icon that looks as KDE draws the ones from the theme: the same on a chosen row, and when it is off grey and half as strong.
+    (Qt puts the accent colour over the one, and its grey is as light as the icon was, B675.)"""
+    icon, faded = QIcon(QPixmap.fromImage(image)), QPixmap(image.size())
+    icon.addPixmap(QPixmap.fromImage(image), QIcon.Mode.Selected)
+    grey = image.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(QImage.Format.Format_ARGB32)
+    grey.setAlphaChannel(image.convertToFormat(QImage.Format.Format_Alpha8))
+    faded.fill(Qt.GlobalColor.transparent)
+    p = QPainter(faded)
+    p.setOpacity(0.5)
+    p.drawImage(0, 0, grey)
+    p.end()
+    icon.addPixmap(faded, QIcon.Mode.Disabled)
+    return icon
+
+
+class _Icon(QIconEngine):
+    """The icon in this file: read when it is drawn, at that size, as Qt does it. When that fails, the icon of any program."""
+
+    def __init__(self, path: str):
+        super().__init__()
+        self.path, self.sizes = path, {}
+        _engines.append(self)
+
+    def at(self, size: QSize) -> QIcon:
+        side = math.ceil(max(1, size.width(), size.height()) * QGuiApplication.instance().devicePixelRatio())
+        if side not in self.sizes:   # the window waits for it: that takes a few milliseconds, and the limit is short
+            image = read(self.path, side, side, ICON, drawings=True, limit=3)
+            self.sizes[side] = QIcon.fromTheme("application-x-executable") if image.isNull() else _as_kde(image)
+        return self.sizes[side]
+
+    def actualSize(self, size, mode, state):  # noqa: N802
+        return self.at(size).actualSize(size, mode, state)
+
+    def pixmap(self, size, mode, state):
+        return self.scaledPixmap(size, mode, state, 1.0)
+
+    def scaledPixmap(self, size, mode, state, scale):  # noqa: N802
+        return self.at(size).pixmap(size, scale, mode, state)
+
+    def paint(self, painter, rect, mode, state):
+        self.at(rect.size()).paint(painter, rect, Qt.AlignmentFlag.AlignCenter, mode, state)
+
+    def clone(self):
+        return _Icon(self.path)
+
+
+def _files(folder: str, deep: int, folders: dict, size: int = 0) -> Iterator[tuple[str, int]]:
+    """The pictures in this folder and so many folders deeper, with their size (a folder is called after it: 48x48)."""
+    folders[folder] = _stamp(folder)
+    with contextlib.suppress(OSError), os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.endswith((".svg", ".svgz", ".png", ".xpm")):
+                yield entry.path, size
+            elif deep and os.path.isdir(entry.path):
+                yield from _files(entry.path, deep - 1, folders, int((re.match(r"\d+", entry.name) or [size])[0]))
+
+
+def _from_apps() -> dict[str, tuple[tuple[str, ...], str]]:
+    """The icons that apps brought into the icon theme (a Flatpak has a folder that belongs to it), by name: the themes in which
+    that name is looked for first, and the file. It looks again when there is something new."""
+    global _brought
+    theme, folders, icons = _brought
+    if theme == QIcon.themeName() and all(_stamp(folder) == was for folder, was in folders.items()):
+        return icons
+    from bugos_desktop import app_mappen
+    data = [str(apps.parent) for apps in app_mappen()]
+    tops = dict.fromkeys([*(f"{folder}/icons" for folder in data), f"{Path.home()}/.icons"])
+    themes = [QIcon.themeName()]
+    for theme in themes:   # and the ones that it builds on
+        for top in tops:
+            with contextlib.suppress(OSError):
+                about = Path(top, theme, "index.theme").read_text("utf-8", "replace")
+                themes += [t for line in re.findall("^Inherits=(.*)", about, re.M) for t in re.findall(r"[^,\s]+", line) if t not in themes]
+    row = tuple(dict.fromkeys([*themes, "breeze", "hicolor"]))
+    places = [(row[:n], f"{top}/{theme}", 3) for n, theme in enumerate(row) for top in tops]
+    places += [(row, place, 0) for place in (*tops, *(f"{folder}/pixmaps" for folder in data))]   # (a loose file comes last)
+    folders, best = {}, {}
+    for before, place, deep in places:
+        for path, size in () if place.startswith("/usr/") else _files(place, deep, folders):
+            name, kind = os.path.splitext(os.path.basename(path))
+            good = -len(before), kind in (".svg", ".svgz"), min(size, 256), -size   # a drawing, or else a picture that is large enough
+            if name not in best or good > best[name][0]:
+                best[name] = good, before, path
+    icons = {name: (before, path) for name, (_good, before, path) in best.items()}
+    _brought = themes[0], folders, icons
+    return icons
+
+
+@functools.cache
+def _ours(name: str, themes: tuple[str, ...]) -> bool:
+    """Does the system have a drawing with this name in one of these themes?"""
+    return any(os.path.lexists(f"{folder}{name}.svg") for theme in themes for folder in _in_usr(theme))
+
+
+@functools.cache
+def _in_usr(theme: str) -> list[str]:
+    return glob.glob(f"/usr/share/icons/{theme}/*/*/")
 
 
 def icon(name: str | Path) -> QIcon:
-    """The icon that a program asks for (Icon= in its .desktop file): a name from the icon theme, or a file. Empty when there is
-    none. The window waits for it: that takes a few milliseconds, and the limit is short."""
-    name = str(name)
+    """The icon that a program asks for (Icon= in its .desktop file): a name in the icon theme, or a file. Empty: there is none."""
+    name = path = str(name)
     if "/" not in name:
-        return QIcon.fromTheme(name) if name else QIcon()
-    if os.path.abspath(name).startswith("/usr/"):   # (our own)
-        return QIcon(name)
-    stamp = _stamp(name)
-    if name not in _icons or _icons[name][0] != stamp:
-        _icons[name] = stamp, QIcon(QPixmap.fromImage(read(name, 256, 256, ICON, drawings=True, limit=3)))
-    return _icons[name][1]
+        apps = _from_apps()
+        # The theme also takes it without the extension, and then part after part without what stands behind a dash.
+        plain = re.sub(r"\.(svgz?|png|xpm)$", "", name)
+        for one in (name, *(plain.rsplit("-", n)[0] for n in range(plain.count("-") + 1))):
+            if one in apps and not _ours(one, apps[one][0]):
+                path = apps[one][1]
+                break
+            if QIcon.hasThemeIcon(one):
+                return QIcon.fromTheme(one)
+        else:
+            return QIcon()
+    if os.path.abspath(path).startswith("/usr/"):   # (our own)
+        return QIcon(path)
+    stamp = _stamp(path)
+    if stamp is None:
+        return QIcon()
+    if path not in _icons or _icons[path][0] != stamp:
+        _icons[path] = stamp, QIcon(_Icon(path))
+    return _icons[path][1]

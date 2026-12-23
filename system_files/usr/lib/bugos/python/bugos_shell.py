@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import bugos_pictures
 import bugos_ui  # DONKER via de module lezen: maak_app zet hem pas als de app start
 from bugos_base import platte_tip, visible_name
 from bugos_pages import ZIJBALK_FOLDED, Zijbalk, Zoekveld, logo_icoon, sectie
@@ -243,7 +244,7 @@ class Rij(QFrame):
             ic = naam
         else:
             naam = naam[5:] if naam.startswith("lijn:") else naam
-            ic = lijn_icoon(naam, "tekst2", 22, gekozen=None) if naam in LIJN else QIcon.fromTheme(naam)
+            ic = lijn_icoon(naam, "tekst2", 22, gekozen=None) if naam in LIJN else bugos_pictures.icon(naam)
         # Via zet_label_icoon: bij een wissel van licht/donker tekent bugos_ui het opnieuw (A-03).
         bugos_ui.zet_label_icoon(self.icoon, ic, 22)
 

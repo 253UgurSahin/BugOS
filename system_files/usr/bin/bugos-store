@@ -86,8 +86,8 @@ def icoon_voor(app_id: str) -> QIcon:
         if pad.startswith("/") and Path(pad).is_file():
             return bugos_pictures.icon(pad)
         naam = (entry.get("direct") or entry.get("builtin") or entry.get("java") or {}).get("icon", "")
-        if naam and QIcon.hasThemeIcon(naam):
-            return QIcon.fromTheme(naam)
+        if icon := bugos_pictures.icon(naam):
+            return icon
     return _app_icoon(app_id)
 
 
@@ -662,9 +662,7 @@ def flathub_icoon(e: dict, maat: int) -> QPixmap:
             bestand = map_ / f"{e['id']}{ext}"
             if bestand.is_file():
                 return bugos_pictures.icon(bestand).pixmap(QSize(maat, maat))
-    if QIcon.hasThemeIcon(e["id"]):
-        return QIcon.fromTheme(e["id"]).pixmap(QSize(maat, maat))
-    return QPixmap()
+    return bugos_pictures.icon(e["id"]).pixmap(QSize(maat, maat))
 
 
 def plaatje_voor(e: dict, maat: int) -> QWidget:
@@ -2104,9 +2102,9 @@ class AppPagina(QWidget):
             self.plaatje.setFixedSize(100, 100)
         elif entry is not None:
             self.plaatje = plaatje_voor(entry, 96)
-        elif icoon_naam and QIcon.hasThemeIcon(icoon_naam):
+        elif icon := bugos_pictures.icon(icoon_naam):
             self.plaatje = QLabel()
-            self.plaatje.setPixmap(QIcon.fromTheme(icoon_naam).pixmap(QSize(96, 96)))
+            self.plaatje.setPixmap(icon.pixmap(QSize(96, 96)))
             self.plaatje.setFixedSize(100, 100)
         else:
             self.plaatje = IcoonChip("lijn:apps", "neutraal", maat=96, vol=False)
@@ -5754,7 +5752,7 @@ class Winkel(Venster):
                 return None
             naam, icoon_naam, _hidden = desktop_info(pad)
             app = {"id": target.app_id, "naam": naam, "nl": "", "en": "", "builtin_desktop": True}
-            icoon_ = QIcon.fromTheme(icoon_naam) if icoon_naam and QIcon.hasThemeIcon(icoon_naam) else "lijn:apps"
+            icoon_ = bugos_pictures.icon(icoon_naam) or "lijn:apps"
             uitleg_ = target.text() or t("Zit in BugOS", "Part of BugOS")
         else:
             pick = next((a for a in self.cat["apps"] if a["id"].lower() == target.app_id.lower()), None)

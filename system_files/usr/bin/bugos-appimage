@@ -46,6 +46,7 @@ def venster(pad: Path) -> int:
     import bugos_pictures
     from bugos_ui import Banner, Kaart, Knop, TitleBar, icoon, label, maak_app, start, t, uitvoeren, zet_label_icoon
     from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtGui import QIcon, QPixmap
     from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
     class Venster(QWidget):
@@ -110,8 +111,9 @@ def venster(pad: Path) -> int:
                 # happens once you choose Install or Just open. Without unsquashfs: the file name and a generic icon.
                 info = ai.lees_info(self.pad)
                 naam = info["naam"]
-                own = bugos_pictures.icon(info["icoon"]) if info.get("icoon") else None   # nu laden: de map gaat zo weg
-                zet_label_icoon(self.icoon, own or icoon("lijn:doos"), 56)
+                # The icon is read now: the folder that it is in goes away.
+                own = bugos_pictures.read(info["icoon"], 256, 256, bugos_pictures.ICON, drawings=True, limit=3) if info.get("icoon") else None
+                zet_label_icoon(self.icoon, own and QIcon(QPixmap.fromImage(own)) or icoon("lijn:doos"), 56)
                 if info.get("tijdelijk"):
                     shutil.rmtree(info["tijdelijk"], ignore_errors=True)
                 self.naam = naam

@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/lib/bugos/python")
 
 import bugos_hardware as bh  # noqa: E402
+import bugos_picture_reader  # noqa: E402
 import bugos_tasks as bt  # noqa: E402
 from bugos_base import kwin_script  # noqa: E402
 from bugos_tasks_ui import (  # noqa: E402
@@ -1232,6 +1233,7 @@ class Taakbeheer(AdvancedPages, Venster):
 
 def main() -> int:
     app = maak_app("bugos-task-manager", "bugos-task-manager", sys.argv, een_keer=True)   # (U208)
+    bugos_picture_reader.prepare()   # for the icons of the apps, in a moment
     venster = Taakbeheer()
     venster.tweede_start(sys.argv[1:])
     code = uitvoeren(app, venster)

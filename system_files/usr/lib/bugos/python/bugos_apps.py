@@ -202,9 +202,8 @@ def app_icoon(app_id: str):
             bestand = map_ / f"{app_id}{ext}"
             if bestand.is_file():
                 return bugos_pictures.icon(bestand)
-    if QIcon.hasThemeIcon(app_id):
-        return QIcon.fromTheme(app_id)
-    return QIcon.fromTheme(THEMA_NAMEN.get(app_id, app_id), QIcon.fromTheme("application-x-executable"))
+    return (bugos_pictures.icon(app_id) or bugos_pictures.icon(THEMA_NAMEN.get(app_id, ""))
+            or QIcon.fromTheme("application-x-executable"))
 
 
 # ---------------------------------------------------------------- Advanced options: Terminate, Repair, Reset

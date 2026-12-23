@@ -24,7 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 PY = ROOT / "system_files/usr/lib/bugos/python"
 TMP = Path(tempfile.mkdtemp(prefix="bugos-pictures-test-"))
-os.environ.update(HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / ".config"))
+os.environ.update(HOME=str(TMP), XDG_CONFIG_HOME=str(TMP / ".config"), XDG_DATA_DIRS=f"{TMP}/apps:/usr/share")
 sys.path.insert(0, str(PY))
 
 import bugos_files_kolommen as columns  # noqa: E402
@@ -385,36 +385,110 @@ broken.close()
 icon = bp.icon(put("icon.svg", hostile.svg(1)))
 red = icon.pixmap(QSize(64, 64)).toImage()
 check(red.size() == QSize(64, 64) and red.pixelColor(10, 10) == QColor("red") and red.pixelColor(60, 60).alpha() == 0, "the icon of a program can be a drawing")
-check(bp.icon(TMP / "icon.svg") is icon and not bp.icon(photo).isNull(), "that is drawn once; or a picture")
-none = {n: i for n in ("", str(TMP / "nothing.svg"), "no/path.png", str(TMP / "pdf.jpg"), str(TMP / "pipe.png"), f"{TMP}/no\0icon", "no-such-icon") if not (i := bp.icon(n)).isNull()}
-way_around = f"/usr/..{TMP / 'slow-icon.svg'}"
-check(not none and isinstance(bp.icon("folder"), QIcon), f"no icon when there is none ({none})")
-put("slow-icon.svg", hostile.svg())
-(got, took), (again, took_2) = timed(lambda: bp.icon(TMP / "slow-icon.svg")), timed(lambda: bp.icon(way_around))
+check(bp.icon(TMP / "icon.svg") is icon and not bp.icon(photo).pixmap(48, 48).isNull(), "that is there once; or a picture")
+chosen, off = (icon.pixmap(QSize(64, 64), 1.0, mode).toImage().pixelColor(10, 10) for mode in (QIcon.Mode.Selected, QIcon.Mode.Disabled))
+check(chosen == QColor("red") and off.red() == off.green() == off.blue() and 100 < off.alpha() < 155,
+      f"on a chosen row it has its own colours (Qt puts the accent colour over it), and it fades when it is off ({chosen.name()}, {off.getRgb()})")
+none = [n for n in ("", str(TMP / "nothing.svg"), "no/path.png", "no-such-icon", "no\0icon", f"{TMP}/no\0icon") if not bp.icon(n).isNull()]
+none += [n for n in ("pdf.jpg", "pipe.png") if not bp.icon(TMP / n).pixmap(48, 48).isNull()]
+check(not none, f"no icon when there is none ({none})")
+way_around = f"/usr/..{put('slow-icon.svg', hostile.svg())}"
+(got, took), (again, took_2) = (timed(lambda: bp.icon(n).pixmap(48, 48)) for n in (TMP / "slow-icon.svg", way_around))   # noqa: B023
 check(got.isNull() and again.isNull() and took < 8 and took_2 < 0.5, f"and one that never ends is given up, once ({took:.1f}, {took_2:.1f} s)")
+
+# An app brings its icon along, in a folder that belongs to the icon theme (a Flatpak has one). KDE finds it there, or Qt where there
+# is no KDE; a program that lets them read it stands still for ever, so this is another one. The system has its own icons, in blue.
+APPS, SYSTEM = TMP / "apps", TMP / "system"
+for theme, more in (("BugOS", "Inherits=hicolor\n"), ("hicolor", "")):
+    (SYSTEM / "icons" / theme).mkdir(parents=True)
+    (SYSTEM / "icons" / theme / "index.theme").write_text(f"[Icon Theme]\nName={theme}\n{more}Directories=scalable/apps,apps/scalable\n" + "".join(
+        f"[{place}]\nType=Scalable\nSize=48\nMinSize=8\nMaxSize=512\n" for place in ("scalable/apps", "apps/scalable")))
+red = hostile.svg(1)
+
+
+def bring(path: str, data: bytes = red) -> None:
+    (APPS / path).parent.mkdir(parents=True, exist_ok=True)
+    (APPS / path).write_bytes(data)
+
+
+for name in ("folder", "application-x-executable"):
+    bring(f"../system/icons/BugOS/apps/scalable/{name}.svg", red.replace(b"red", b"blue"))
+for name in ("org.x.good", "org.x.b-c", "folder"):
+    bring(f"icons/hicolor/scalable/apps/{name}.svg")
+bring("icons/hicolor/scalable/apps/org.x.evil.svg", hostile.svg())
+bring("icons/BugOS/apps/scalable/org.x.other.svg")
+bring("pixmaps/org.x.loose.svg")
+for side in (16, 128):
+    bring(f"icons/hicolor/{side}x{side}/apps/org.x.sizes.png", b"")
+    QImage(photo).scaled(side, side).save(str(APPS / f"icons/hicolor/{side}x{side}/apps/org.x.sizes.png"))
+BY_NAME = '''
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+import bugos_pictures as bp
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+kde = QIcon.themeName() == "BugOS"
+if not kde:
+    QIcon.setThemeSearchPaths([f"{folder}/icons" for folder in sys.argv[2:4]])
+    QIcon.setThemeName("BugOS")
+    bp._in_usr = lambda theme: [f"{sys.argv[3]}/icons/{theme}/apps/scalable/"]
+for name in sys.argv[4:]:
+    start = time.monotonic()
+    image = bp.icon(name).pixmap(96, 96).toImage()
+    print(json.dumps([name, [image.width(), image.pixelColor(20, 20).name() if image.width() > 20 else ""], time.monotonic() - start]), flush=True)
+    if kde and name == "org.x.good":   # in every state it looks as KDE draws it
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Disabled):
+            two = [i.pixmap(QSize(96, 96), 1.0, mode).toImage() for i in (bp.icon(name), QIcon.fromTheme(name))]
+            rows = [[image.pixelColor(x, 20).getRgb()[3 if mode == QIcon.Mode.Disabled else 0:] for x in range(96)] for image in two]   # (its grey is darker)
+            print(json.dumps([mode.name, max(abs(a - b) for ours, its in zip(*rows) for a, b in zip(ours, its)), 0]), flush=True)
+'''
+GOOD = ("org.x.good", "org.x.good.svg", "org.x.good.png", "org.x.good-symbolic", "org.x.good-not-here.png", "org.x.b-c", "org.x.b-c-d", "org.x.loose")
+EVIL = ("org.x.evil", "org.x.evil.svg", "org.x.evil-symbolic")
+OTHERS = ("org.x.other", "org.x.sizes", "folder", "folder-not-here", "application-x-executable", "org.x.nothing", "org-x")
+try:
+    said = subprocess.run([sys.executable, "-c", BY_NAME, str(PY), str(APPS), str(SYSTEM), *GOOD, *OTHERS, *EVIL], stdout=subprocess.PIPE, timeout=40,
+                          env=os.environ | {"QT_QPA_PLATFORMTHEME": "kde", "XDG_CURRENT_DESKTOP": "KDE"}).stdout
+except subprocess.TimeoutExpired as e:
+    said = e.stdout or b""
+looks = {name: (look, took) for name, look, took in map(json.loads, said.splitlines())}
+RED = [96, "#ff0000"]
+wrong = {name: looks.get(name) for name in (*GOOD, "org.x.other") if looks.get(name, "")[0] != RED}
+check(not wrong, f"the icon of an app has a name too, as the icon theme does it: without the extension, or without what stands behind a dash ({wrong})")
+wrong = {mode: looks[mode][0] for mode in ("Normal", "Selected", "Disabled") if mode in looks and looks[mode][0] > 4}
+check(not wrong, f"and it looks as KDE draws it, also on a chosen row and when it is off ({wrong or ('Disabled' in looks or 'no KDE here')})")
+wrong = {name: looks.get(name) for name in EVIL if name not in looks or looks[name][0] != looks["application-x-executable"][0] or looks[name][1] > 8}
+check(not wrong, f"one that never ends does not stop the window: it looks like any program ({wrong or looks['org.x.evil']})")
+wrong = {name: looks.get(name) for name in ("folder", "folder-not-here") if looks.get(name, [RED])[0][1] in ("", "#ff0000")}
+check(not wrong and looks["org.x.sizes"][0][0] == 96 and looks["org.x.nothing"][0] == looks["org-x"][0] == [0, ""],
+      f"what the system has stays its own, one of many sizes is large enough, and no name is no icon ({wrong}, {looks.get('org.x.sizes')}, {looks.get('org-x')})")
+early, now = bp.icon("org.x.new").isNull(), []
+for colour in (b"red", b"lime"):
+    bring("icons/hicolor/64x64/apps/org.x.new.svg", red.replace(b"red", colour))
+    now.append(bp.icon("org.x.new").pixmap(48, 48).toImage().pixelColor(10, 10).name())
+check(early and now == ["#ff0000", "#00ff00"], f"an app that is new, or was updated, has its own icon at once ({early}, {now})")
 
 
 # ---------------------------------------------------------------------------------- no program of ours reads a picture in another way
 READS = {"QImageReader", "QMovie", "QSvgRenderer", "QSvgWidget", "loadFromData", "fromData", "addFile"}
 PICTURE = {"QPixmap", "QImage", "QIcon", "QBitmap", "QSize"}
 MADE = PICTURE | {"size", "iconSize", "toSize", "scaled", "copy", "transformed", "convertToFormat", "fromImage", "toImage", "pixmap", "grab"}
-# These read what we made ourselves, or a name that is never the path of a file from outside (fromTheme() reads that too).
+# These read what we made ourselves, or a name of our own or of KDE's (fromTheme() reads the icons of apps too, and a path).
 OURS = {
     "bin/bugos-knip": ["QImage(str(folder / 'scherm.png'))"],                 # the screen, just now
     "bin/bugos-muziek": ["QImage.fromData(cover)"],                           # small_cover() made it
     "bin/bugos-settings": ["QIcon.fromTheme(c.icon)"],                        # KDE's own pages
     "bin/bugos-videos": ["QPixmap(jpg)"],                                     # the program that makes the previews wrote it
-    "lib/bugos/python/bugos_apps.py": ["QIcon.fromTheme(THEMA_NAMEN.get(app_id, app_id), QIcon.fromTheme('application-x-executable'))"],
     "lib/bugos/python/bugos_pages.py": ["QIcon(str(pad))", "QImageReader(pad)", "QPixmap(achtergrond_pad())"],   # our logo and background
     "lib/bugos/python/bugos_picture_reader.py": ["QImageReader(path)"],                                          # with its limits
-    "lib/bugos/python/bugos_pictures.py": ["QIcon(name)", "QIcon.fromTheme(name)"],
+    "lib/bugos/python/bugos_pictures.py": ["QIcon(path)", "QIcon.fromTheme(one)"],                               # icon()
     "lib/bugos/python/bugos_settings_advanced.py": ["QIcon.fromTheme(m.icon)"],                                  # KDE's own pages
     "lib/bugos/python/bugos_settings_scherm.py":                                                                 # our backgrounds
         ["QPixmap(str(Path(pad) / 'contents' / 'screenshot.jpg') if Path(pad).is_dir() else pad)"],
-    "lib/bugos/python/bugos_shell.py": ["QIcon.fromTheme(naam)"],
     "lib/bugos/python/bugos_ui.py": ["QIcon.fromTheme(icon_name, QIcon.fromTheme('bugos-logo', QIcon('/usr/share/bugos/logo.svg')))",
-                                     "QIcon.fromTheme(naam)", "QSvgRenderer(QByteArray(svg.encode()))"],         # our line icons
-    "lib/bugos/python/bugos_widgets.py": ["QIcon.fromTheme(icoon)", "QIcon.fromTheme(icoon, QIcon.fromTheme('application-x-executable'))"],
+                                     "QSvgRenderer(QByteArray(svg.encode()))"],                                  # our line icons
+    "lib/bugos/python/bugos_widgets.py": ["QIcon.fromTheme(icoon)"],                                             # the sign of a Banner
 }
 
 
@@ -436,7 +510,6 @@ def ways(tree: ast.Module, made_by: set[str]) -> list[tuple[int, str]]:
         nodes = list(ast.walk(part))
         calls = [n for n in nodes if isinstance(n, ast.Call) and n.args]
         pictures = {n.arg for n in nodes if isinstance(n, ast.arg) and n.annotation is not None and last_name(n.annotation) in PICTURE}
-        names = {ast.unparse(c.args[0]) for c in calls if last_name(c.func) == "hasThemeIcon"}
 
         def is_picture(node: ast.AST) -> bool:
             if isinstance(node, ast.IfExp):
@@ -456,7 +529,7 @@ def ways(tree: ast.Module, made_by: set[str]) -> list[tuple[int, str]]:
             if not is_picture(first) and (
                     name in READS or name in PICTURE and name != "QSize" and len(c.args) == 1 or name == "setPixmap" and text
                     or name == "load" and isinstance(c.func, ast.Attribute) and last_name(c.func.value) in pictures
-                    or name == "fromTheme" and not isinstance(first, ast.Constant) and ast.unparse(first) not in names):
+                    or name == "fromTheme" and not isinstance(first, ast.Constant)):
                 found.append((c.lineno, ast.unparse(c)))
     return found
 
@@ -468,7 +541,7 @@ def one(self, path, data, label, app):
     return QIcon(path if path else a)
 class Two:
     def three(self, pix: QPixmap, size: QSize, path):
-        if QIcon.hasThemeIcon(path): QIcon.fromTheme(path)
+        QIcon.fromTheme("folder")
         c = pix.scaled(9, 9); QPixmap(c); QPixmap(size * 2.0); QIcon(four(path)); QPixmap(40, 40); QIcon("/usr/share/x.svg"); json.load(path); QImage(); label.setPixmap(c)
 def four(path) -> QPixmap: ...
 '''), MADE | {"four"})
