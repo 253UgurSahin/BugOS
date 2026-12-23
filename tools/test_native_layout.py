@@ -151,30 +151,34 @@ def omgeving(thuis: Path) -> dict:
 # ===================================================================== schermtest (in een eigen proces) ===
 
 TASKS_NARROW = (1000, 700)   # Task Manager in a small window (review of the restyle)
-HALF_SCHERM = 640   # Instellingen naast een ander venster (Windows-toets + pijl links): de helft van 1280 px (B-02)
+HALF_SCHERM = 640   # an app next to another window (Windows-toets + pijl links): de helft van 1280 px (B-02)
 SETTINGS_WHOLE = 640   # the narrowest window of Settings with its whole sidebar, at normal letters (B669)
+NAMES_LEAST = 110   # Task Manager: the column of names is never narrower than this, at normal letters (B673)
+# How large the letters are: BugOS's own Large text (12 points instead of 10), and the most that BugOS follows.
+LETTERS = {"--large": 1.2, "--groot": 1.5}
 
 
-def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = False, tasks_narrow: bool = False) -> int:
+def pas(schaal: str, letters: float = 1.0, teksten: bool = False, smal: bool = False, tasks_narrow: bool = False) -> int:
     """Bouw elke app op een scherm van 1280 x 800 bij deze schaal en druk af wat niet past ('PAS app staat wat').
-    groot: met 'Grote letters' (1,5x). teksten: druk in plaats daarvan elke zichtbare tekst af ('TEKST app staat x').
-    smal: alleen Instellingen, op de helft van het scherm (640 px breed), zoals na Windows-toets + pijl links (B-02).
-    De VM-test zag toen op Energie, Scherm, Uiterlijk en Geluid een balk om opzij te schuiven en afgeknipte knoppen;
-    de gewone ronde zag dat niet, want daar is het venster 1120 px breed. With groot also in the narrowest window that
-    shows the whole sidebar (B669).
+    letters: see LETTERS. teksten: druk in plaats daarvan elke zichtbare tekst af ('TEKST app staat x').
+    smal: op de helft van het scherm (640 px breed), zoals na Windows-toets + pijl links (B-02). De VM-test zag toen
+    bij Instellingen op Energie, Scherm, Uiterlijk en Geluid een balk om opzij te schuiven en afgeknipte knoppen; de
+    gewone ronde zag dat niet, want daar is het venster 1120 px breed. Settings with larger letters also in the narrowest
+    window that shows the whole sidebar (B669).
     tasks_narrow: only Task Manager, its window 1000 x 700 (review of the restyle: with large letters, or in Dutch,
     the Users, Performance and Services pages slid sideways there, while 1280 x 800 fitted)."""
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import (
-        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QLineEdit, QPushButton, QStyle,
-        QStyleOptionFrame, QToolButton, QWidget,
+        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QLayout, QLineEdit, QPushButton,
+        QStyle, QStyleOptionFrame, QToolButton, QWidget,
     )
 
     import bugos_ui
+    from bugos_titlebar import TitleLabel
 
     echt_maak = bugos_ui.maak_app
-    if groot:
-        bugos_ui.letter_schaal = lambda _f: 1.5     # zoals KDE 'Grote letters' (12 punten in plaats van 10)
+    if letters != 1.0:
+        bugos_ui.letter_schaal = lambda _f: letters
 
     def maak_een(*a, **k):
         """Eén QApplication voor alle apps in dit proces."""
@@ -211,8 +215,14 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
                 # Task Manager's tables never slide sideways: columns step aside instead (review of the restyle).
                 if w.horizontalScrollBar().maximum() > 1:
                     fout.append(f"table slides sideways {w.horizontalScrollBar().maximum()} px ({w.accessibleName()})")
+                # A stretched column gets what the others leave: with too little room for all, only a few letters.
+                names = w.header().sectionSize(0) if hasattr(w, "header") else 1 << 20
+                if names < bugos_ui.px(NAMES_LEAST):
+                    fout.append(f"names cut off: {names} px for that column ({w.accessibleName()})")
             elif app_naam == "tasks" and isinstance(w, QLabel) and w.text() and not w.wordWrap() \
+                    and not isinstance(w, TitleLabel) \
                     and (w.pixmap() is None or w.pixmap().isNull()) and w.sizeHint().width() > w.width() + 1:
+                # (The name in the title bar shortens itself with '…', or steps aside.)
                 fout.append(f"text cut off {w.text()[:40]!r} {w.width()}<{w.sizeHint().width()}")
             elif isinstance(w, QLabel) and w.text() and w.wordWrap() and (w.pixmap() is None or w.pixmap().isNull()):
                 if w.heightForWidth(w.width()) > w.height() + 1:
@@ -247,15 +257,22 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
         for f in fout:
             meldingen.append(f"PAS {app_naam} {staat} {f}")
 
+    def zet_breed(venster: QWidget, breed: int) -> None:
+        """Zoals KWin het venster tegen de linkerkant zet: zo hoog als er vrij is. KWin houdt zich daarbij niet aan de
+        kleinste maat van het venster (or of its layout), dus die zetten we hier ook opzij."""
+        venster.setMinimumSize(0, 0)
+        if venster.layout() is not None:
+            venster.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        scherm = venster.screen() or QApplication.primaryScreen()
+        venster.resize(breed, scherm.geometry().height() - TAAKBALK_ECHT - TITELBALK_ECHT)
+        wacht(200)
+
     def staten(app_naam: str, venster: QWidget, g: dict) -> None:
+        if smal:
+            zet_breed(venster, HALF_SCHERM)
         if app_naam == "settings" and smal:
-            # Zoals KWin het venster tegen de linkerkant zet: de helft van het scherm breed, zo hoog als er vrij is.
-            # KWin houdt zich daarbij niet aan de kleinste maat van het venster, dus die zetten we hier ook opzij.
-            venster.setMinimumSize(0, 0)
-            scherm = venster.screen() or QApplication.primaryScreen()
             for breed in sorted({HALF_SCHERM, bugos_ui.px(SETTINGS_WHOLE)}):
-                venster.resize(breed, scherm.geometry().height() - TAAKBALK_ECHT - TITELBALK_ECHT)
-                wacht(200)
+                zet_breed(venster, breed)
                 for klasse in g["PAGINAS"]:
                     venster.ga_naar(klasse.sleutel)
                     kijk(app_naam, f"{klasse.sleutel}@{breed}", venster)
@@ -349,8 +366,6 @@ def pas(schaal: str, groot: bool = False, teksten: bool = False, smal: bool = Fa
             "backup": "bugos-backup", "switch": "bugos-switch", "tasks": "bugos-task-manager", "files": "bugos-files"}
     if teksten:
         APPS = {k: APPS[k] for k in ("settings", "tasks")}
-    if smal:
-        APPS = {"settings": APPS["settings"]}
     if tasks_narrow:
         APPS = {"tasks": APPS["tasks"]}
     echt_uitvoeren = bugos_ui.uitvoeren
@@ -409,13 +424,14 @@ def kind(schaal: str, *extra: str, taal: str = "en_US.UTF-8") -> list[str]:
 
 def schermtest() -> list[tuple[str, list[str], list[str]]]:
     """Elke schaal, en 100 % met grote letters: (naam, problemen, klaar-gemelde apps).
-    Daarna Instellingen op een half scherm (640 px, B-02), in het Nederlands (zoals de VM-test, en de Nederlandse
-    woorden zijn vaak langer) en in het Engels, also with Large text (B669)."""
+    Daarna elke app op een half scherm (640 px, B-02), in het Nederlands (zoals de VM-test, en de Nederlandse woorden
+    zijn vaak langer) en in het Engels, also with Large text and with the largest letters: some parts step aside only
+    with the largest, and were cut off with Large text (B669, B671, B673)."""
     uit = []
     rondes = [(s, (), s, "en_US.UTF-8") for s in SCALES] + [("1", ("--groot",), "1 grote letters", "en_US.UTF-8")]
     rondes += [("1", (), "1 nl", "nl_NL.UTF-8")]   # every app with the longer Dutch words
-    rondes += [("1", ("--smal", *large), f"1 half scherm {taal[:2]}{' large text' if large else ''}", taal)
-               for large in ((), ("--groot",)) for taal in ("nl_NL.UTF-8", "en_US.UTF-8")]
+    rondes += [("1", ("--smal", *large), " ".join(("1 half scherm", taal[:2], *large)), taal)
+               for large in ((), ("--large",), ("--groot",)) for taal in ("nl_NL.UTF-8", "en_US.UTF-8")]
     # Task Manager at 1000 x 700: with large letters in English and Dutch, and with normal letters in Dutch (longer
     # words). Large letters and a narrow window together made the Users page slide sideways.
     rondes += [("1", ("--tasks-narrow", "--groot"), "1 tasks 1000x700 large letters en", "en_US.UTF-8"),
@@ -429,8 +445,8 @@ def schermtest() -> list[tuple[str, list[str], list[str]]]:
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "--pas":
-    sys.exit(pas(sys.argv[2], groot="--groot" in sys.argv, teksten="--teksten" in sys.argv, smal="--smal" in sys.argv,
-                 tasks_narrow="--tasks-narrow" in sys.argv))
+    sys.exit(pas(sys.argv[2], letters=next((n for word, n in LETTERS.items() if word in sys.argv), 1.0),
+                 teksten="--teksten" in sys.argv, smal="--smal" in sys.argv, tasks_narrow="--tasks-narrow" in sys.argv))
 
 
 # ============================================================================================ in dit proces ===
@@ -1225,9 +1241,9 @@ verwerk()
 
 # ------------------------------------------------------------------------- past elk venster? (T-FIT) ---
 for _naam, _problemen, _klaar in schermtest():
-    # De ronde 'half scherm' bouwt alleen Instellingen (B-02), the 'tasks' rounds only Task Manager; the others all
-    # seven apps (Troubleshoot, once its own app, is a page of Settings).
-    klopt(len(_klaar) == (1 if "half" in _naam or "tasks" in _naam else 7),
+    # The 'tasks' rounds build only Task Manager; the others all seven apps (Troubleshoot, once its own app, is a page
+    # of Settings).
+    klopt(len(_klaar) == (1 if "tasks" in _naam else 7),
           f"T-FIT {_naam}: alle apps van deze ronde zijn gebouwd en bekeken ({', '.join(_klaar)})")
     _echt = []
     for _p in _problemen:

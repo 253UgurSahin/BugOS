@@ -813,8 +813,8 @@ def kies_in_backup(ouder, bron: Path) -> Path | None:
 
 def venster() -> int:
     from bugos_ui import (
-        K, Banner, Chip, IcoonChip, Knop, SchijfKiezer, TitleBar, Voortgang, label, lijn, maak_app,
-        pagina, raster, schijf_info, schuifbaar, sectie, start, uitvoeren,
+        K, Banner, Chip, IcoonChip, Knop, Plooi, SchijfKiezer, TitleBar, Voortgang, label, lijn, maak_app,
+        pagina, schijf_info, schuifbaar, sectie, start, uitvoeren,
     )
     import re
     import threading
@@ -822,7 +822,7 @@ def venster() -> int:
 
     from PySide6.QtCore import QProcess, Qt, QThread, QTimer, Signal
     from PySide6.QtWidgets import (
-        QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QStackedWidget, QVBoxLayout, QWidget,
+        QBoxLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QStackedWidget, QVBoxLayout, QWidget,
     )
 
     class Teller(QThread):
@@ -848,12 +848,12 @@ def venster() -> int:
             self.klaar.emit(past, nodig, vrij)
 
     def wat_mee_gaat() -> QWidget:
-        """Zes kleine kaartjes: deze mappen gaan mee in de back-up."""
+        """Six small cards: these folders are in the backup. Three on a row, two when that does not fit (Plooi)."""
         namen = [("lijn:document", t("Documenten", "Documents")), ("lijn:foto", t("Afbeeldingen", "Pictures")),
                  ("lijn:muziek", t("Muziek", "Music")), ("lijn:film", t("Video's", "Videos")),
                  ("lijn:computer", t("Bureaublad", "Desktop")), ("lijn:download", t("Downloads", "Downloads"))]
-        w, g = raster(3, 10)
-        for i, (ic, naam) in enumerate(namen):
+        kaarten = []
+        for ic, naam in namen:
             kaart = QFrame()
             kaart.setProperty("kaart", True)
             r = QHBoxLayout(kaart)
@@ -861,10 +861,8 @@ def venster() -> int:
             r.setSpacing(10)
             r.addWidget(IcoonChip(ic, "neutraal", 32, vol=False))
             r.addWidget(label(naam, "kop3", wrap=False), 1)
-            g.addWidget(kaart, i // 3, i % 3)
-        for k in range(3):
-            g.setColumnStretch(k, 1)
-        return w
+            kaarten.append(kaart)
+        return Plooi(kaarten, 3, ruimte=10)
 
     def gb_tekst(n: float) -> str:
         """Bytes as '3,2 GB' or '450 MB' (with a decimal comma in Dutch)."""
@@ -1076,20 +1074,26 @@ def venster() -> int:
 
             self.melding.zet = zet_melding
             lay.addStretch(1)
-            rij = QHBoxLayout()
             self.terugzetten = Knop(t("Terugzetten", "Restore"), "rand", "lijn:terug", groot=True)
             # D-12: niet alleen alles of niets: ook één bestand of map uit de back-up.
             self.een_terug = Knop(t("Eén bestand of map terugzetten", "Restore one file or folder"), "stil",
                                   "lijn:document")
             self.maak = Knop(t("Maak back-up", "Make backup"), "hoofd", "lijn:opslag", groot=True)
-            rij.addWidget(self.terugzetten)
-            rij.addWidget(self.een_terug)
-            rij.addStretch(1)
-            rij.addWidget(self.maak)
-            # Onder het schuifvlak, niet erin: de knoppen blijven altijd in beeld, ook bij 150 % met een melding (R03).
-            rij.setContentsMargins(40, 12, 40, 20)
+            # Under the scroll area, not in it: the buttons always stay in view, also at 150 % with a message (R03).
+            # Restore on the left and the main button on the right; under each other when they do not fit (fit_buttons).
             self.knoppen_rij = QWidget()
-            self.knoppen_rij.setLayout(rij)
+            self.restore_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+            for knop in (self.terugzetten, self.een_terug):
+                self.restore_row.addWidget(knop, 0, Qt.AlignmentFlag.AlignLeft)
+            self.restore_row.addStretch(1)
+            main_button = QHBoxLayout()
+            main_button.addStretch(1)
+            main_button.addWidget(self.maak)
+            self.button_rows = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.knoppen_rij)
+            self.button_rows.setContentsMargins(40, 12, 40, 20)
+            self.button_rows.setSpacing(10)
+            for part in (self.restore_row, main_button):
+                self.button_rows.addLayout(part)
             buiten.addWidget(self.knoppen_rij)
 
             self.wachtrij: list[list[str]] = []
@@ -1114,6 +1118,20 @@ def venster() -> int:
             self.timer.start(3000)
             self.ververs_schijven()
             self.kiezer.setFocus()
+
+        def resizeEvent(self, e) -> None:  # noqa: N802
+            super().resizeEvent(e)
+            self.fit_buttons()
+
+        def fit_buttons(self) -> None:
+            """In half of a laptop's screen the main button gets a line of its own. With very large letters the other two
+            go under each other as well."""
+            across, down = QBoxLayout.Direction.LeftToRight, QBoxLayout.Direction.TopToBottom
+            m = self.button_rows.contentsMargins()
+            room, gap = self.width() - m.left() - m.right(), self.button_rows.spacing()
+            restore = self.terugzetten.sizeHint().width() + gap + self.een_terug.sizeHint().width()
+            self.restore_row.setDirection(across if restore <= room else down)
+            self.button_rows.setDirection(across if restore + gap + self.maak.sizeHint().width() <= room else down)
 
         def gekozen(self) -> Path | None:
             g = self.kiezer.gekozen()
