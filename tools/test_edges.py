@@ -204,7 +204,8 @@ import builtins  # noqa: E402
 import symtable  # noqa: E402
 import warnings  # noqa: E402
 
-_given = set(dir(builtins)) | {"__file__", "__path__"}
+# Python 3.14, that of the image, uses __conditional_annotations__ of its own for a variable with a type under an 'if' or in a loop.
+_given = set(dir(builtins)) | {"__file__", "__path__", "__conditional_annotations__"}
 
 
 def _scopes(scope) -> list:
