@@ -37,3 +37,14 @@ BugOS has to feel like a production OS (Windows 11, macOS, Fedora, Bazzite), not
   reason. Every such dependency is listed in one place in code and a test checks that each one is shown.
 - New features carry a "Beta" label (page title or row) until they are proven on real hardware; remove the label only
   when the owner confirms it works.
+
+## What's new: the update log of the OS
+
+The list in Settings > Updates ("What's new in your version", "What's in the update") is for the person who uses
+BugOS. It is made from the commit subjects by `build_files/changes.py`.
+
+- Only changes to the OS are listed. A website fix is not an OS fix and never appears there. Put website work in its
+  own commit, apart from changes to the OS, so that it stays out.
+- No codes: no bug numbers (`B746`), commit hashes, `fix(...)` prefixes, file names or function names. A number is
+  only allowed in the `fix(B746):` prefix of a commit, which the list leaves out.
+- Simple text: one short sentence that says what the user notices, in everyday words.
