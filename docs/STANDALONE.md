@@ -213,6 +213,13 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   thema, getekend met QtQuick.Shapes; vervagen en ronde foto's met QtQuick.Effects (allebei uit Qt Quick zelf). Kan de
   computer dat vervagen niet tekenen, dan blijft de gewone achtergrond. Same style as the lock screen. Het thema volgt de afspraken uit de broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel,
   SessionModel). Test: `tools/test_sddm_thema.py`.
+- **Accessibility (beta)**: a button at the bottom right, before Sleep, with three switches. **Large text** lays the screen out for a
+  smaller one and draws it up to 1.5 times as large. **High contrast** has the colours of the contrast theme Night sky and no
+  picture. **On-screen keyboard** (`OnScreenKeyboard.qml`) is our own: it puts the character on the key in the field, with
+  pages for symbols and accented letters, in the order of the real keyboard (QWERTY, AZERTY, QWERTZ). It has Latin letters only.
+  `Access.qml` remembers the choices for everyone on the computer (`~/.config/bugos-sign-in.conf` of the sddm account); without
+  it the screen still works. No screen reader yet: the sign-in screen would need Orca, speech and sound in the session of the
+  sddm account.
 - **De standaard**: `build.sh` zet `sddm.service` aan (alleen als SDDM en het thema er zijn; anders blijft Plasma Login).
   Plasma Login blijft op de computer als reserve.
 - **Vangnetten**, zodat je altijd kunt inloggen (`bugos-inlogscherm`, test in `tools/test_os_system.sh`):

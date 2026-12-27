@@ -10,6 +10,8 @@ broncode van SDDM (GreeterApp.cpp, GreeterProxy.h, UserModel, SessionModel). Wat
   - geen gebruikerslijst: dan typ je je inlognaam;
   - de knoppen voor slaapstand, opnieuw opstarten en uitzetten alleen als het kan, en ze werken;
   - het inlogvak op één scherm, ook als dat scherm later kwam of terugkwam; op een tweede scherm alleen de achtergrond;
+  - Accessibility: large text, high contrast and the on-screen keyboard, with the mouse, the keys and a screen reader; it is
+    remembered; every character of a password can be typed; nothing over each other on a small screen;
   - het thema zelf (metadata: Qt 6, Main.qml), de SDDM-instelling en het vangnet.
 
 Met BUGOS_SHELL_FOTO=<map> ook schermafbeeldingen.
@@ -31,8 +33,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
     Property, QAbstractListModel, QDate, QDateTime, QLocale, QModelIndex, QObject, QPoint, Qt, QRectF, QTime, QUrl, Signal, Slot,
+    qInstallMessageHandler,
 )
-from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QGuiApplication  # noqa: E402
+from PySide6.QtGui import QAccessible, QAccessibleActionInterface, QColor, QGuiApplication  # noqa: E402
 from PySide6.QtQuick import QQuickView  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -120,8 +123,18 @@ class NepConfig(QObject):
                           constant=True)
 
 
-app = QGuiApplication(sys.argv)
 _folder = tempfile.TemporaryDirectory(prefix="bugos-sddm-")
+os.environ["XDG_CONFIG_HOME"] = str(Path(_folder.name) / "config")   # what the sign-in screen remembers (Access.qml)
+_said: list[str] = []      # what QML complains about
+
+
+def _listen(_kind, _context, text: str) -> None:
+    _said.append(text)
+    print(text, file=sys.stderr)
+
+
+qInstallMessageHandler(_listen)
+app = QGuiApplication(sys.argv)
 kde_keyboard = fake_keyboard_qml.Keyboard(Path(_folder.name) / "qml")
 GEBRUIKERS = [{"name": "bugie", "realName": "Bugie Lieveheer", "icon": "", "needsPassword": True, "homeDir": "/home/bugie"},
               {"name": "jan", "realName": "Jan", "icon": "", "needsPassword": True, "homeDir": "/home/jan"}]
@@ -629,6 +642,208 @@ for _what, _users in (("2 people", people(2)), ("6 people", people(6)), ("9 peop
     _view.close()
 klopt(not _wrong, f"a long name or many people: the password field stays in the middle and everything on the screen ({_wrong})")
 klopt(not _field_moves, f"a message does not move the password field ({_field_moves})")
+
+# Accessibility: a button at the bottom right with three switches (large text, high contrast, the on-screen keyboard).
+_config = Path(os.environ["XDG_CONFIG_HOME"]) / "bugos-sign-in.conf"
+klopt(not _config.exists(), "accessibility: nothing is written until you choose something")
+_v, _s, _t = laad(GEBRUIKERS, SESSIES)
+_r = _v.rootObject()
+
+
+def part(name: str):
+    return zoek(_r, name)
+
+
+def choices(r=None) -> list[bool]:
+    return [(r or _r).property(n) for n in ("largeText", "contrast", "screenKeys")]
+
+
+def field_text() -> str:
+    return part("wachtwoord").property("text")
+
+
+def key(name: str):
+    """The key that you see (a page of the keyboard has its own Shift, Enter and Backspace)."""
+    todo = [part("screenKeyboard")]
+    while todo:
+        item = todo.pop()
+        if item.objectName() == f"key-{name}" and item.isVisible():
+            return item
+        todo.extend(item.childItems())
+    raise AssertionError(f"no key {name!r}")
+
+
+wacht(200)
+klopt(choices() == [False] * 3 and not part("accessPanel").isVisible() and not part("screenKeyboard").isVisible(),
+      f"accessibility: all off to begin with ({choices()})")
+klik(_v, part("knop-toegankelijk"))
+klopt(part("accessPanel").isVisible() and part("access-largeText").property("activeFocus")
+      and accessible(part("knop-toegankelijk")).text(QAccessible.Text.Name) in ("Toegankelijkheid", "Accessibility"),
+      "accessibility: the button opens the three switches, and the keyboard is on the first")
+klik(_v, part("naam"))
+klopt(not part("accessPanel").isVisible() and part("wachtwoord").property("activeFocus"), "accessibility: a click next to it closes it")
+
+# Without a mouse: Tab to the button, Enter, the arrows, space, Escape.
+for _ in range(12):
+    QTest.keyClick(_v, Qt.Key.Key_Tab)
+    if part("knop-toegankelijk").property("activeFocus"):
+        break
+QTest.keyClick(_v, Qt.Key.Key_Return)
+wacht()
+QTest.keyClick(_v, Qt.Key.Key_Space)
+QTest.keyClick(_v, Qt.Key.Key_Down)
+QTest.keyClick(_v, Qt.Key.Key_Space)
+wacht()
+klopt(choices() == [True, True, False] and part("accessPanel").isVisible(),
+      f"accessibility: with the keys alone you get there and switch on what you want ({choices()})")
+QTest.keyClick(_v, Qt.Key.Key_Escape)
+QTest.keyClick(_v, "a")
+wacht()
+klopt(not part("accessPanel").isVisible() and field_text() == "a", "accessibility: Escape closes it, and you type your password")
+_field, _edge = part("wachtwoord").parentItem(), _v.grabWindow().pixelColor(1270, 400)
+klopt(abs(place(_v, _field).height() - 66) < 1 and _edge.name() == "#000000",
+      f"accessibility: large text is 1.5 times as large, high contrast has no picture behind it ({place(_v, _field).height()}, {_edge.name()})")
+klopt(_config.exists(), "accessibility: it is written down")
+
+# A new sign-in screen (after a restart, or on another monitor) has the same; and a screen reader can switch it.
+_v.close()
+_v, _s, _t = laad(GEBRUIKERS, SESSIES)
+_r = _v.rootObject()
+wacht(200)
+klopt(choices() == [True, True, False], f"accessibility: remembered the next time ({choices()})")
+klik(_v, part("knop-toegankelijk"))
+_state = []
+for _name in ("largeText", "contrast"):
+    _state.append(accessible(part(f"access-{_name}")).state().checked)
+    press(part(f"access-{_name}"))
+    _state.append(accessible(part(f"access-{_name}")).state().checked)
+press(part("access-screenKeys"))
+klopt(_state == [1, 0, 1, 0] and choices() == [False, False, True], f"accessibility: a screen reader hears and changes the switches ({_state}, {choices()})")
+klopt(part("screenKeyboard").isVisible() and not part("accessPanel").isVisible() and part("wachtwoord").property("activeFocus"),
+      "on-screen keyboard: there at once, the switches are gone, and the field is ready")
+
+# Every character that a password can have on an ordinary keyboard, and some with an accent.
+_missing = []
+for _page, _chars in (("letters", "abcdefghijklmnopqrstuvwxyz0123456789"), ("symbols", "!@#$%^&*()-_=+[]{}\\|;:'\",.<>/?`~€"), ("accents", "éëïöüçñß")):
+    if _page != "letters":
+        klik(_v, key(_page))
+    for _c in _chars:
+        part("wachtwoord").setProperty("text", "")
+        klik(_v, key(_c))
+        if field_text() != _c:
+            _missing.append((_c, field_text()))
+    if _page != "letters":
+        klik(_v, key("abc"))
+klopt(not _missing, f"on-screen keyboard: every letter, number and symbol arrives in the field ({_missing})")
+part("wachtwoord").setProperty("text", "")
+for _k in ("shift", "a", "b", "shift", "shift", "c", "d", "shift", "e", "space", "f", "g", "erase"):
+    klik(_v, key(_k))
+klopt(field_text() == "AbCDe f", f"on-screen keyboard: Shift for one letter, twice to keep it, space and backspace ({field_text()!r})")
+QTest.keyClick(_v, "h")
+part("wachtwoord").setProperty("cursorPosition", 0)
+klik(_v, key("erase"))
+klik(_v, key("z"))
+klopt(field_text() == "zAbCDe fh", f"on-screen keyboard: where the cursor is, and together with the real keyboard ({field_text()!r})")
+_s.pogingen.clear()
+klik(_v, key("enter"))
+klopt(_s.pogingen == [("jan", "zAbCDe fh", 0)], f"on-screen keyboard: Enter signs in ({_s.pogingen})")
+klik(_v, key("q"))
+klopt(field_text() == "zAbCDe fh", "on-screen keyboard: nothing is typed while the password is being checked")
+_s.loginFailed.emit()
+wacht(400)
+klopt(field_text() == "" and part("melding").isVisible(), "on-screen keyboard: a wrong password, and you can try again")
+_order = {}
+for _layout in ("us", "fr", "de"):
+    kde_keyboard.set_layouts([_layout], 0)
+    wacht()
+    _order[_layout] = "".join(part("screenKeyboard").property("letters").toVariant()[0][:6])
+klopt(_order == {"us": "qwerty", "fr": "azerty", "de": "qwertz"}, f"on-screen keyboard: the order of your own keyboard ({_order})")
+kde_keyboard.set_layouts([], 0)
+_v.close()
+
+# No list of accounts: the keys go to the field you are in.
+_v, _s, _t = laad([], SESSIES)
+_r = _v.rootObject()
+wacht(200)
+klik(_v, key("j"))
+klik(_v, key("enter"))
+klik(_v, key("p"))
+klik(_v, key("enter"))
+klopt(_s.pogingen == [("j", "p", 0)], f"on-screen keyboard: your user name first, then your password ({_s.pogingen})")
+_v.close()
+
+# Nothing over each other, on small screens too, with every combination that takes room.
+_over = {}
+for _who, _users in (("1 person", people(1)), ("9 people", people(9)), ("24 people", people(24)), ("no list", [])):
+    _v, _s, _t = laad(_users, SESSIES, laatste_gebruiker="user0")
+    _r = _v.rootObject()
+    for _size in ((1920, 1080), (1280, 800), (1280, 720), (1024, 600), (540, 960)):
+        _v.resize(*_size)
+        for _large in (False, True):
+            _r.setProperty("largeText", _large)
+            _s.loginFailed.emit()
+            wacht(80)
+            _screen = QRectF(0, 0, *_size)
+            _seen = {n: place(_v, i) for n, i in (("keyboard", part("screenKeyboard")), ("field", part("wachtwoord").parentItem()),
+                     ("name", part("naam")), ("message", part("melding")), ("photo", part("foto")), ("clock", part("klok")),
+                     ("people", part("gebruikersRij")), ("shut down", part("knop-uit")), ("desktop", part("sessieKnop")),
+                     ("user name", part("naamVeld").parentItem())) if i.isVisible()}
+            _names = list(_seen)
+            _bad = [n for n in _names if not _screen.contains(_seen[n])]
+            _bad += [(a, b) for i, a in enumerate(_names) for b in _names[i + 1:]
+                     if _seen[a].adjusted(1, 1, -1, -1).intersects(_seen[b].adjusted(1, 1, -1, -1))]
+            if _bad or not {"keyboard", "field"} <= set(_names):
+                _over[f"{_who}, {_size}, large={_large}"] = _bad
+    if FOTO:
+        _v.grabWindow().save(f"{FOTO}/signin-keyboard-{_who.replace(' ', '-')}.png")
+    _v.close()
+klopt(not _over, f"on-screen keyboard: nothing is cut off or over something else, also with large text on a small screen ({_over})")
+
+
+def bright(colour) -> float:
+    return sum(w * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+               for w, c in zip((0.2126, 0.7152, 0.0722), (colour.redF(), colour.greenF(), colour.blueF())))
+
+
+# High contrast: 7:1 for what you read, and the colours are those of our contrast theme.
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
+from bugos_ui import CONTRAST_THEMES  # noqa: E402
+
+_v, _s, _t = laad(GEBRUIKERS, SESSIES)
+_r = _v.rootObject()
+_r.setProperty("contrast", True)
+wacht(200)
+_night = CONTRAST_THEMES["night-sky"]
+_low = {}
+for _what, _ink, _under in (("words", "#FFFFFF", "panel"), ("words under the pointer", "#FFFFFF", "#262626"), ("the main button", "accentInk", "accent"),
+                            ("the ring", "ringColor", "panel"), ("a switch that is on", "accent", "panel"), ("outlines", "outline", "panel")):
+    _a, _b = (bright(_r.property(c) if not c.startswith("#") else QColor(c)) for c in (_ink, _under))
+    _ratio = (max(_a, _b) + 0.05) / (min(_a, _b) + 0.05)
+    if _ratio < 7:
+        _low[_what] = round(_ratio, 1)
+klopt(not _low, f"high contrast: at least 7:1 ({_low})")
+klopt([_r.property(n).name().upper() for n in ("accent", "accentHover", "panel", "ringColor", "outline")]
+      == [_night[n] for n in ("knop_hoofd", "knop_hoofd_hover", "achter", "rand_sterk", "rand")], "high contrast: the colours of the contrast theme Night sky")
+_v.close()
+
+# What was remembered cannot be read or written: the sign-in screen works as before.
+_config.unlink()
+_config.mkdir()
+_v, _s, _t = laad(GEBRUIKERS, SESSIES)
+_r = _v.rootObject()
+wacht(200)
+_first = choices()
+klik(_v, part("knop-toegankelijk"))
+klik(_v, part("access-largeText"))
+QTest.keyClick(_v, Qt.Key.Key_Escape)
+QTest.keyClick(_v, "k")
+QTest.keyClick(_v, Qt.Key.Key_Return)
+wacht()
+klopt(_first == [False] * 3 and choices()[0] and _s.pogingen == [("jan", "k", 0)],
+      f"accessibility: when it cannot be remembered it still works, and so does signing in ({_first}, {choices()}, {_s.pogingen})")
+_v.close()
+klopt(not [x for x in _said if "Binding loop" in x or "ReferenceError" in x or "is not a type" in x],
+      f"QML finds no fault in the sign-in screen ({[x for x in _said if 'Binding loop' in x or 'ReferenceError' in x][:3]})")
 
 # Het thema, de instelling en het vangnet
 meta = configparser.ConfigParser()
