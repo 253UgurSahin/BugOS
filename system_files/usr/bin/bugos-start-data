@@ -7,6 +7,8 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --start <pad>   -> start een app (.desktop-bestand) of 'instelling:<pagina>'
                                    (or 'instelling:<page>#<anchor>': Settings on that one setting)
   bugos-start-data --open <pad>    -> open een bestand
+  bugos-start-data --find <text>   -> your files and folders with these words (JSON: text, files; bugos_find_files)
+  bugos-start-data --show <path>   -> Files, in the folder of this file, with the file chosen
   bugos-start-data --aan-uit <x>   -> uitloggen | herstarten | uitzetten | slot
   bugos-start-data --snel          -> status voor het snelmenu
   bugos-start-data --tray          -> korte status voor een taakbalk-icoontje (internet, volume, batterij)
@@ -61,6 +63,8 @@ import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
 from bugos_base import is_damaged, kde_write, nmcli_fields, note_text, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
+from bugos_file_kinds import icon_name  # noqa: E402
+from bugos_find_files import kind_words  # noqa: E402
 from bugos_power import system_batteries  # noqa: E402
 from bugos_recent import remembers_recent as recent_onthouden  # noqa: E402
 
@@ -1074,6 +1078,7 @@ def gegevens() -> dict:
     return {
         "apps": apps + instellingen_apps() + instellingen_los(),
         "favorieten": favs,
+        "kinds": kind_words(),   # words that ask for files (search in Start)
         "recent": recente_bestanden(recent),
         # "Remember the files you opened" (Settings > Privacy): off, and bugos-shell keeps no list of the apps you
         # used last either (Start, "Recently used").
@@ -1115,12 +1120,11 @@ def map_naam(map_pad: Path) -> str:
 
 
 def bestand_icoon(pad: Path) -> str:
-    """The icon name for a recent file: 'folder' for a folder, else its MIME type ('image/jpeg' -> 'image-jpeg').
-
-    The start menu falls back to 'text-x-generic' when the icon theme has no icon by that name.
-    """
+    """The icon name for a file ('image-jpeg'), 'folder' for a folder. What BugOS does not know itself (bugos_file_kinds): by its MIME type."""
     if pad.is_dir():
         return "folder"
+    if (name := icon_name(pad.name)) != "unknown":
+        return name
     soort, _ = mimetypes.guess_type(pad.name)
     return soort.replace("/", "-") if soort else "text-x-generic"
 
@@ -2169,7 +2173,7 @@ def to_trash(paths: list[str]) -> dict:
 
 
 def main(args: list[str]) -> int:
-    if len(args) == 2 and args[0] in ("--start", "--open") and (reason := why_not(args[1])):
+    if len(args) == 2 and args[0] in ("--start", "--open", "--show") and (reason := why_not(args[1])):
         with contextlib.suppress(OSError):
             subprocess.run(["notify-send", "--app-name=BugOS", "--icon=bugos-files", t("Openen lukte niet", "Could not open"),
                             note_text(reason)], check=False)
@@ -2183,6 +2187,13 @@ def main(args: list[str]) -> int:
         opener = {".exe": "bugos-exe", ".msi": "bugos-exe", ".deb": "bugos-package",
                   ".rpm": "bugos-package"}.get(os.path.splitext(args[1])[1].lower())
         los_starten(opener, args[1]) if opener else los_starten("xdg-open", args[1])
+        return 0
+    if len(args) == 2 and args[0] == "--find":
+        from bugos_find_files import find
+        print(as_json({"text": args[1], "files": find(args[1], HOME, map_naam)}))
+        return 0
+    if len(args) == 2 and args[0] == "--show":
+        los_starten("bugos-files", "--kies", args[1])
         return 0
     if len(args) == 2 and args[0] == "--aan-uit":
         acties = {

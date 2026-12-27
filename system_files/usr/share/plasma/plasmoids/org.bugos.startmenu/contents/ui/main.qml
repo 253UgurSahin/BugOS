@@ -35,9 +35,15 @@ PlasmoidItem {
                     console.warn("BugOS startmenu: bugos-start-data gaf niets terug", data["stderr"] || "")
                 }
             }
+            if (bron.startsWith("timeout 10 bugos-start-data --find ")) {
+                let answer = null
+                try { answer = JSON.parse(data["stdout"]) } catch (e) { console.warn("BugOS start menu: search:", e) }
+                root.filesFound(answer)
+            }
             disconnectSource(bron)
         }
     }
+    signal filesFound(var answer)   // of the search in Start (StartMenu.findFiles)
     function voerUit(cmd) { opdracht.connectSource(cmd) }
     function geeftGegevens(bron) {
         return bron === "bugos-start-data" || /^bugos-start-data --(vastzetten|losmaken|taakbalk) /.test(bron)
@@ -212,6 +218,8 @@ PlasmoidItem {
         photos: "file://"
         onStart: pad => root.voerUit("bugos-start-data --start " + root.aanhalen(pad))
         onOpenBestand: pad => root.voerUit("bugos-start-data --open " + root.aanhalen(pad))
+        onFindFiles: text => root.voerUit("timeout 10 bugos-start-data --find " + root.aanhalen(text))
+        onShowInFolder: path => root.voerUit("bugos-start-data --show " + root.aanhalen(path))
         onAanUit: actie => root.voerUit("bugos-start-data --aan-uit " + root.aanhalen(actie))
         // Het menu van de rechtermuisknop op een app (StartMenu.qml, appMenu). Elke waarde tussen
         // aanhalingstekens (aanhalen): een naam met een ' of ; erin wordt nooit een eigen opdracht.
@@ -224,6 +232,7 @@ PlasmoidItem {
         Connections {
             target: root
             function onExpandedChanged() { if (root.expanded) menu.terugNaarBegin() }
+            function onFilesFound(answer) { menu.filesFound(answer) }
         }
     }
 }

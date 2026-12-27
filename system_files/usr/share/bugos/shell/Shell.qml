@@ -494,6 +494,16 @@ Houder {
                 }
                 meldingen.eigenMelding(answer.kop, answer.tekst || "", "bugos-files")
             }
+            if (sleutel === "find") {   // the search in Start: also when it failed, or it waits for ever
+                let answer = null
+                try {
+                    answer = JSON.parse(uitvoer)
+                } catch (e) {
+                    console.warn("BugOS shell: search in Start:", code, e)
+                }
+                startMenu.filesFound(answer)
+                return
+            }
             if (code !== 0 || uitvoer === "")
                 return
             try {
@@ -1009,6 +1019,8 @@ Houder {
             border.color: root.o.rand
             onStart: pad => { root.rememberStarted(pad); root.openData(["--start", pad]); root.sluitAlles() }
             onOpenBestand: pad => { root.openData(["--open", pad]); root.sluitAlles() }
+            onFindFiles: text => opdracht.voerUit(["timeout", "10", "bugos-start-data", "--find", text], "find")
+            onShowInFolder: path => root.openData(["--show", path])
             onAanUit: actie => { root.startData(["--aan-uit", actie]); root.sluitAlles() }
             onAppActie: (pad, actie) => root.openData(["--actie", pad, actie])
             onVastzetten: (id, aan) => root.startData([aan ? "--vastzetten" : "--losmaken", id], "gegevens")

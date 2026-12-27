@@ -58,6 +58,8 @@ Rectangle {
 
     signal start(string pad)
     signal openBestand(string pad)
+    signal findFiles(string text)                // look for files and folders; the answer comes back through filesFound()
+    signal showInFolder(string path)             // open Files with this file chosen
     signal aanUit(string actie)
     signal sluiten()
     // Uit het menu van de rechtermuisknop op een app (appMenu, onderaan). main.qml geeft ze door aan
@@ -128,13 +130,100 @@ Rectangle {
             return place * 7 + 4
         return (place === 0 && words.length === 1 ? 1 : place) * 7 + (place === 0 ? 5 : 6)
     }
-    function gevonden() {
-        if (zoekTekst === "") return []
+    // The apps and pages of Settings that fit, with how well (score(); below 21: by name, not only by a search word).
+    function matches() {
+        if (zoekTekst === "")
+            return []
         const woorden = zoekTekst.split(/\s+/)
-        return gegevens.apps.filter(a => woorden.every(w => (a.zoek || zoeksleutel(a.naam)).indexOf(w) >= 0))
-            .map((a, i) => ({ a: a, s: score(a, woorden), i: i }))
+        const key = a => a.zoek || zoeksleutel(a.naam)
+        const pick = fits => gegevens.apps.filter(fits).map((a, i) => ({ a: a, s: score(a, woorden), i: i }))
             .sort((x, y) => x.s - y.s || x.i - y.i)
-            .map(x => x.a)
+        const found = pick(a => woorden.every(w => key(a).indexOf(w) >= 0))
+        if (found.length > 0 || !woorden.some(w => w.length > 3))
+            return found
+        // Nothing: a typing mistake? ("frefox", "instelingen")
+        const nearly = woorden.map(oneMistake)
+        return pick(a => nearly.every(w => w.test(key(a))))
+    }
+    function gevonden() { return matches().map(x => x.a) }
+    // A word with one letter wrong, missing, too many or swapped, at the start of a word. Short words must be right.
+    // The same rule as one_mistake() in bugos_find_files.py.
+    function oneMistake(word) {
+        const e = t => t.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&")
+        const forms = [e(word)]
+        for (let i = 1; word.length > 3 && i < word.length; i++) {
+            forms.push(e(word.slice(0, i)) + ".?" + e(word.slice(i + 1)))
+            forms.push(e(word.slice(0, i)) + "." + e(word.slice(i)))
+            if (i + 1 < word.length)
+                forms.push(e(word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2)))
+        }
+        return new RegExp("(^|[^a-z0-9])(" + forms.join("|") + ")")
+    }
+
+    // ------------------------------------------------------------------- your files, in search ---
+    // bugos-start-data --find looks through your folders (bugos_find_files.py). A moment after the last key, one search at a time.
+    property var foundFiles: ({ text: "", files: [] })
+    property string askedFor: ""          // the search that runs now
+    property bool openWhenFound: false    // Enter came before the files did
+    readonly property string typed: zoekveld.text.trim()
+    readonly property bool filesKnown: typed.length < 2 || foundFiles.text === typed
+    onTypedChanged: { openWhenFound = false; if (typed.length > 1) findSoon.restart(); else findSoon.stop() }
+    Timer { id: findSoon; interval: 160; onTriggered: menu.askFiles() }
+    function askFiles() {
+        if (askedFor !== "" || filesKnown)
+            return
+        askedFor = typed
+        findFiles(typed)
+    }
+    // The answer: { text, files }, or null when it did not work.
+    function filesFound(answer) {
+        const asked = askedFor, marked = zoekLijst.activeFocus ? zoekLijst.model[zoekLijst.currentIndex] : null
+        askedFor = ""
+        if (typed !== asked) {   // you typed on meanwhile
+            if (!findSoon.running) askFiles()
+            return
+        }
+        foundFiles = { text: asked, files: answer && answer.files || [] }
+        // What you had marked with the arrows stays marked.
+        if (marked)
+            zoekLijst.currentIndex = Math.max(0, zoekLijst.model.findIndex(r => r.app.pad === marked.app.pad))
+        if (openWhenFound) {
+            openWhenFound = false
+            openEerste()
+        }
+    }
+    // Do your files go first? When you typed a type of file ("zip", "pdf": 'kinds' of bugos-start-data), or when nothing else has
+    // that name. But never before an app with that name, and an app that has to do with it ("browser") only gives way to a type.
+    function filesLead(found) {
+        const byName = found.filter(x => x.s < 21), setting = x => x.a.soort === "instelling"
+        const kinds = gegevens.kinds || []
+        return byName.every(setting)
+            && (zoekTekst.split(/\s+/).some(w => kinds.indexOf(w) >= 0) || byName.length === 0 && found.every(setting))
+    }
+    // What search shows: { app, heading }. The best match on top (Enter opens it), then the apps, your files and Settings, and
+    // what only has to do with it last.
+    readonly property int perHeading: 6
+    function searchRows() {
+        const found = matches()
+        const files = foundFiles.text === typed && typed.length > 1 ? foundFiles.files : []
+        const setting = x => x.a.soort === "instelling"
+        const byName = found.some(x => x.s < 21)
+        const filesFirst = files.length > 0 && filesLead(found)
+        const best = filesFirst ? files[0] : found.length > 0 ? found[0].a : files[0]
+        if (!best)
+            return []
+        const shown = byName || filesFirst ? found.filter(x => x.s < 21) : found
+        const apps = [tr("Apps", "Apps"), shown.filter(x => !setting(x)).map(x => x.a)]
+        const own = [tr("Bestanden en mappen", "Files and folders"), files]
+        const settings = [tr("Instellingen", "Settings"), shown.filter(setting).map(x => x.a)]
+        const rows = [{ app: best, heading: tr("Beste resultaat", "Best match") }], more = []
+        for (const [heading, group] of filesFirst ? [own, apps, settings] : [apps, own, settings]) {
+            const rest = group.filter(a => a !== best)
+            rest.slice(0, perHeading).forEach(a => rows.push({ app: a, heading: heading }))
+            more.push(...rest.slice(perHeading))
+        }
+        more.push(...found.filter(x => shown.indexOf(x) < 0).map(x => x.a))
+        return rows.concat(more.map(a => ({ app: a, heading: tr("Meer resultaten", "More results") })))
     }
     // The letter header an app goes under in All apps: 'É' and 'é' under E (the same key as search), digits and
     // signs under '#', a script without capitals (Chinese, Japanese) under its own first sign.
@@ -348,8 +437,15 @@ Rectangle {
         }
     }
     function openEerste() {
-        const lijst = gevonden()
-        if (lijst.length > 0) { start(lijst[0].pad); sluiten() }
+        const rows = searchRows()
+        // A file can be what you mean, and those come a moment later.
+        if (!filesKnown && filesLead(matches())) {
+            openWhenFound = true
+            askFiles()
+        } else if (rows.length > 0) {
+            openApp(rows[0].app)
+            sluiten()
+        }
     }
     // ------------------------------------------- menu van de rechtermuisknop ---
     // Rechtermuisknop (of de Menu-toets, Shift+F10, of lang ingedrukt houden) op een app: een menu voor DIE app,
@@ -380,7 +476,14 @@ Rectangle {
     // Wat er in het menu staat, voor deze app. Apart van toonAppMenu, zodat de test het kan nagaan.
     function appMenuVoor(app) {
         const regels = [{ soort: "open", tekst: tr("Openen", "Open"), icoon: app.icoon || "" }]
-        // A pinned folder or file: open it or unpin it; it has no actions, taskbar or uninstall.
+        // A file or folder that search found, and a pinned one: open it or (un)pin it; it has no actions, taskbar or uninstall.
+        if (app.gevonden) {
+            const pinned = gegevens.favorieten.some(f => f.id === app.id)
+            regels.push({ soort: "folder", tekst: tr("Tonen in map", "Show in folder"), icoon: "folder-open" })
+            regels.push({ soort: "start", tekst: pinned ? tr("Losmaken van Start", "Unpin from Start") : tr("Vastmaken aan Start", "Pin to Start"),
+                          icoon: pinned ? "window-unpin" : "window-pin", lijn: true })
+            return regels
+        }
         if (isPadPin(app)) {
             regels.push({ soort: "start", tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", lijn: true })
             return regels
@@ -449,7 +552,9 @@ Rectangle {
             appActie(app.pad, r.id); sluiten()
         } else if (r.soort === "start") {
             // Het startmenu blijft open (zoals Windows): je ziet de tegel er meteen bij komen of verdwijnen.
-            bewaarPlek(); vastzetten(app.id, !app.vastgezet)
+            bewaarPlek(); vastzetten(app.id, app.gevonden ? !gegevens.favorieten.some(f => f.id === app.id) : !app.vastgezet)
+        } else if (r.soort === "folder") {
+            showInFolder(app.pad); sluiten()
         } else if (r.soort === "taakbalk") {
             bewaarPlek(); taakbalk(app.id, !app.op_taakbalk)
         } else if (r.soort === "verwijder") {
@@ -538,7 +643,7 @@ Rectangle {
             font.pixelSize: Math.round(13 * menu.schaal)
             leftPadding: 40
             color: menu.tekst
-            placeholderText: menu.tr("Zoek een app of instelling…", "Search for an app or setting…")
+            placeholderText: menu.tr("Zoek apps, bestanden en instellingen…", "Search apps, files and settings…")
             placeholderTextColor: menu.tekst2
             focus: true
             Accessible.name: placeholderText
@@ -555,7 +660,7 @@ Rectangle {
                 if (menu.isMenuToets(event) && zoekLijst.visible && zoekLijst.count > 0) {
                     zoekLijst.currentIndex = 0
                     const r = zoekLijst.itemAtIndex(0)
-                    menu.toonAppMenu(zoekLijst.model[0], r, 24, r ? r.height / 2 : 0, true)
+                    menu.toonAppMenu(zoekLijst.model[0].app, r, 24, r ? r.height / 2 : 0, true)
                     event.accepted = true
                 }
             }
@@ -586,27 +691,59 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             spacing: 2
-            model: menu.zoekTekst !== "" ? menu.gevonden() : []
+            model: menu.zoekTekst !== "" ? menu.searchRows() : []
             keyNavigationEnabled: true
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Up && currentIndex <= 0) { zoekveld.forceActiveFocus(); event.accepted = true }
                 else if (menu.isMenuToets(event) && currentItem) {
                     // Menu-toets of Shift+F10 op de gemarkeerde treffer: zijn eigen menu.
-                    menu.toonAppMenu(model[currentIndex], currentItem, 24, currentItem.height / 2, true)
+                    menu.toonAppMenu(model[currentIndex].app, currentItem, 24, currentItem.height / 2, true)
                     event.accepted = true
                 }
                 else menu.naarZoekveld(event)
             }
             delegate: AppRegel {
-                width: zoekLijst.width
-                app: modelData
+                width: zoekLijst.width - (zoekLijst.contentHeight > zoekLijst.height ? 12 : 0)
+                app: modelData.app
                 gemarkeerd: ListView.isCurrentItem
+            }
+            section.property: "heading"
+            section.delegate: Label {
+                required property string section
+                width: zoekLijst.width - 12
+                text: section
+                textFormat: Text.PlainText
+                color: menu.tekst2
+                font.pixelSize: Math.round(12 * menu.schaal)
+                font.weight: Font.DemiBold
+                topPadding: 8
+                bottomPadding: 4
+                leftPadding: 12
+                Accessible.role: Accessible.Heading
+                Rectangle {   // your files in search are new: Beta until the owner says that they work
+                    objectName: "filesBeta"
+                    visible: parent.section === menu.tr("Bestanden en mappen", "Files and folders")
+                    x: parent.contentWidth + parent.leftPadding + 8
+                    y: parent.topPadding + (parent.contentHeight - height) / 2
+                    width: betaText.implicitWidth + 12
+                    height: betaText.implicitHeight + 2
+                    radius: height / 2
+                    color: menu.vlak
+                    Label {
+                        id: betaText
+                        anchors.centerIn: parent
+                        text: menu.tr("Bèta", "Beta")
+                        color: menu.tekst2
+                        font.pixelSize: Math.round(10 * menu.schaal)
+                        font.weight: Font.DemiBold
+                    }
+                }
             }
             // Meer treffers dan er passen ('LibreOffice': Writer stond onderaan buiten beeld): laat het zien (A-06).
             ScrollBar.vertical: ListBar { policy: zoekLijst.contentHeight > zoekLijst.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
             Label {
                 anchors.centerIn: parent
-                visible: zoekLijst.count === 0
+                visible: zoekLijst.count === 0 && menu.filesKnown
                 text: menu.tr("Niks gevonden. Probeer een ander woord.", "Nothing found. Try another word.")
                 color: menu.tekst2
                 font.pixelSize: Math.round(15 * menu.schaal)
@@ -1072,7 +1209,7 @@ Rectangle {
                 Layout.preferredWidth: Math.round(40 * menu.schaal)
                 Layout.preferredHeight: Math.round(40 * menu.schaal)
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: { item.naam = Qt.binding(() => tegel.app.icoon); menu.lijnIcoon(item) }
+                onLoaded: { item.naam = Qt.binding(() => tegel.app.icoon); if (tegel.app.soort !== "bestand") menu.lijnIcoon(item) }
                 scale: tegel.pressed ? 0.92 : 1.0
                 Behavior on scale { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
@@ -1101,6 +1238,7 @@ Rectangle {
         implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
+        Accessible.description: app.uitleg || ""
         onClicked: { menu.openApp(app); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
@@ -1133,7 +1271,7 @@ Rectangle {
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
                 sourceComponent: menu.icoonTekenaar
-                onLoaded: { item.naam = Qt.binding(() => regel.app.icoon); menu.lijnIcoon(item) }
+                onLoaded: { item.naam = Qt.binding(() => regel.app.icoon); if (regel.app.soort !== "bestand") menu.lijnIcoon(item) }
             }
             ColumnLayout {
                 spacing: 0
@@ -1179,7 +1317,7 @@ Rectangle {
                 color: menu.vlak
                 Loader {
                     anchors.centerIn: parent
-                    width: 20; height: 20
+                    width: 24; height: 24
                     sourceComponent: menu.icoonTekenaar
                     onLoaded: item.naam = Qt.binding(() => bregel.bestand.icoon || "text-x-generic")
                 }
