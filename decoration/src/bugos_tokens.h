@@ -44,12 +44,12 @@ struct ColourSet {
     double shadowBlur;    // CSS blur radius (a Gaussian with sigma = blur / 2)
 };
 
-// licht: achter #F6F5F5, tekst #16171C, tekst2 #5D6270, tekst3 #6B7080, rand #E6E2E2, knop_hover #E8E4E4, knop_druk #DDD8D8, knop_hoofd #DE2F3E, knop_hoofd_druk #B21F2E, accent_tekst #FFFFFF; outline rand_sterk #D5D0D0
-inline constexpr ColourSet Light = {"BugOSLight", 0xF6F5F5, 0x16171C, 0x5D6270, 0x6B7080, 0xE6E2E2, 0xE8E4E4, 0xDDD8D8, 0xDE2F3E, 0xB21F2E, 0xFFFFFF, 0xD5D0D0, 0x281E1E, 0.1, 12.0, 30.0};
-// donker: achter #0B0B0D, tekst #EDEEF1, tekst2 #A3A8B4, tekst3 #868C98, rand #26272C, knop_hover #2C2D32, knop_druk #36373D, knop_hoofd #D02C3C, knop_hoofd_druk #A81F2E, accent_tekst #FFFFFF; outline rand #26272C
-inline constexpr ColourSet Dark = {"BugOSDark", 0x0B0B0D, 0xEDEEF1, 0xA3A8B4, 0x868C98, 0x26272C, 0x2C2D32, 0x36373D, 0xD02C3C, 0xA81F2E, 0xFFFFFF, 0x26272C, 0x000000, 0.18, 12.0, 30.0};
-// zwart: achter #000000, tekst #EDEEF1, tekst2 #A3A8B4, tekst3 #868C98, rand #202125, knop_hover #24252A, knop_druk #2F3036, knop_hoofd #D02C3C, knop_hoofd_druk #A81F2E, accent_tekst #FFFFFF; outline rand_sterk #33343B
-inline constexpr ColourSet Black = {"BugOSBlack", 0x000000, 0xEDEEF1, 0xA3A8B4, 0x868C98, 0x202125, 0x24252A, 0x2F3036, 0xD02C3C, 0xA81F2E, 0xFFFFFF, 0x33343B, 0x000000, 0.0, 0.0, 0.0};
+// licht: achter #F2F0F0, tekst #16171C, tekst2 #454A56, tekst3 #565B69, rand #CFC9C9, knop_hover #D3CDCD, knop_druk #C4BDBD, knop_hoofd #DE2F3E, knop_hoofd_druk #B21F2E, accent_tekst #FFFFFF; outline rand #CFC9C9
+inline constexpr ColourSet Light = {"BugOSLight", 0xF2F0F0, 0x16171C, 0x454A56, 0x565B69, 0xCFC9C9, 0xD3CDCD, 0xC4BDBD, 0xDE2F3E, 0xB21F2E, 0xFFFFFF, 0xCFC9C9, 0x281E1E, 0.1, 12.0, 30.0};
+// donker: achter #0B0B0D, tekst #EDEEF1, tekst2 #C0C4CD, tekst3 #A2A7B2, rand #3A3B41, knop_hover #3C3D44, knop_druk #494B53, knop_hoofd #D02C3C, knop_hoofd_druk #A81F2E, accent_tekst #FFFFFF; outline rand #3A3B41
+inline constexpr ColourSet Dark = {"BugOSDark", 0x0B0B0D, 0xEDEEF1, 0xC0C4CD, 0xA2A7B2, 0x3A3B41, 0x3C3D44, 0x494B53, 0xD02C3C, 0xA81F2E, 0xFFFFFF, 0x3A3B41, 0x000000, 0.18, 12.0, 30.0};
+// zwart: achter #000000, tekst #EDEEF1, tekst2 #C0C4CD, tekst3 #A2A7B2, rand #34363C, knop_hover #35363C, knop_druk #42444B, knop_hoofd #D02C3C, knop_hoofd_druk #A81F2E, accent_tekst #FFFFFF; outline rand #34363C
+inline constexpr ColourSet Black = {"BugOSBlack", 0x000000, 0xEDEEF1, 0xC0C4CD, 0xA2A7B2, 0x34363C, 0x35363C, 0x42444B, 0xD02C3C, 0xA81F2E, 0xFFFFFF, 0x34363C, 0x000000, 0.0, 0.0, 0.0};
 // contrast-aquatic: achter #202020, tekst #FFFFFF, tekst2 #FFFFFF, tekst3 #CFCFCF, rand #A6A6A6, knop_hover #2C2C2C, knop_druk #363636, knop_hoofd #75E9FC, knop_hoofd_druk #5AD3E8, accent_tekst #202020; outline rand_sterk #FFFFFF
 inline constexpr ColourSet ContrastAquatic = {"BugOSContrastAquatic", 0x202020, 0xFFFFFF, 0xFFFFFF, 0xCFCFCF, 0xA6A6A6, 0x2C2C2C, 0x363636, 0x75E9FC, 0x5AD3E8, 0x202020, 0xFFFFFF, 0x000000, 0.0, 0.0, 0.0};
 // contrast-desert: achter #FFFAEF, tekst #3D3D3D, tekst2 #3D3D3D, tekst3 #474747, rand #676767, knop_hover #F7F0E2, knop_druk #F0E7D5, knop_hoofd #903909, knop_hoofd_druk #652806, accent_tekst #FFFAEF; outline rand_sterk #3D3D3D

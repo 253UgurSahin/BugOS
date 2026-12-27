@@ -411,7 +411,7 @@ QTest.mouseMove(view, QPoint(5, 5))
 # lock screen shows the true-black Dot on #000000; light and plain dark keep the dark Dot, exactly as before.
 from PySide6.QtGui import QColor, QPalette  # noqa: E402
 
-for naam, venster_kleur, map_, achter in (("light", "#F6F5F5", "images_dark", "#0e0f13"),
+for naam, venster_kleur, map_, achter in (("light", "#F2F0F0", "images_dark", "#0e0f13"),
                                           ("dark", "#0B0B0D", "images_dark", "#0e0f13"),
                                           ("true black", "#000000", "images_black", "#000000")):
     pal = QPalette()

@@ -29,7 +29,7 @@ LaagVenster {
     meteen: true
     width: screen ? screen.width : 1280
     height: screen ? screen.height : 800
-    color: r.o ? r.o.achter : (r.donker ? "#0B0B0D" : "#F6F5F5")
+    color: r.o ? r.o.achter : (r.donker ? "#0B0B0D" : "#F2F0F0")
 
     // ------------------------------------------------------------------------------------- het raster
     readonly property int rand: 12
@@ -697,7 +697,7 @@ LaagVenster {
                     width: 22; height: 22
                     radius: 11
                     color: bureaublad.r.o ? bureaublad.r.o.vlak : "white"
-                    border { width: 1; color: bureaublad.r.o ? bureaublad.r.o.randSterk : "#D5D0D0" }
+                    border { width: 1; color: bureaublad.r.o ? bureaublad.r.o.randSterk : "#8F8888" }
                     Image {
                         anchors.centerIn: parent
                         width: 15; height: 15

@@ -346,7 +346,7 @@ Item {
         radius: 8
         color: client && client.icon === "terminal" ? "#16171C" : "#FFFFFF"
         clip: true
-        Rectangle { width: parent.width; height: Math.max(18, parent.height * 0.07); color: "#F6F5F5" }
+        Rectangle { width: parent.width; height: Math.max(18, parent.height * 0.07); color: "#F2F0F0" }
         Rectangle {
             x: parent.width * 0.05; y: parent.height * 0.14
             width: parent.width * 0.22; height: parent.height * 0.78; radius: 6
@@ -358,7 +358,7 @@ Item {
             Repeater {
                 model: 5
                 Rectangle { width: (index % 2 ? 0.40 : 0.58) * thumb.width; height: 6; radius: 3
-                            color: client && client.icon === "terminal" ? "#3A3E48" : "#E6E2E2" }
+                            color: client && client.icon === "terminal" ? "#3A3E48" : "#CFC9C9" }
             }
         }
     }

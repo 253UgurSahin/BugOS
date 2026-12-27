@@ -1,7 +1,7 @@
 # BugOS title bar (made by tools/aurorae/make.py; do not edit by hand)
 [General]
 ActiveTextColor=237,238,241
-InactiveTextColor=134,140,152
+InactiveTextColor=162,167,178
 UseTextShadow=false
 HaloActive=false
 HaloInactive=false

@@ -4,11 +4,11 @@
     <defs>
     <style type="text/css" id="current-color-scheme">
         .ColorScheme-Text { color:#16171C; }
-        .ColorScheme-Background { color:#F6F5F5; }
+        .ColorScheme-Background { color:#F2F0F0; }
         .ColorScheme-ButtonFocus { color:#DE2F3E; }
-        .ColorScheme-ButtonBackground { color:#F1EEEE; }
+        .ColorScheme-ButtonBackground { color:#DFDADA; }
         .ColorScheme-ViewBackground { color:#FFFFFF; }
-        .ColorScheme-Highlight { color:#FDE9E9; }
+        .ColorScheme-Highlight { color:#FBDFE0; }
         .ColorScheme-TooltipHover { color:#FF5C50; }
     </style>
         <linearGradient id="vul" x1="0" y1="0" x2="1" y2="0"><stop offset="0" class="ColorScheme-TooltipHover" style="stop-color:currentColor;stop-opacity:1"/><stop offset="1" class="ColorScheme-TooltipHover" style="stop-color:currentColor;stop-opacity:0"/></linearGradient>

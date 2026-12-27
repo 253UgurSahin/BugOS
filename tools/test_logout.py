@@ -353,7 +353,7 @@ def main() -> int:
     # True black (OLED, Settings > Appearance): the colour scheme BugOSBlack makes the window colour pure black. Then
     # the screen behind the tiles is opaque #000000; light and plain dark keep the dimmed #0E0F13, exactly as before.
     from PySide6.QtGui import QColor, QPalette
-    for naam, venster_kleur, kleur, dekking in (("light", "#F6F5F5", "#0e0f13", 0.86), ("dark", "#0B0B0D", "#0e0f13", 0.86),
+    for naam, venster_kleur, kleur, dekking in (("light", "#F2F0F0", "#0e0f13", 0.86), ("dark", "#0B0B0D", "#0e0f13", 0.86),
                                                 ("true black", "#000000", "#000000", 1.0)):
         pal = QPalette()
         pal.setColor(QPalette.ColorRole.Window, QColor(venster_kleur))

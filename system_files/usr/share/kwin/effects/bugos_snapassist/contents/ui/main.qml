@@ -56,9 +56,9 @@ KWin.SceneEffect {
     readonly property color accent: dark ? "#EA3B4B" : "#DE2F3E"
     readonly property color tint: dark ? (black ? Qt.rgba(0, 0, 0, 0.82) : Qt.rgba(11 / 255, 11 / 255, 13 / 255, 0.70))
                                        : Qt.rgba(246 / 255, 245 / 255, 245 / 255, 0.72)
-    readonly property color cardColor: dark ? (black ? "#0E0E10" : "#16171A") : "#FFFFFF"
-    readonly property color cardHover: dark ? (black ? "#16171A" : "#1D1E22") : "#FBF9F9"
-    readonly property color border: dark ? (black ? "#202125" : "#26272C") : "#E6E2E2"
+    readonly property color cardColor: dark ? (black ? "#121316" : "#1A1B1F") : "#FFFFFF"
+    readonly property color cardHover: dark ? (black ? "#1D1E22" : "#24252A") : "#F4F2F2"
+    readonly property color border: dark ? (black ? "#34363C" : "#3A3B41") : "#CFC9C9"
     readonly property color textColor: dark ? "#EDEEF1" : "#16171C"
 
     // The assist now: the window that was snapped, the free tile, its rectangle (global, logical pixels), the screen

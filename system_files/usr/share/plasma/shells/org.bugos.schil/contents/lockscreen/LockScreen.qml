@@ -483,7 +483,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: veld.text === ""
                     text: wachten.running ? root.tr("Even wachten…", "Please wait…") : root.tr("Wachtwoord", "Password")
-                    color: "#6B7080"
+                    color: "#565B69"
                     font.pixelSize: veld.font.pixelSize
                 }
             }
@@ -509,7 +509,7 @@ Item {
                 Accessible.checked: aan
                 Accessible.onPressAction: aan = !aan
                 Accessible.onToggleAction: aan = !aan
-                Icon { anchors.centerIn: parent; width: 20; height: 20; name: kijk.aan ? "eyeOff" : "eye"; color: "#5D6270" }
+                Icon { anchors.centerIn: parent; width: 20; height: 20; name: kijk.aan ? "eyeOff" : "eye"; color: "#454A56" }
                 MouseArea {
                     id: kijkMuis
                     anchors.fill: parent
@@ -526,7 +526,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.rightMargin: 7
                 width: 38; height: 38; radius: 19
-                color: veld.text !== "" ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : "#D5D0D0"
+                color: veld.text !== "" ? (gaanMuis.containsMouse ? "#C8213A" : root.accent) : "#8F8888"
                 Behavior on color { ColorAnimation { duration: root.ms(150) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: root.tr("Ontgrendelen", "Unlock")

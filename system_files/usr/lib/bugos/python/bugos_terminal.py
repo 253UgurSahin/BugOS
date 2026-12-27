@@ -45,13 +45,13 @@ GESCHIEDENIS = 10_000      # zoveel regels kun je terugscrollen
 PALETTEN = {
     "licht": {
         "achter": "#FFFFFF", "voor": "#16171C",
-        "ansi": ["#16171C", "#C8213A", "#0E7A48", "#8F5600", "#2A6FDC", "#8457EA", "#0B8483", "#D5D0D0",
-                 "#6B7080", "#A01A2E", "#0B623A", "#724500", "#2259B0", "#6A46BB", "#096A69", "#FFFFFF"],
+        "ansi": ["#16171C", "#B81B32", "#0B6B3E", "#7E4B00", "#2A6FDC", "#8457EA", "#0B8483", "#CFC9C9",
+                 "#565B69", "#931628", "#095632", "#653C00", "#2259B0", "#6A46BB", "#096A69", "#FFFFFF"],
     },
     "donker": {
         "achter": "#0B0B0D", "voor": "#EDEEF1",
-        "ansi": ["#3A3B42", "#FF6B70", "#3FD17F", "#F2B544", "#2F7BF5", "#8B5CF6", "#0EA5A4", "#A3A8B4",
-                 "#868C98", "#FF898D", "#65DA99", "#F5C469", "#5995F7", "#A27DF8", "#3EB7B6", "#EDEEF1"],
+        "ansi": ["#3A3B41", "#FF6B70", "#3FD17F", "#F2B544", "#2F7BF5", "#8B5CF6", "#0EA5A4", "#C0C4CD",
+                 "#A2A7B2", "#FF898D", "#65DA99", "#F5C469", "#5995F7", "#A27DF8", "#3EB7B6", "#EDEEF1"],
     },
 }
 

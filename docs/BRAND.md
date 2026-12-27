@@ -94,20 +94,36 @@ The colors are also in the code: [`bugos_ui.py`](../system_files/usr/lib/bugos/p
 [`BugOSLight.colors`](../system_files/usr/share/color-schemes/BugOSLight.colors) and
 [`BugOSDark.colors`](../system_files/usr/share/color-schemes/BugOSDark.colors) (desktop).
 
+### What you have to see (December 2026)
+
+The greys used to be so close together that a chosen row, a button and a folder hardly showed. Now these are the lowest contrasts, in
+light, dark and true black (`tools/test_palette.py` checks them; everything that is made from the colours follows):
+
+| What | On the page | On a card |
+|---|---|---|
+| Quiet text (`tekst2`) | 7:1 | 7:1 |
+| The quietest text (`tekst3`) | 5.5:1 | 5.5:1 |
+| The edge of what you can click (`rand_sterk`), a switch that is off | 3:1 | 3:1 |
+| The edge of a card, a line (`rand`) | 1.4:1 | 1.5:1 |
+| A chosen row, a button (`knop`) | 1.2:1 | 1.3:1 |
+| A folder | 3:1 | |
+
+Folders are slate, not pale grey; an archive stays amber, so you tell them apart at once. Who wants more: the contrast themes.
+
 ### Dark, and true black for OLED (December 2026)
 
 Dark is made for deep-black screens (OLED, mini-LED) as much as for ordinary ones:
 
 - **A near-black base** (`#0B0B0D`), not a grey one. Grey "blacks" look washed out on an OLED and light up the whole
   panel.
-- **Clear steps up**, each one a little lighter: the page (`#0B0B0D`), a card or list (`#16171A`), a card under the
-  mouse (`#1D1E22`); a button (`#222327`), under the mouse (`#2C2D32`) and pressed (`#36373D`). Every button has the
+- **Clear steps up**, each one a little lighter: the page (`#0B0B0D`), a card or list (`#1A1B1F`), a card under the
+  mouse (`#24252A`); a button (`#2F3035`), under the mouse (`#3C3D44`) and pressed (`#494B53`). Every button has the
   same three states in every app: rest, hover, pressed.
-- **One grey for what is off** (`text_off`: `#676C75` on dark, `#8E919D` on light): the words and the icon of every
+- **One grey for what is off** (`text_off`: `#7C818B` on dark, `#7E828F` on light): the words and the icon of every
   button, row, field and menu entry that you cannot use now. A contrast theme uses the grey of its outlines for it.
 - **Neutral greys.** The old dark greys had a blue cast that looked purple on an OLED; the surfaces are now neutral.
 - **Text always readable:** normal and secondary text reach WCAG AA (4.5:1) on every surface; the soft red of what you
-  chose is a little richer (`#3B141B`), with red text on it that still reaches 4.5:1.
+  chose is a little richer (`#4A1720`), with red text on it that still reaches 4.5:1.
 - **Tooltips stay dark** in dark (a lifted surface with a thin edge), never a bright block that flashes at night.
 - **True black (OLED)** is a switch under Settings > Display and appearance > Appearance, **on by default** since
   December 2026: `bugos-theme inloggen` turns it on once per account (marker `~/.config/bugos/zwart-standaard`), and
@@ -203,6 +219,8 @@ pixels for older programs. Settings > Easier to see > Bigger pointer keeps worki
 - **Files: finding things** (Beta): buttons above the files show one type (Archives, Programs, Documents, ...), in Downloads
   always and elsewhere from 12 files on. Downloads has the newest on top, "Today" and "Yesterday" as the date, and folders among
   the files; how you sort a folder is remembered for that folder. The search field knows types too ("zip", "photo").
+- **Files: tabs** (December 2026, Beta): a row of tabs above the files from the second one on, each with its own place, Back, search and
+  choice. The + in the title bar and Ctrl+T open one; the open tab is on `knop`, the others have an outline (`rand`).
 - **Files: columns** (December 2026, an option next to the tiles, which stay the default): every folder is a column
   and the folder you choose opens in the next column, so the whole path stands side by side; at the end, a preview
   of the chosen file. Rows are 30 px with a small folder or paper, the folders on the way are the same calm grey as
@@ -264,7 +282,7 @@ All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, fro
 
 - **Taskbar**: by default fixed across the whole width at the bottom, 56 px high and always visible (the owner's choice over the design's floating bar; floating and hiding on hover are options). Start (the ladybug) and the pinned apps in the middle, no search box (Start searches as you type); on the right the tray, one button for Wi-Fi, sound and battery (the quick menu) and the clock. A pinned app that is not installed is not shown. Settings > Appearance > Taskbar changes it, and bugos-shell follows every choice at once (it reads `~/.config/bugos/taakbalkstijl`):
   - **Sizes** (on Normal; they follow the bar's height h): Start 44 × 44 (h − 12) with a 30 px ladybug; app buttons 46 × 50 (h − 6) with the app's own icon (no tile, see Icons) in a 34 px place; the quick menu and the clock 40 high (h − 16), the quick menu 12 px inside on each side (Wi-Fi and sound 16 px, battery 18). Every bar button has 11 px corners, a soft plate when you point at it (white 8 % on dark), and a stronger one (white 12 % on dark, black 8 % on light) while it is pressed or its menu is open. That stronger plate is the one on Start and the quick menu in the step 6 design: that picture shows the start menu and the quick menu open at the same time, and the clock (whose calendar is closed) has none. At rest they sit on the bar without a plate. Small is 48 px, large 64.
-  - **App state**: under the icon, 4 px below it, a 16 × 3 pill for the app in front (#FF6B78 on dark and true black, the accent on light) on a soft plate (white 12 % on dark), a 5 × 3 grey dot (#A3A8B4 on dark) for an app that is open, nothing for a pinned app that is not. An app that asks for attention: the pill on a plate of the accent at 30 %, until its window is in front. Too many apps for the room: the buttons get narrower, then the rest goes behind a "More apps" button (•••) with a menu, like Windows 11; nothing runs under the tray or the clock.
+  - **App state**: under the icon, 4 px below it, a 16 × 3 pill for the app in front (#FF6B78 on dark and true black, the accent on light) on a soft plate (white 12 % on dark), a 5 × 3 grey dot (#C0C4CD on dark) for an app that is open, nothing for a pinned app that is not. An app that asks for attention: the pill on a plate of the accent at 30 %, until its window is in front. Too many apps for the room: the buttons get narrower, then the rest goes behind a "More apps" button (•••) with a menu, like Windows 11; nothing runs under the tray or the clock.
   - **Clock**: two lines, 12 px, right-aligned: the time in medium weight, under it a short date in grey in the system's language ("wo 9 dec.", "Wed 9 Dec", in US English "Wed Dec 9"). There is no separate bell: like Windows 11 the clock opens the notifications above the calendar, carries the number of new ones on a small red badge, and shows a struck-through bell while Do not disturb is on.
   - **Clicks**: a click on the bar while Start or a menu is open closes it and does what you clicked (an app, a tray icon, the quick menu) in one go; a click on an empty part only closes it. Right-click on an empty part: Task Manager, Show desktop (Show open windows while the desktop shows; it follows KWin) and Taskbar settings (Settings > Taskbar). Clicking the bar never takes the keyboard from the window you are in. Only a click on an empty part with nothing open gives it to the bar: every app button then works with Tab, Enter or Space, and the Menu key or Shift+F10 for its menu (Start and the tray icons too); Esc goes back to the window.
   - **Style**: **Fixed** (the default: a full-width bar against the edge, square corners, a thin line on the inside), **Floating** (8 px off the edge, rounded corners, glass with a soft shadow; windows keep the bar and the gap free) or **Dock** (only as wide as Start and your apps, centred and rounded, with the tray and the clock in their own small rounded part in the corner).
@@ -321,7 +339,7 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   the BugOS window decoration is active, so a window never has two sets; they follow a switch of the decoration
   while the app runs (the app watches kwinrc). `tools/test_titlebar.py` checks the bar.
   Choices for the owner to confirm: the search field in the bar sits one step below the bar, as in the canvas (a
-  #F6F5F5 field on a white bar): `knop` on the `achter` bar in light, `vlak` in dark and true black, with a `rand`
+  #F2F0F0 field on a white bar): `knop` on the `achter` bar in light, `vlak` in dark and true black, with a `rand`
   border (2 px `accent` with focus, like every field); typed text is 12.5 px like the hint. The search pill of
   Characters (step 12) follows its canvas: a `vlak` pill without a visible border, also with focus (the caret shows
   the focus). The bar's minimum width covers the left zone, a fixed centre group and the right zone, so a window never

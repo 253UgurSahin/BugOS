@@ -18,18 +18,18 @@ QtObject {
     property bool zwart: false
 
     // Kleuren (licht / donker), dezelfde namen als in Design.qml van het startmenu.
-    readonly property color achter: donker ? (zwart ? "#000000" : "#0B0B0D") : "#F6F5F5"  // het paneel om de kaarten heen
-    readonly property color vlak: donker ? (zwart ? "#0E0E10" : "#16171A") : "#FFFFFF"  // een kaart
-    readonly property color vlakHover: donker ? (zwart ? "#16171A" : "#1D1E22") : "#FBF9F9"  // een kaart onder de muis
-    readonly property color rand: donker ? (zwart ? "#202125" : "#26272C") : "#E6E2E2"  // dunne rand om paneel en kaart
-    readonly property color randSterk: donker ? (zwart ? "#33343B" : "#3A3B42") : "#D5D0D0"  // rand onder de muis
+    readonly property color achter: donker ? (zwart ? "#000000" : "#0B0B0D") : "#F2F0F0"  // het paneel om de kaarten heen
+    readonly property color vlak: donker ? (zwart ? "#121316" : "#1A1B1F") : "#FFFFFF"  // een kaart
+    readonly property color vlakHover: donker ? (zwart ? "#1D1E22" : "#24252A") : "#F4F2F2"  // een kaart onder de muis
+    readonly property color rand: donker ? (zwart ? "#34363C" : "#3A3B41") : "#CFC9C9"  // dunne rand om paneel en kaart
+    readonly property color randSterk: donker ? (zwart ? "#5F6167" : "#65676D") : "#8F8888"  // rand onder de muis
     readonly property color tekst: donker ? "#EDEEF1" : "#16171C"        // de titel van een venster
-    readonly property color tekst2: donker ? "#A3A8B4" : "#5D6270"       // uitleg (geen open vensters)
+    readonly property color tekst2: donker ? "#C0C4CD" : "#454A56"       // uitleg (geen open vensters)
     readonly property color accent: donker ? "#EA3B4B" : "#DE2F3E"       // de ring om het gekozen venster
     readonly property color accentTekst: donker ? "#FFFFFF" : "#FFFFFF"  // het kruisje op de rode sluitknop
-    readonly property color knop: donker ? (zwart ? "#1A1B1F" : "#222327") : "#F1EEEE"  // achtergrond achter het voorbeeld, knopjes
-    readonly property color knopHover: donker ? (zwart ? "#24252A" : "#2C2D32") : "#E8E4E4"  // knopje onder de muis
-    readonly property color fout: donker ? "#FF6B70" : "#C8213A"         // sluitknop onder de muis (rood, zoals Windows)
+    readonly property color knop: donker ? (zwart ? "#2A2B30" : "#2F3035") : "#DFDADA"  // achtergrond achter het voorbeeld, knopjes
+    readonly property color knopHover: donker ? (zwart ? "#35363C" : "#3C3D44") : "#D3CDCD"  // knopje onder de muis
+    readonly property color fout: donker ? "#FF6B70" : "#B81B32"         // sluitknop onder de muis (rood, zoals Windows)
 
     // De schaduw onder het paneel. bugos_ui.py heeft 'schaduw' als rgba-tekst (rgba(22,23,28,0.06) / rgba(0,0,0,0.35));
     // voor een zwevend paneel boven andere vensters is die lichte schaduw te zwak, dus hier wat sterker, in dezelfde tint.

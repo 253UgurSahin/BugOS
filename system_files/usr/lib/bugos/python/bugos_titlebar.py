@@ -615,7 +615,8 @@ class BarButton(QAbstractButton):
                               straal - lijn / 2)
         if ring_zichtbaar(self):
             on = self._strong()
-            bugos_ui.paint_ring(p, r, straal, inkt if on else QColor(OVER_VIDEO) if self.overlay else _kleur("accent", self), on)
+            bugos_ui.paint_ring(p, r, straal, inkt if on else QColor(OVER_VIDEO) if self.overlay
+                                else _kleur("accent" if tegel is None else "accent_gekozen", self), on)
         g = px(self.glyph_px)
         vak = QRectF((r.width() - g) / 2, (r.height() - g) / 2, g, g)
         lijn = TITLE_BAR["glyph_line"] if self.line is None else self.line

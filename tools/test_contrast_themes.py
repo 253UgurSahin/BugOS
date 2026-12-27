@@ -1353,8 +1353,10 @@ for name in THEMES:
         front = pixels(first, QRect(rows[0].topLeft(), QSize(24, rows[0].height())))
         surface = pixels(first, rows[0]).most_common(1)[0][0]
         corner = QRect(rows[0].topLeft(), QSize(2, 2))
+        # (A few red pixels are the edge of an icon on the red surface.)
         if kind in TREES and (first.copy(corner) != last.copy(corner)
-                              or not strong and any(is_red(QColor(colour)) and ratio(colour, surface) > 1.5 for colour in front)):
+                              or not strong and any(n > 24 and is_red(QColor(colour)) and ratio(colour, surface) > 1.5
+                                                    for colour, n in front.items())):
             corners.append(kind)
     if not strong:
         del seen["Playlists in the sidebar of Music"]   # (a small heading: its words get darker)

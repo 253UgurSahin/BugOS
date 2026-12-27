@@ -105,7 +105,7 @@ def nep_foto(factor: float = 2.0) -> QImage:
     """Een 'bureaublad' op 200 %: een kleurverloop met een rood vlak op (100, 100)-(200, 150) (in schermpunten)."""
     b, h = int(g.width() * factor), int(g.height() * factor)
     img = QImage(b, h, QImage.Format.Format_RGB32)
-    img.fill(QColor("#F6F5F5"))
+    img.fill(QColor("#F2F0F0"))
     p = QPainter(img)
     p.fillRect(int(100 * factor), int(100 * factor), int(100 * factor), int(50 * factor), QColor("#DE2F3E"))
     p.end()

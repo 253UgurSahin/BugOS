@@ -240,7 +240,7 @@ LaagVenster {
         anchors.fill: parent
         radius: r ? r.o.rKnop : 8
         color: r ? r.o.surface : "white"
-        border.color: r ? r.o.rand : "#E6E2E2"
+        border.color: r ? r.o.rand : "#CFC9C9"
         HoverHandler { id: cardHover }
 
         ListView {
@@ -278,8 +278,8 @@ LaagVenster {
                 width: preview.cardWidth
                 height: preview.cardHeight
                 radius: preview.r ? preview.r.o.rKnop - 2 : 6
-                color: windowHover.hovered ? (preview.r ? preview.r.o.knopHover : "#E8E4E4")
-                     : active ? (preview.r ? preview.r.o.knop : "#F1EEEE") : "transparent"
+                color: windowHover.hovered ? (preview.r ? preview.r.o.knopHover : "#D3CDCD")
+                     : active ? (preview.r ? preview.r.o.knop : "#DFDADA") : "transparent"
                 Behavior on color { ColorAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: title
@@ -353,7 +353,7 @@ LaagVenster {
                                 antialiasing: true
                                 rotation: modelData
                                 color: closeArea.containsMouse ? (preview.r ? preview.r.o.accentTekst : "white")
-                                     : (preview.r ? preview.r.o.tekst2 : "#5D6270")
+                                     : (preview.r ? preview.r.o.tekst2 : "#454A56")
                             }
                         }
                         MouseArea {
@@ -375,7 +375,7 @@ LaagVenster {
                     width: parent.width - 2 * preview.pad
                     height: preview.thumbHeight
                     radius: preview.r ? preview.r.o.rKnop - 4 : 4
-                    color: windowCard.live ? "transparent" : (preview.r ? preview.r.o.achter : "#F6F5F5")
+                    color: windowCard.live ? "transparent" : (preview.r ? preview.r.o.achter : "#F2F0F0")
                     clip: true
                     Loader {
                         objectName: "previewBigIcon"

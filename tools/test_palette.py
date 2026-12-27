@@ -73,6 +73,21 @@ for thema in THEMA_NAMEN:
     low = [(a, b, round(contrast(k[a], k[b]), 2)) for a, b, m in pairs if contrast(k[a], k[b]) < m]
     check(not low, f"{thema}: text, links, status colours and red buttons reach WCAG AA on their surfaces {low}")
 
+# You also have to see where things are: the chosen row, the edge of a button, a card, a folder. (Until 2026-12 a chosen row was 1.06:1
+# on the page in light, an outline 1.4:1 and a folder 1.4:1.) The contrast themes have outlines of their own.
+SEE = [("tekst2", "achter", 7), ("tekst2", "vlak", 7), ("tekst3", "achter", 5.5), ("tekst3", "vlak", 5.5),       # quiet text
+       ("rand_sterk", "achter", 3), ("rand_sterk", "vlak", 3), ("schuif_uit", "achter", 3),                      # what you can click
+       ("rand", "achter", 1.4), ("rand", "vlak", 1.5),                                                           # a card, a line
+       ("vlak", "achter", 1.12),
+       ("knop", "achter", 1.2), ("knop", "vlak", 1.3), ("knop_hover", "achter", 1.35), ("knop_hover", "knop", 1.12),   # chosen, under the mouse
+       ("knop_druk", "knop_hover", 1.15), ("text_off", "vlak", 3),
+       ("map_achter", "achter", 3), ("map_voor", "achter", 2.6), ("map_teken", "map_voor", 3)]                   # a folder and its sign
+for thema in ("licht", "donker", "zwart"):
+    k = kleuren_voor(thema)
+    low = [(a, b, round(contrast(k[a], k[b]), 2), m) for a, b, m in SEE if contrast(k[a], k[b]) < m]
+    check(not low, f"{thema}: you see what is chosen, where a button and a card end, and the folders {low}")
+    check(contrast(k["text_off"], k["achter"]) < contrast(k["tekst3"], k["achter"]) / 1.4, f"{thema}: and what is off still looks off")
+
 # ============================================================================================ built for OLED
 for thema in ("donker", "zwart"):
     k = kleuren_voor(thema)

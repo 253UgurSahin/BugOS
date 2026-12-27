@@ -76,8 +76,8 @@ def palet(thema: str) -> dict[str, str]:
         "paars": TINTEN["paars"], "cyaan": TINTEN["turkoois"],
     }
     p = {n: leesbaar(c, achter, naar) for n, c in basis.items()}
-    p["zwart"] = k["rand_sterk"] if donker else tekst
-    p["wit"] = k["tekst2"] if donker else k["rand_sterk"]
+    p["zwart"] = k["rand"] if donker else tekst
+    p["wit"] = k["tekst2"] if donker else k["rand"]
     return {"achter": achter, "tekst": tekst, **p}
 
 

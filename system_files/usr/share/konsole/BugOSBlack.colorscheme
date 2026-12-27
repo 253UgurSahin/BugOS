@@ -10,13 +10,13 @@ Color=0,0,0
 Color=0,0,0
 
 [Color0]
-Color=51,52,59
+Color=52,54,60
 
 [Color0Intense]
-Color=134,140,152
+Color=162,167,178
 
 [Color0Faint]
-Color=31,31,35
+Color=31,32,36
 
 [Color1]
 Color=255,107,112
@@ -73,13 +73,13 @@ Color=62,183,182
 Color=8,99,98
 
 [Color7]
-Color=163,168,180
+Color=192,196,205
 
 [Color7Intense]
 Color=237,238,241
 
 [Color7Faint]
-Color=98,101,108
+Color=115,118,123
 
 [Foreground]
 Color=237,238,241

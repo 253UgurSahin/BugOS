@@ -699,8 +699,8 @@ Window {{
         property real schaal: 1
         property int paneelHoogte: 48
         property var hoofdScherm: null
-        property var o: ({{ rKnop: 8, vlak: "#FFFFFF", rand: "#E6E2E2", knop: "#F1EEEE", knopHover: "#E8E4E4",
-                           accent: "#DE2F3E", accentTekst: "#FFFAEF", tekst: "#16171C", tekst2: "#5D6270", achter: "#F6F5F5" }})
+        property var o: ({{ rKnop: 8, vlak: "#FFFFFF", rand: "#CFC9C9", knop: "#DFDADA", knopHover: "#D3CDCD",
+                           accent: "#DE2F3E", accentTekst: "#FFFAEF", tekst: "#16171C", tekst2: "#454A56", achter: "#F2F0F0" }})
         function tr(nl, en) {{ return en }}
     }}
     WindowPreview {{

@@ -97,6 +97,7 @@ QPushButton#rond {{ min-width: {px(30)}px; max-width: {px(30)}px; min-height: {p
 QPushButton#keus:hover, QPushButton#rond:hover {{ background: {K['knop']}; }}
 QPushButton#keus:checked {{ {bugos_ui.chosen_css('knop_hover' if bugos_ui.DONKER else 'knop')} }}
 QPushButton#keus[ring="true"] {{ border: 2px solid {K['accent']}; {tool_size(2)} }}
+QPushButton#keus:checked[ring="true"] {{ border-color: {K['accent_gekozen']}; }}
 {strong_ring}
 QPushButton#rond[ring="true"] {{ border: 2px solid {K['accent']}; }}
 QFrame#nieuwpil {{ background: {K['knop_hoofd']}; border: none; border-radius: {px(15)}px; }}

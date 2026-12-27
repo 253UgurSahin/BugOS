@@ -422,13 +422,13 @@ Item {
         width: Math.min(parent.width, parent.height * 1.6)
         height: width / 1.6
         color: "#FFFFFF"
-        border.color: "#D5D0D0"
-        Rectangle { x: 1; y: 1; width: parent.width - 2; height: parent.height * 0.1; color: "#F1EEEE" }
-        Rectangle { x: parent.width * 0.05; y: parent.height * 0.18; width: parent.width * 0.22; height: parent.height * 0.72; radius: 3; color: "#F6F5F5" }
+        border.color: "#8F8888"
+        Rectangle { x: 1; y: 1; width: parent.width - 2; height: parent.height * 0.1; color: "#DFDADA" }
+        Rectangle { x: parent.width * 0.05; y: parent.height * 0.18; width: parent.width * 0.22; height: parent.height * 0.72; radius: 3; color: "#F2F0F0" }
         Rectangle { x: parent.width * 0.32; y: parent.height * 0.18; width: parent.width * 0.62; height: parent.height * 0.3; radius: 4; color: t.kleur }
         Repeater {
             model: 4
-            Rectangle { required property int index; x: parent.width * 0.32; y: parent.height * (0.56 + index * 0.09); width: parent.width * (0.6 - index * 0.1); height: Math.max(2, parent.height * 0.04); radius: height / 2; color: "#E6E2E2" }
+            Rectangle { required property int index; x: parent.width * 0.32; y: parent.height * (0.56 + index * 0.09); width: parent.width * (0.6 - index * 0.1); height: Math.max(2, parent.height * 0.04); radius: height / 2; color: "#CFC9C9" }
         }
     }
 }
@@ -465,7 +465,7 @@ def registreer(map_: Path) -> None:
 
         def _achter(self):
             # True black (BugOSBlack): the window colour is pure black.
-            return QColor(("#000000" if NEP.get("zwart") else "#0B0B0D") if NEP["donker"] else "#F6F5F5")
+            return QColor(("#000000" if NEP.get("zwart") else "#0B0B0D") if NEP["donker"] else "#F2F0F0")
 
         def _tekst(self):
             return QColor("#EDEEF1" if NEP["donker"] else "#16171C")
@@ -743,8 +743,8 @@ def test_maten(p: Proef) -> None:
 
 def test_donker(p: Proef) -> None:
     # (light, dark, true black): the panel, and the card of a window that is not chosen (its own colour, not black).
-    for donker, zwart, verwacht, kaart_verwacht in ((False, False, "#f6f5f5", "#ffffff"), (True, False, "#0b0b0d", "#16171a"),
-                                                   (True, True, "#000000", "#0e0e10")):
+    for donker, zwart, verwacht, kaart_verwacht in ((False, False, "#f2f0f0", "#ffffff"), (True, False, "#0b0b0d", "#1a1b1f"),
+                                                   (True, True, "#000000", "#121316")):
         NEP["donker"], NEP["zwart"] = donker, zwart
         obj, venster, _m, _f = p.open(vensters(3))
         achter = kaart = None

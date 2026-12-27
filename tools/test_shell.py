@@ -3790,8 +3790,8 @@ instellingen.veranderd.emit("achtergrond")
 wacht(150)
 dot = ROOT / "system_files/usr/share/wallpapers/bugos/contents"
 zwart_wit = "#ff000000"
-oud = {"licht": "#ffffff", "donker": "#16171a"}   # the pop-ups as they always were (o.vlak)
-for naam, venster_kleur, tekst in (("licht", "#F6F5F5", "#16171C"), ("donker", "#0B0B0D", "#EDEEF1"),
+oud = {"licht": "#ffffff", "donker": "#1a1b1f"}   # the pop-ups as they always were (o.vlak)
+for naam, venster_kleur, tekst in (("licht", "#F2F0F0", "#16171C"), ("donker", "#0B0B0D", "#EDEEF1"),
                                    ("zwart", "#000000", "#EDEEF1")):
     instellingen.gevraagd.clear()
     app.setPalette(palet(venster_kleur, tekst))
@@ -3823,7 +3823,7 @@ for naam, venster_kleur, tekst in (("licht", "#F6F5F5", "#16171C"), ("donker", "
         klopt(root.property("achtergrondBeeld") == str(dot / ("images_dark" if naam == "donker" else "images") / "3840x2160.jpg"),
               f"{label}: the desktop shows the {label} Dot ({root.property('achtergrondBeeld')})")
 # From light straight to true black (both change at once): the black Dot, chosen once (no dark picture in between).
-app.setPalette(palet("#F6F5F5", "#16171C"))
+app.setPalette(palet("#F2F0F0", "#16171C"))
 wacht(150)
 instellingen.gevraagd.clear()
 app.setPalette(palet("#000000", "#EDEEF1"))

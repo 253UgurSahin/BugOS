@@ -4,12 +4,12 @@
   <defs>
     <style type="text/css" id="current-color-scheme">
         .ColorScheme-Text { color:#16171C; }
-        .ColorScheme-Background { color:#F6F5F5; }
+        .ColorScheme-Background { color:#F2F0F0; }
         .ColorScheme-ViewBackground { color:#FFFFFF; }
-        .ColorScheme-ButtonBackground { color:#F1EEEE; }
-        .ColorScheme-Highlight { color:#FDE9E9; }
+        .ColorScheme-ButtonBackground { color:#DFDADA; }
+        .ColorScheme-Highlight { color:#FBDFE0; }
         .ColorScheme-ButtonFocus { color:#DE2F3E; }
-        .ColorScheme-NeutralText { color:#8F5600; }
+        .ColorScheme-NeutralText { color:#7E4B00; }
     </style>
     <radialGradient id="shadow-corner" gradientUnits="userSpaceOnUse" cx="144" cy="22" fx="144" fy="22" r="32.1127"><stop offset="0" stop-color="#000000" stop-opacity="0.1512"/><stop offset="0.0556" stop-color="#000000" stop-opacity="0.1429"/><stop offset="0.1111" stop-color="#000000" stop-opacity="0.13"/><stop offset="0.1667" stop-color="#000000" stop-opacity="0.1123"/><stop offset="0.2222" stop-color="#000000" stop-opacity="0.091"/><stop offset="0.2778" stop-color="#000000" stop-opacity="0.0683"/><stop offset="0.3333" stop-color="#000000" stop-opacity="0.0471"/><stop offset="0.3889" stop-color="#000000" stop-opacity="0.0295"/><stop offset="0.4444" stop-color="#000000" stop-opacity="0.0168"/><stop offset="0.5" stop-color="#000000" stop-opacity="0.0086"/><stop offset="0.5556" stop-color="#000000" stop-opacity="0.0039"/><stop offset="0.6111" stop-color="#000000" stop-opacity="0.0016"/><stop offset="0.6667" stop-color="#000000" stop-opacity="0.0006"/><stop offset="0.7222" stop-color="#000000" stop-opacity="0.0002"/><stop offset="0.7778" stop-color="#000000" stop-opacity="0.0001"/><stop offset="0.8333" stop-color="#000000" stop-opacity="0"/><stop offset="0.8889" stop-color="#000000" stop-opacity="0"/><stop offset="0.9444" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0"/></radialGradient>
     <linearGradient id="shadow-side" gradientUnits="userSpaceOnUse" x1="144" y1="11" x2="144" y2="0"><stop offset="0" stop-color="#000000" stop-opacity="0.0439"/><stop offset="0.0556" stop-color="#000000" stop-opacity="0.0376"/><stop offset="0.1111" stop-color="#000000" stop-opacity="0.0319"/><stop offset="0.1667" stop-color="#000000" stop-opacity="0.0267"/><stop offset="0.2222" stop-color="#000000" stop-opacity="0.0221"/><stop offset="0.2778" stop-color="#000000" stop-opacity="0.0181"/><stop offset="0.3333" stop-color="#000000" stop-opacity="0.0146"/><stop offset="0.3889" stop-color="#000000" stop-opacity="0.0116"/><stop offset="0.4444" stop-color="#000000" stop-opacity="0.0092"/><stop offset="0.5" stop-color="#000000" stop-opacity="0.0071"/><stop offset="0.5556" stop-color="#000000" stop-opacity="0.0055"/><stop offset="0.6111" stop-color="#000000" stop-opacity="0.0041"/><stop offset="0.6667" stop-color="#000000" stop-opacity="0.0031"/><stop offset="0.7222" stop-color="#000000" stop-opacity="0.0023"/><stop offset="0.7778" stop-color="#000000" stop-opacity="0.0017"/><stop offset="0.8333" stop-color="#000000" stop-opacity="0.0012"/><stop offset="0.8889" stop-color="#000000" stop-opacity="0.0008"/><stop offset="0.9444" stop-color="#000000" stop-opacity="0.0006"/><stop offset="1" stop-color="#000000" stop-opacity="0.0004"/></linearGradient>

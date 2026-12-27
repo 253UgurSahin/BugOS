@@ -4,12 +4,12 @@
   <defs>
     <style type="text/css" id="current-color-scheme">
         .ColorScheme-Text { color:#16171C; }
-        .ColorScheme-Background { color:#F6F5F5; }
+        .ColorScheme-Background { color:#F2F0F0; }
         .ColorScheme-ViewBackground { color:#FFFFFF; }
-        .ColorScheme-ButtonBackground { color:#F1EEEE; }
-        .ColorScheme-Highlight { color:#FDE9E9; }
+        .ColorScheme-ButtonBackground { color:#DFDADA; }
+        .ColorScheme-Highlight { color:#FBDFE0; }
         .ColorScheme-ButtonFocus { color:#DE2F3E; }
-        .ColorScheme-NeutralText { color:#8F5600; }
+        .ColorScheme-NeutralText { color:#7E4B00; }
     </style>
 
   </defs>

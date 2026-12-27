@@ -14,7 +14,7 @@ Which colour token does what (the design canvas, step 2, mapped to the BugOS pal
   close hover    knop_hoofd    pressed: knop_hoofd_druk; the glyph is accent_tekst (white)
   hairline       rand          1 px under the bar of other apps (the canvas, step 2, 'other app'); not under the bar
                                of a BugOS app, whose own header row continues the window surface (docs/BRAND.md)
-  outline        rand_sterk    1 px around the window; in dark it is rand (rand_sterk is too bright there)
+  outline        rand          1 px around the window; in a contrast theme it is rand_sterk
   shadow         TITLE_BAR["shadow"]   light and dark; true black and the contrast themes have none (the outline is the edge)
 
 Usage:  python3 tools/decoration/make.py            write the header
@@ -39,9 +39,9 @@ STYLE = REPO / "build_files" / "style.sh"
 # The colour scheme each token set belongs to (system_files/usr/share/color-schemes) and the outline token per theme.
 THEMES = (
     # (C++ name, theme in tokens.py, colour scheme, outline token, shadow key in TITLE_BAR["shadow"] or None)
-    ("Light", "licht", "BugOSLight", "rand_sterk", "licht"),
+    ("Light", "licht", "BugOSLight", "rand", "licht"),
     ("Dark", "donker", "BugOSDark", "rand", "donker"),
-    ("Black", "zwart", "BugOSBlack", "rand_sterk", None),
+    ("Black", "zwart", "BugOSBlack", "rand", None),
     *((scheme.removeprefix("BugOS"), f"contrast-{name}", scheme, "rand_sterk", None) for name, scheme in CONTRAST_SCHEMES.items()),
 )
 COLOURS = ("achter", "tekst", "tekst2", "tekst3", "rand", "knop_hover", "knop_druk", "knop_hoofd", "knop_hoofd_druk",

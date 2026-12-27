@@ -52,38 +52,38 @@ ROOD = "#DE2F3E"
 KLEUREN = {
     "licht": {
         # Kleine tekst haalt overal minstens 4,5:1 contrast (WCAG AA): tekst3, goed en let_op iets donkerder (U137).
-        "achter": "#F6F5F5", "zijbalk": "#F6F5F5", "vlak": "#FFFFFF", "vlak_hover": "#FBF9F9",
-        "rand": "#E6E2E2", "rand_sterk": "#D5D0D0", "tekst": "#16171C", "tekst2": "#5D6270",
-        "tekst3": "#6B7080", "accent": "#DE2F3E", "accent_hover": "#C82434", "accent_tekst": "#FFFFFF",
+        "achter": "#F2F0F0", "zijbalk": "#F2F0F0", "vlak": "#FFFFFF", "vlak_hover": "#F4F2F2",
+        "rand": "#CFC9C9", "rand_sterk": "#8F8888", "tekst": "#16171C", "tekst2": "#454A56",
+        "tekst3": "#565B69", "accent": "#DE2F3E", "accent_hover": "#C82434", "accent_tekst": "#FFFFFF",
         # The words and the icon of every control that is off, always the same grey. It is lighter than tekst3, or a quiet button
         # (tekst2) looks the same on and off (B675). In a contrast theme it is also the grey of the outline, as in Windows.
-        "text_off": "#8E919D",
-        "accent_zacht": "#FDE9E9", "accent_lijn": "#F3B7BB", "goed": "#0E7A48", "goed_zacht": "#E3F5EC",
-        "let_op": "#8F5600", "let_op_zacht": "#FFF3DC", "fout": "#C8213A", "fout_zacht": "#FDE8EA",
-        "schaduw": "rgba(22,23,28,0.06)", "knop": "#F1EEEE", "knop_hover": "#E8E4E4", "schuif_uit": "#8E8888",
-        "map_voor": "#D6D2D4", "map_achter": "#BDB8BB", "map_teken": "#5D6270",
+        "text_off": "#7E828F",
+        "accent_zacht": "#FBDFE0", "accent_lijn": "#E58A92", "goed": "#0B6B3E", "goed_zacht": "#E3F5EC",
+        "let_op": "#7E4B00", "let_op_zacht": "#FFF3DC", "fout": "#B81B32", "fout_zacht": "#FDE8EA",
+        "schaduw": "rgba(22,23,28,0.06)", "knop": "#DFDADA", "knop_hover": "#D3CDCD", "schuif_uit": "#7C7676",
+        "map_voor": "#8D93A1", "map_achter": "#6B7180", "map_teken": "#FFFFFF",
         # Hoofdknoppen: wit op rood haalt 4,5:1; gekozen tekst op accent_zacht ook (U273).
-        "knop_hoofd": "#DE2F3E", "knop_hoofd_hover": "#C82434", "accent_gekozen": "#C82434",
+        "knop_hoofd": "#DE2F3E", "knop_hoofd_hover": "#C82434", "accent_gekozen": "#B81B2C",
         # Pressed: one step past hover (rest -> hover -> pressed), the same in every app.
-        "knop_druk": "#DDD8D8", "knop_hoofd_druk": "#B21F2E",
+        "knop_druk": "#C4BDBD", "knop_hoofd_druk": "#B21F2E",
     },
     "donker": {
         # Dark, redone for OLED and other deep-black screens (2026-12): near-black base with clear elevation steps
         # (base -> card/list -> control -> hover), neutral greys without the old blue cast, and a richer red tint for
         # what you chose. Text keeps 4.5:1 or more on cards and lists (WCAG AA; checked in tools/test_os_apps.py,
         # U273, and tools/test_palette.py).
-        "achter": "#0B0B0D", "zijbalk": "#0B0B0D", "vlak": "#16171A", "vlak_hover": "#1D1E22",
-        "rand": "#26272C", "rand_sterk": "#3A3B42", "tekst": "#EDEEF1", "tekst2": "#A3A8B4",
-        "tekst3": "#868C98", "accent": "#EA3B4B", "accent_hover": "#F25262", "accent_tekst": "#FFFFFF",
-        "text_off": "#676C75",
-        "accent_zacht": "#3B141B", "accent_lijn": "#6E2230", "goed": "#3FD17F", "goed_zacht": "#0F2A1C",
+        "achter": "#0B0B0D", "zijbalk": "#0B0B0D", "vlak": "#1A1B1F", "vlak_hover": "#24252A",
+        "rand": "#3A3B41", "rand_sterk": "#65676D", "tekst": "#EDEEF1", "tekst2": "#C0C4CD",
+        "tekst3": "#A2A7B2", "accent": "#EA3B4B", "accent_hover": "#F25262", "accent_tekst": "#FFFFFF",
+        "text_off": "#7C818B",
+        "accent_zacht": "#4A1720", "accent_lijn": "#9A3344", "goed": "#3FD17F", "goed_zacht": "#0F2A1C",
         "let_op": "#F2B544", "let_op_zacht": "#2F2612", "fout": "#FF6B70", "fout_zacht": "#3A1418",
-        "schaduw": "rgba(0,0,0,0.5)", "knop": "#222327", "knop_hover": "#2C2D32", "schuif_uit": "#6E7079",
-        "map_voor": "#4E5059", "map_achter": "#3C3E46", "map_teken": "#D5D8DF",
+        "schaduw": "rgba(0,0,0,0.5)", "knop": "#2F3035", "knop_hover": "#3C3D44", "schuif_uit": "#8A8D97",
+        "map_voor": "#8B92A1", "map_achter": "#656B79", "map_teken": "#0B0B0D",
         # In het donker is het accent lichter (voor rode tekst); de hoofdknop is donkerder, zodat wit erop 4,5:1
         # haalt, en wordt bij aanwijzen nog donkerder (U273).
-        "knop_hoofd": "#D02C3C", "knop_hoofd_hover": "#BC2434", "accent_gekozen": "#F5606E",
-        "knop_druk": "#36373D", "knop_hoofd_druk": "#A81F2E",
+        "knop_hoofd": "#D02C3C", "knop_hoofd_hover": "#BC2434", "accent_gekozen": "#FF7D89",
+        "knop_druk": "#494B53", "knop_hoofd_druk": "#A81F2E",
     },
 }
 
@@ -92,11 +92,11 @@ KLEUREN = {
 # visible, and the soft tints are a little deeper. The colour scheme, Kvantum style, title bar and terminal profile
 # for it are all called BugOSBlack (made by the generators in tools/, from these values).
 ZWART = {
-    "achter": "#000000", "zijbalk": "#000000", "vlak": "#0E0E10", "vlak_hover": "#16171A",
-    "rand": "#202125", "rand_sterk": "#33343B", "knop": "#1A1B1F", "knop_hover": "#24252A",
-    "accent_zacht": "#300E14", "accent_lijn": "#5E1C28", "goed_zacht": "#0A2215", "fout_zacht": "#300F13",
-    "schaduw": "rgba(0,0,0,0.6)", "map_voor": "#45474F", "map_achter": "#34363D", "knop_druk": "#2F3036",
-    "text_off": "#646972",
+    "achter": "#000000", "zijbalk": "#000000", "vlak": "#121316", "vlak_hover": "#1D1E22",
+    "rand": "#34363C", "rand_sterk": "#5F6167", "knop": "#2A2B30", "knop_hover": "#35363C",
+    "accent_zacht": "#3D121A", "accent_lijn": "#8A2C3C", "goed_zacht": "#0A2215", "fout_zacht": "#300F13",
+    "schaduw": "rgba(0,0,0,0.6)", "map_voor": "#848B9A", "map_achter": "#5E6472", "knop_druk": "#42444B",
+    "text_off": "#747983",
 }
 
 
@@ -223,7 +223,7 @@ TITLE_BAR = {
     "side_zone": 232,
     "gap_before_window_buttons": 12,
     "window_radius": 10,          # all four corners
-    "outline": 1,                 # colour: rand_sterk (light, black) or rand (dark)
+    "outline": 1,                 # colour: rand (rand_sterk in a contrast theme)
     "shadow": {"licht": (0, 12, 30, "rgba(40,30,30,0.10)"), "donker": (0, 12, 30, "rgba(0,0,0,0.18)")},
 }
 
@@ -430,8 +430,8 @@ def selection_css(surface: str = "accent", text: str = "accent_tekst", k: dict[s
 
 def row_ring_css(up: int, side: int, *lists: str, button: bool = False) -> str:
     """The style rules for the keyboard's ring on the row that you are on, inside its edge: a row with this padding does not move. On the
-    chosen row of a contrast theme the accent colour hardly shows: there the ring has the colour of the text, with some of the surface
-    around it. button: the rows are buttons."""
+    chosen row the accent colour hardly shows: there it is the stronger red of what you chose. In a contrast theme it has the colour of
+    the text, with some of the surface around it. button: the rows are buttons."""
     def rule(row: str, body: str) -> str:
         return ", ".join(name + row for name in lists) + f" {{ {body} }}\n"
 
@@ -439,6 +439,8 @@ def row_ring_css(up: int, side: int, *lists: str, button: bool = False) -> str:
     if CONTRAST:
         ring += rule(':checked[ring="true"]' if button else '[ring="true"]::item:focus:selected',
                      f"border: 2px solid {row_colors(True)['tekst']}; margin: 3px; background-clip: margin; padding: {up - 5}px {side - 5}px;")
+    else:
+        ring += rule(':checked[ring="true"]' if button else '[ring="true"]::item:focus:selected', f"border-color: {K['accent_gekozen']};")
     return ring
 
 
@@ -520,6 +522,7 @@ QPushButton[soort="stil"]:disabled {{ color: {k['text_off']}; }}
 QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand_sterk']}; }}
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
+QPushButton[soort="rand"]:disabled {{ border-color: {k['rand']}; }}
 QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
 QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: {px(40) // 2}px; }}
 QPushButton[groot="true"][ring="true"] {{ padding: 9px 21px; }}
@@ -1022,7 +1025,7 @@ def paint_item_ring(p: QPainter, option, r: QRectF, corner: float, color: QColor
     lijst = option.widget
     if option.state & QStyle.StateFlag.State_HasFocus and lijst is not None and lijst.property("ring") is True:
         inside = bool(chosen and CONTRAST)
-        paint_ring(p, r, corner, color or QColor(row_colors(True)["tekst"] if inside else K["accent"]), inside)
+        paint_ring(p, r, corner, color or QColor(row_colors(True)["tekst"] if inside else K["accent_gekozen" if chosen else "accent"]), inside)
 
 
 class FocusRing(QWidget):

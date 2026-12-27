@@ -7,9 +7,9 @@
 
 /* Reservekleuren (BugOS Licht). KDE's colors.css komt na dit bestand en wint dus. */
 @define-color theme_button_decoration_focus_breeze #DE2F3E;
-@define-color theme_bg_color_breeze #F6F5F5;
+@define-color theme_bg_color_breeze #F2F0F0;
 @define-color theme_button_foreground_normal_breeze #16171C;
-@define-color borders_breeze #D5D0D0;
+@define-color borders_breeze #8F8888;
 @define-color bugos_koraal #FF5C50;
 @define-color bugos_on_accent #FFFFFF;
 
