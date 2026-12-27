@@ -50,11 +50,11 @@ class CommandButton(QPushButton):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAccessibleName(words)
         self.keys = keys
-        self.setToolTip(self.tip())
+        self.setToolTip(platte_tip(self.tip()))
         ring_around(self, 8)
 
     def tip(self) -> str:
-        return platte_tip(f"{self.words} ({self.keys})" if self.keys else self.words)
+        return f"{self.words} ({self.keys})" if self.keys else self.words
 
     def show_words(self, on: bool) -> None:
         text = self.words if on else ""
@@ -265,7 +265,7 @@ class Commands:
             possible.add("preview")
         preview = bar.buttons["preview"]
         preview.setChecked(self.preview_on and not why_not)
-        preview.setToolTip(platte_tip(f"{preview.words}: {why_not}") if why_not else preview.tip())
+        preview.setToolTip(platte_tip(f"{preview.words}: {why_not}" if why_not else preview.tip()))
         focus = self.focusWidget()
         gone = next((key for key, b in bar.buttons.items() if b is focus and key not in there & possible), "")
         bar.show_for(there, possible)

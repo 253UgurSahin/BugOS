@@ -1509,9 +1509,20 @@ QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab)
 verwerk()
 klopt(QApplication.focusWidget() is _g2 and _g2.property("ring") is True and _gh.property("ring") is not True,
       "focus ring: Shift+Tab moves the ring (ring=true on the new button, off the old one)")
-_kleur = _gw.grab().toImage().pixelColor(_g2.geometry().center().x(), _g2.geometry().top() + 1)
-klopt(abs(_kleur.red() - QColor(K["accent"]).red()) < 40 and _kleur.green() < 120,
-      f"focus ring: the button with ring=true has a red edge ({_kleur.name()})")
+def _is_accent(colour) -> bool:
+    return abs(colour.red() - QColor(K["accent"]).red()) < 40 and colour.green() < 120
+
+
+# (around the button with an outline: a ring in the place of its outline hardly shows)
+_kleur = _gw.grab().toImage().pixelColor(_g2.geometry().center().x(), _g2.geometry().top() - 3)
+klopt(_is_accent(_kleur), f"focus ring: the button with an outline and ring=true has a red ring around it ({_kleur.name()})")
+QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Backtab)
+verwerk()
+_kleur = _gw.grab().toImage().pixelColor(_g1.geometry().center().x(), _g1.geometry().top() + 1)
+klopt(QApplication.focusWidget() is _g1 and _is_accent(_kleur),
+      f"focus ring: the ordinary button with ring=true has a red edge ({_kleur.name()})")
+QTest.keyClick(QApplication.focusWidget(), Qt.Key.Key_Tab)
+verwerk()
 QTest.mouseClick(_g1, Qt.MouseButton.LeftButton)
 verwerk()
 klopt(QApplication.focusWidget() is _g1 and _g1.property("ring") is not True and _g2.property("ring") is not True,
