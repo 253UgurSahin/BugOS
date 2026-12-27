@@ -36,7 +36,7 @@ Rectangle {
     Loader { id: access; source: "Access.qml"; onLoaded: root.readAccess() }
     function readAccess() {
         for (const name of access.item ? ["largeText", "contrast", "screenKeys"] : [])
-            root[name] = access.item.isOn(name)
+            root[name] = access.item.isOn(name, false)
     }
     function setAccess(name, on) {
         root[name] = on
@@ -80,10 +80,7 @@ Rectangle {
         "bureaublad": "M5 4.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM8.5 20h7M12 16.5V20",
         "hoofdletters": "M12 4L4.5 11.5H8.5V15h7v-3.5h4zM8.5 19h7",
         "vinkje": "M5 12.5L9.5 17L19 7.5",
-        "toegankelijk": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M11.4 7.4a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0M7.8 10.2L12 11.2L16.2 10.2M12 11.2V13.8L9.8 17.4M12 13.8L14.2 17.4",
-        "letters": "M2.5 18.5L8 5.5L13.5 18.5M4.4 14H11.6M15.5 18.5L18.5 11.5L21.5 18.5M16.6 16.2H20.4",
-        "contrast": "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M12 3.5V20.5M12 8H19.5M12 12H20.5M12 16H19.5",
-        "toetsen": "M4.5 6.5h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM6.5 10.3h.01M10.2 10.3h.01M13.8 10.3h.01M17.5 10.3h.01M8.5 14h7"
+        "toegankelijk": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M11.4 7.4a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0M7.8 10.2L12 11.2L16.2 10.2M12 11.2V13.8L9.8 17.4M12 13.8L14.2 17.4"
     })
 
     // Wie er inlogt: de laatste gebruiker (of de eerste), en met welke sessie.
@@ -883,135 +880,19 @@ Rectangle {
             Accessible.ignored: true
             onClicked: accessPanel.close()
         }
-        Rectangle {
+        AccessPanel {
             id: accessPanel
             objectName: "accessPanel"
-            visible: false
             anchors.right: endButtons.right
             anchors.bottom: endButtons.top
             anchors.bottomMargin: 10
             width: Math.min(parent.width - 56, 300)
-            height: accessColumn.implicitHeight + 12
-            radius: 14
-            color: root.panel
-            border.width: 1
-            border.color: root.contrast ? root.outline : Qt.rgba(1, 1, 1, 0.12)
-            Accessible.role: Accessible.Grouping
-            Accessible.name: root.tr("Toegankelijkheid", "Accessibility")
-            function close() {
-                visible = false
-                root.focusField()
-            }
-            Keys.onEscapePressed: close()
-            onVisibleChanged: if (visible && accessRows.count) accessRows.itemAt(0).forceActiveFocus()
-            Column {
-                id: accessColumn
-                x: 6
-                y: 6
-                width: parent.width - 12
-                spacing: 2
-                Row {
-                    height: 36
-                    leftPadding: 14
-                    spacing: 8
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: accessPanel.Accessible.name
-                        textFormat: Text.PlainText
-                        color: "white"
-                        font.pixelSize: 15
-                        font.weight: Font.DemiBold
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: beta.implicitWidth + 14
-                        height: 20
-                        radius: 10
-                        color: "transparent"
-                        border.width: 1
-                        border.color: root.ink(0.5)
-                        Text { id: beta; anchors.centerIn: parent; text: root.tr("Bèta", "Beta"); color: root.ink(0.85); font.pixelSize: 12 }
-                    }
-                }
-                Repeater {
-                    id: accessRows
-                    model: [
-                        { name: "largeText", icon: "letters", words: root.tr("Grote tekst", "Large text") },
-                        { name: "contrast", icon: "contrast", words: root.tr("Hoog contrast", "High contrast") },
-                        { name: "screenKeys", icon: "toetsen", words: root.tr("Schermtoetsenbord", "On-screen keyboard") }
-                    ]
-                    delegate: Rectangle {
-                        id: option
-                        required property int index
-                        required property var modelData
-                        readonly property bool on: root[modelData.name]
-                        Component.onCompleted: objectName = "access-" + modelData.name
-                        // The keyboard comes up behind this panel, so the panel goes, and you can type at once.
-                        function toggle() {
-                            root.setAccess(modelData.name, !on)
-                            if (modelData.name === "screenKeys" && on)
-                                accessPanel.close()
-                        }
-                        function go(step) { accessRows.itemAt((index + step + accessRows.count) % accessRows.count).forceActiveFocus() }
-                        width: accessColumn.width
-                        height: 44
-                        radius: 10
-                        color: optionMouse.containsMouse ? root.surface(0.10) : "transparent"
-                        border.width: activeFocus ? root.ring : 0
-                        border.color: root.ringColor
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: modelData.words
-                        Accessible.checkable: true
-                        Accessible.checked: on
-                        Accessible.onPressAction: toggle()
-                        Accessible.onToggleAction: toggle()
-                        Keys.onSpacePressed: toggle()
-                        Keys.onReturnPressed: toggle()
-                        Keys.onEnterPressed: toggle()
-                        Keys.onUpPressed: go(-1)
-                        Keys.onDownPressed: go(1)
-                        Icoon {
-                            id: optionIcon
-                            anchors.left: parent.left
-                            anchors.leftMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 20; height: 20
-                            naam: option.modelData.icon
-                            kleur: root.ink(0.8)
-                        }
-                        Text {
-                            anchors.left: optionIcon.right
-                            anchors.leftMargin: 12
-                            anchors.right: optionSwitch.left
-                            anchors.rightMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: option.modelData.words
-                            textFormat: Text.PlainText
-                            color: "white"
-                            font.pixelSize: 15
-                            elide: Text.ElideRight
-                        }
-                        Rectangle {
-                            id: optionSwitch
-                            anchors.right: parent.right
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 40; height: 22; radius: 11
-                            color: option.on ? root.accent : "transparent"
-                            border.width: option.on ? 0 : 2
-                            border.color: root.ink(0.6)
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                x: option.on ? parent.width - width - 4 : 4
-                                width: 14; height: 14; radius: 7
-                                color: option.on ? root.accentInk : root.ink(0.8)
-                            }
-                        }
-                        MouseArea { id: optionMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: option.toggle() }
-                    }
-                }
-            }
+            dutch: root.nederlands
+            largeText: root.largeText
+            contrast: root.contrast
+            screenKeys: root.screenKeys
+            onSwitched: (name, on) => root.setAccess(name, on)
+            onClosed: root.focusField()
         }
     }
 

@@ -10,6 +10,7 @@ Wat we nagaan:
   - goed: Qt.quit() (zo ontgrendelt kscreenlocker); zonder wachtwoord (vingerafdruk): eerst een knop;
   - Escape verbergt het veld weer en wist wat je typte;
   - Caps Lock: the screen says so under the password field (and only there);
+  - the accessibility button: large text, high contrast and the on-screen keyboard, remembered for you alone;
   - de namen die kscreenlocker op het scherm zoekt (locked, viewVisible, suspendToRam ...) bestaan;
   - slaapstand alleen als het kan; het pakket zelf (metadata) klopt.
 
@@ -19,6 +20,7 @@ Gebruik:  QT_QPA_PLATFORM=offscreen python3 tools/test_lockscreen.py
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -29,6 +31,9 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+_config = Path(tempfile.mkdtemp(prefix="bugos-lock-config-"))   # (what the screen remembers: never in your own folder)
+atexit.register(shutil.rmtree, _config, True)
+os.environ["XDG_CONFIG_HOME"] = str(_config)
 
 from PySide6.QtCore import (  # noqa: E402
     Property, QByteArray, QDate, QDateTime, QLocale, QObject, QPoint, Qt, QTime, QUrl, Signal, Slot,
@@ -453,6 +458,274 @@ for _size in ((1300, 810), (1310, 820)):   # and then the monitor changes
     _seen.append((_edge.name(), _edge.red() > 2 * _edge.blue()))
 klopt(all(good for _, good in _seen), f"your photo takes minutes: the lock screen has its wallpaper, also when the monitor changes ({_seen})")
 _second.hide()
+
+# Accessibility: a button at the bottom right with three switches (large text, high contrast, the on-screen keyboard).
+_remembered = _config / "bugos" / "lock-screen.conf"
+klopt(not _remembered.exists(), "accessibility: nothing is written until you choose something")
+_views: list[QQuickView] = []
+auth._had_prompt = True
+
+
+def new_screen(size=(1280, 800)):
+    """A lock screen of its own, as after locking again (or on another monitor), with the password field on it."""
+    global view, root, veld
+    for old in _views:
+        old.close()
+    view.hide()
+    view = QQuickView()
+    _views[:] = [view]
+    view.engine().quit.connect(lambda: gestopt.append(True))
+    view.engine().warnings.connect(lambda ws: fouten_qml.extend(w.toString() for w in ws))
+    kde_keyboard.add_to(view.engine())
+    fake_units_qml.add_to(view.engine(), Path(_folder.name) / "qml")
+    for name, value in (("authenticator", auth), ("kscreenlocker_userName", "bugie"), ("kscreenlocker_userImage", "")):
+        view.rootContext().setContextProperty(name, value)
+    view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+    view.resize(*size)
+    view.setSource(QUrl.fromLocalFile(str(_qml)))
+    view.show()
+    view.requestActivate()
+    root = view.rootObject()
+    veld = kind("wachtwoord")
+    wacht(150)
+
+
+def open_field() -> None:
+    QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(5, 5))
+    wacht(300)
+
+
+def shown(name: str) -> bool:
+    return kind(name).isVisible()
+
+
+def choices() -> list[bool]:
+    return [root.property(n) for n in ("largeText", "contrast", "screenKeys")]
+
+
+def find(name: str):
+    """A part that a Repeater made (those are not children in the sense of findChild)."""
+    todo = [root]
+    while todo:
+        item = todo.pop()
+        if item.objectName() == name and item.isVisible():
+            return item
+        todo.extend(item.childItems())
+    raise AssertionError(f"nothing on the screen with the name {name!r}")
+
+
+new_screen()
+klopt(not shown("accessButton"), "accessibility: with only the clock there is no button")
+open_field()
+klopt(choices() == [False] * 3 and shown("accessButton") and not shown("accessPanel") and not shown("screenKeyboard"),
+      f"accessibility: a button next to the password field, and all off to begin with ({choices()})")
+click(kind("accessButton"))
+klopt(shown("accessPanel") and find("access-largeText").property("activeFocus")
+      and accessible(kind("accessButton")).text(QAccessible.Text.Name) in ("Toegankelijkheid", "Accessibility"),
+      "accessibility: the button opens the three switches, and the keyboard is on the first")
+klopt(not [i for i in kind("accessButton").childItems() if i.property("target") is not None and i.isVisible()],
+      "accessibility: the name of the button does not stick out behind the switches")
+QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(40, 40))
+wacht(50)
+klopt(not shown("accessPanel") and shown("invoerBlok") and veld.property("activeFocus"), "accessibility: a click next to it closes it")
+# Without a mouse: Tab to the button, Enter, the arrows, space, Escape.
+for _ in range(6):
+    QTest.keyClick(view, Qt.Key.Key_Tab)
+    if kind("accessButton").property("activeFocus"):
+        break
+for _key in (Qt.Key.Key_Return, Qt.Key.Key_Space, Qt.Key.Key_Down, Qt.Key.Key_Space):
+    QTest.keyClick(view, _key)
+    wacht(50)
+klopt(choices() == [True, True, False] and shown("accessPanel"),
+      f"accessibility: with the keys alone you get there and switch on what you want ({choices()})")
+QTest.keyClick(view, Qt.Key.Key_Escape)
+QTest.keyClick(view, "a")
+wacht(300)
+klopt(not shown("accessPanel") and veld.property("text") == "a", "accessibility: Escape closes it, and you type your password")
+_height, _edge = place(veld.parentItem()).height(), view.grabWindow().pixelColor(1270, 400).name()
+klopt(abs(_height - 1.5 * veld.parentItem().height()) < 1 and _edge == "#000000",
+      f"accessibility: large text is 1.5 times as large, high contrast has no picture behind it ({_height}, {_edge})")
+if FOTO:
+    click(kind("accessButton"))
+    view.grabWindow().save(f"{FOTO}/lock-accessibility.png")
+klopt(_remembered.exists() and _remembered.stat().st_uid == os.getuid(), "accessibility: it is written down, in your own folder")
+
+# Lock again: the same choice, at once (also with only the clock); and a screen reader can switch it.
+new_screen()
+klopt(choices() == [True, True, False], f"accessibility: remembered the next time ({choices()})")
+if FOTO:
+    view.grabWindow().save(f"{FOTO}/lock-clock-contrast.png")
+open_field()
+click(kind("accessButton"))
+_state = []
+for _name in ("largeText", "contrast"):
+    _state.append(accessible(find(f"access-{_name}")).state().checked)
+    press(find(f"access-{_name}"))
+    _state.append(accessible(find(f"access-{_name}")).state().checked)
+press(find("access-screenKeys"))
+klopt(_state == [1, 0, 1, 0] and choices() == [False, False, True], f"accessibility: a screen reader hears and changes the switches ({_state}, {choices()})")
+klopt(shown("screenKeyboard") and not shown("accessPanel") and veld.property("activeFocus"),
+      "on-screen keyboard: there at once, the switches are gone, and the field is ready")
+
+# The on-screen keyboard alone unlocks. (Every character: tools/test_sddm_thema.py; it is the same keyboard.)
+for _k in ("shift", "a", "b", "symbols", "!", "€", "abc", "accents", "é", "abc", "x", "erase"):
+    click(find(f"key-{_k}"))
+klopt(veld.property("text") == "Ab!€é", f"on-screen keyboard: what you see on the key arrives in the field ({veld.property('text')!r})")
+veld.setProperty("text", "")
+auth.antwoorden.clear()
+click(find("key-q"))
+click(find("key-enter"))
+click(find("key-w"))
+klopt(auth.antwoorden == ["q"] and veld.property("text") == "", f"on-screen keyboard: Enter tries it; nothing is typed while you wait ({auth.antwoorden})")
+wacht(3200)
+gestopt.clear()
+for _k in ("g", "o", "e", "d", "enter"):
+    click(find(f"key-{_k}"))
+klopt(gestopt == [True], f"on-screen keyboard: the right password unlocks ({auth.antwoorden})")
+_order = {}
+for _layout in ("us", "fr", "de"):
+    kde_keyboard.set_layouts([_layout], 0)
+    wacht(50)
+    _order[_layout] = "".join(kind("screenKeyboard").property("letters").toVariant()[0][:6])
+kde_keyboard.set_layouts([], 0)
+klopt(_order == {"us": "qwerty", "fr": "azerty", "de": "qwertz"}, f"on-screen keyboard: the order of your own keyboard ({_order})")
+QTest.keyClick(view, Qt.Key.Key_Escape)
+wacht(300)
+klopt(shown("grooteKlok") and not shown("screenKeyboard"), "on-screen keyboard: not with only the clock")
+
+# Nothing over each other or cut off, on small screens too, with every combination that takes room, and when a message comes.
+_over, _moves = {}, {}
+_letters = app.font()
+kde_keyboard.press_caps_lock()
+for _points in (10, 15):   # 15: the letters of your desktop are at their largest (Settings > Text size)
+    _font = app.font()
+    _font.setPointSize(_points)
+    app.setFont(_font)
+    new_screen()
+    root.setProperty("suspendToRamSupported", True)
+    for _size in ((1920, 1080), (1280, 800), (1280, 720), (1024, 600), (540, 960)):
+        view.resize(*_size)
+        for _large in (False, True):
+            root.setProperty("largeText", _large)
+            _case = f"{_size}, {_points} points, large={_large}"
+            wacht(50)
+            _screen = QRectF(0, 0, *_size)
+            for _part in kind("grooteKlok").childItems():
+                if _part.property("paintedWidth") and not _screen.contains(place(_part).adjusted(0, 0, -place(_part).width() + _part.property(
+                        "paintedWidth") * root.property("zoom"), 0)):
+                    _over[f"{_case}: the clock"] = place(_part).getRect()
+            for _keys in (False, True):
+                root.setProperty("screenKeys", _keys)
+                open_field()
+                root.setProperty("screenKeys", _keys)   # (it was read again)
+                root.setProperty("largeText", _large)
+                wacht(50)
+                _before = place(veld.parentItem()).y()
+                root.setProperty("melding", root.metaObject() and "Het wachtwoord klopt niet. Probeer het nog eens.")
+                wacht(50)
+                if abs(place(veld.parentItem()).y() - _before) > 1:
+                    _moves[f"{_case}, keyboard={_keys}"] = place(veld.parentItem()).y() - _before
+                _seen = {n: place(i) for n, i in (("field", veld.parentItem()), ("message", kind("melding")), ("name", kind("name")),
+                         ("picture", kind("picture")), ("keyboard", kind("screenKeyboard")), ("sleep", kind("slaapKnop")),
+                         ("accessibility", kind("accessButton"))) if i.isVisible()}
+                _names = list(_seen)
+                _bad = [n for n in _names if not _screen.contains(_seen[n])]
+                _bad += [(a, b) for i, a in enumerate(_names) for b in _names[i + 1:]
+                         if _seen[a].adjusted(1, 1, -1, -1).intersects(_seen[b].adjusted(1, 1, -1, -1))]
+                if _bad or not {"field", "message", "accessibility", "sleep"} <= set(_names) or ("keyboard" in _names) != _keys:
+                    _over[f"{_case}, keyboard={_keys}"] = _bad or _names
+                kind("accessPanel").setProperty("visible", True)
+                if not _screen.contains(place(kind("accessPanel"))):
+                    _over[f"{_case}, keyboard={_keys}: the switches"] = place(kind("accessPanel")).getRect()
+                if FOTO and _keys:
+                    kind("accessPanel").setProperty("visible", False)
+                    view.grabWindow().save(f"{FOTO}/lock-keys-{_size[0]}-{_points}-{_large}.png")
+                root.metaObject().invokeMethod(root, "verberg")
+                wacht(20)
+app.setFont(_letters)
+kde_keyboard.press_caps_lock()
+klopt(not _over, f"accessibility: nothing is cut off or over something else, also with large text on a small screen ({_over})")
+klopt(not _moves, f"accessibility: a message does not move the password field ({_moves})")
+
+# High contrast: 7:1 for what you read, on what is really drawn.
+def bright(colour) -> float:
+    return sum(w * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+               for w, c in zip((0.2126, 0.7152, 0.0722), (colour.redF(), colour.greenF(), colour.blueF())))
+
+
+new_screen()
+root.setProperty("contrast", True)
+_low = {}
+for _step in ("clock", "field"):
+    if _step == "field":
+        open_field()
+        root.setProperty("contrast", True)
+        root.setProperty("suspendToRamSupported", True)
+        wacht(100)
+    for _name in (("grooteKlok",) if _step == "clock" else ("wachtwoord", "name", "kijkKnop", "ontgrendelKnop", "accessButton", "slaapKnop")):
+        _image = view.grabWindow()
+        _box = place(kind(_name)).toRect().adjusted(6, 6, -6, -6)
+        _light = [bright(_image.pixelColor(x, y)) for x in range(_box.left(), _box.right()) for y in range(_box.top(), _box.bottom())]
+        _ratio = (max(_light) + 0.05) / (min(_light) + 0.05)
+        if _ratio < 7:
+            _low[_name] = round(_ratio, 1)
+klopt(not _low, f"high contrast: at least 7:1 for the clock, the field, your name and the buttons ({_low})")
+
+# Your desktop has a contrast theme: the lock screen too, until you choose otherwise here.
+_seen = []
+_remembered.unlink()
+for _scheme in ("BugOSDark", "BugOSContrastDesert"):
+    (_config / "kdeglobals").write_text(f"[General]\nColorScheme={_scheme}\n")
+    new_screen()
+    _seen.append(root.property("contrast"))
+klopt(_seen == [False, True] and not _remembered.exists(), f"high contrast: goes along with the contrast theme of your desktop ({_seen})")
+open_field()
+click(kind("accessButton"))
+press(find("access-contrast"))
+new_screen()
+klopt(not root.property("contrast") and (_config / "kdeglobals").read_text() == "[General]\nColorScheme=BugOSContrastDesert\n",
+      "high contrast: what you choose here counts, and your desktop stays as it is")
+
+# After a fingerprint: no keyboard needed, and the button stays the way on.
+root.setProperty("screenKeys", True)
+auth._had_prompt = False
+auth.succeeded.emit()
+wacht(300)
+click(kind("accessButton"))
+_opened = shown("accessPanel")
+QTest.keyClick(view, Qt.Key.Key_Escape)
+wacht(50)
+klopt(_opened and not shown("screenKeyboard") and kind("zonderWachtwoordKnop").property("activeFocus"),
+      "accessibility: after a fingerprint no on-screen keyboard, and closing the switches goes back to Unlock")
+auth._had_prompt = True
+
+# What was remembered cannot be read or written, or the file for it does not load: you can still unlock.
+_works = {}
+_remembered.unlink()
+_remembered.mkdir()
+for _case in ("a folder in its place", "no Access.qml"):
+    if _case == "no Access.qml":
+        (_qml.parent / "Access.qml").write_text("import Not.There\nItem {}\n")
+    new_screen()
+    open_field()
+    click(kind("accessButton"))
+    click(find("access-largeText"))
+    QTest.keyClick(view, Qt.Key.Key_Escape)
+    gestopt.clear()
+    for _k in "goed":
+        QTest.keyClick(view, _k)
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    wacht(100)
+    _works[_case] = root.property("largeText") and gestopt == [True]
+klopt(all(_works.values()), f"accessibility: when it cannot be remembered it still works, and so does unlocking ({_works})")
+klopt(not [f for f in fouten_qml if "Binding loop" in f or "ReferenceError" in f or "TypeError" in f],
+      f"QML finds no fault in the lock screen ({[f for f in fouten_qml if 'Binding loop' in f or 'Error' in f][:3]})")
+
+# The switches and the keyboard are the same file as on the sign-in screen: change both.
+_signin = ROOT / "system_files/usr/share/sddm/themes/bugos"
+_differ = [n for n in ("AccessPanel.qml", "OnScreenKeyboard.qml")
+           if (_signin / n).read_bytes() != (PAKKET / "contents/lockscreen" / n).read_bytes()]
+klopt(not _differ, f"accessibility: the sign-in screen and the lock screen have the same switches and the same keyboard ({_differ})")
 
 # Het pakket
 meta = json.loads((PAKKET / "metadata.json").read_text())

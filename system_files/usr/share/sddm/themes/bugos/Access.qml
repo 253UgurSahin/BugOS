@@ -5,7 +5,7 @@ import QtCore
 Settings {
     location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/bugos-sign-in.conf"
 
-    function isOn(name) { return String(value(name, false)) === "true" }
+    function isOn(name, otherwise) { return String(value(name, otherwise)) === "true" }
     function keep(name, on) {
         setValue(name, on)
         sync()

@@ -90,6 +90,9 @@ Wayland-protocollen praat.
      weg (`/etc/xdg/plasma-workspace/env/bugos-schil.sh`). Lukt het laden niet, dan toont kscreenlocker zijn eigen
      noodscherm (nagekeken in kscreenlocker Plasma/6.5): niemand wordt buitengesloten.
      Veilig proberen zonder te vergrendelen: `/usr/libexec/kscreenlocker_greet --testing --shell org.bugos.schil`.
+   - Accessibility (beta): the same button and switches as on the sign-in screen (large text, high contrast, on-screen keyboard),
+     next to the password field. Remembered for you alone in `~/.config/bugos/lock-screen.conf` (`Access.qml`). Until you choose
+     there, high contrast goes along with a contrast theme of your desktop. The on-screen keyboard goes away with the clock.
    - Look (2026-12-07): the same style as the login screen, with icons instead of text. Clock only: a sharp wallpaper,
      a lock icon and a short hint. Once you press a key or click: a softly blurred wallpaper, your round picture with
      a glow, a pill-shaped password field with an eye icon (show/hide) and a round arrow to unlock, and a round sleep
@@ -218,7 +221,8 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   picture. **On-screen keyboard** (`OnScreenKeyboard.qml`) is our own: it puts the character on the key in the field, with
   pages for symbols and accented letters, in the order of the real keyboard (QWERTY, AZERTY, QWERTZ). It has Latin letters only.
   `Access.qml` remembers the choices for everyone on the computer (`~/.config/bugos-sign-in.conf` of the sddm account); without
-  it the screen still works. No screen reader yet: the sign-in screen would need Orca, speech and sound in the session of the
+  it the screen still works. The switches (`AccessPanel.qml`) and the keyboard are the same files as on the lock screen; each has a copy,
+  and `tools/test_lockscreen.py` checks that they stay the same. No screen reader yet: the sign-in screen would need Orca, speech and sound in the session of the
   sddm account.
 - **De standaard**: `build.sh` zet `sddm.service` aan (alleen als SDDM en het thema er zijn; anders blijft Plasma Login).
   Plasma Login blijft op de computer als reserve.
