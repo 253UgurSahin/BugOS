@@ -12,10 +12,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
-from bugos_files_kolommen import teken_blaadje
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, folder_look, item_kind
-from bugos_files_tegels import FileList, Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_map, teken_slot
+from bugos_files_tegels import FileList, Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_blaadje, teken_map, teken_slot
 from bugos_ui import K, RowRing, px, row_colors, schaal_css, t
 from PySide6.QtCore import QModelIndex, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath

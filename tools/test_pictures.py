@@ -531,6 +531,7 @@ OURS = {
     "bin/bugos-muziek": ["QImage.fromData(cover)"],                           # small_cover() made it
     "bin/bugos-settings": ["QIcon.fromTheme(c.icon)"],                        # KDE's own pages
     "bin/bugos-videos": ["QPixmap(jpg)"],                                     # the program that makes the previews wrote it
+    "lib/bugos/python/bugos_files_tegels.py": ["QSvgRenderer(QByteArray(svg.encode()))"],                        # our own pictures of the types
     "lib/bugos/python/bugos_pages.py": ["QIcon(str(pad))", "QImageReader(pad)", "QPixmap(achtergrond_pad())"],   # our logo and background
     "lib/bugos/python/bugos_picture_reader.py": ["QImageReader(path)", "QImageReader(path, b'tga')"],            # with its limits
     "lib/bugos/python/bugos_pictures.py": ["QIcon(path)", "QIcon.fromTheme(one)"],                               # icon()

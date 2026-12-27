@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import re
 
-from places_folders import BINNEN_LIJN
+from base import STIJLBLAD
 from places_mimetypes import FAMILIES
-from places_svg import _GETAL, _g, _rrect, _svg, pad
+from places_svg import _GETAL, EIGEN, _g, _svg
+from tokens import LIJN
+
+from bugos_file_kinds import LABEL, label_colour, picture, small_picture
+
+_SIGNS = {**LIJN, **EIGEN}
 
 
 # ------------------------------------------------------------- letters voor labeltjes ---
@@ -110,76 +115,32 @@ def _verschuif(d: str, dx: float, dy: float, s: float) -> str:
     return "".join(uit).strip()
 
 
-# ---------------------------------------------------------------- het papiertje ---
-# Verhoudingen uit teken_papier() in bugos-files (daar 62 x 80 beeldpunten).
-PL, PT, PW, PH = 8.5, 4.0, 31.0, 40.0
-HOEK = PW * 0.26
+# ---------------------------------------------------------------- the pictures of files ---
+# Drawn by bugos_file_kinds, so the desktop, the Open window of KDE and Start show what Files shows.
+
+def _theme(role: str) -> str:
+    """What follows light and dark: KDE puts its own colours in these classes. (The attributes after fill=" or stroke=".)"""
+    if role == "surface":
+        return 'currentColor" class="ColorScheme-ViewBackground'
+    return f'currentColor" class="ColorScheme-Text" stroke-opacity="{"0.3" if role == "edge" else "0.7"}'
 
 
 def papier_svg(familie: str, label: str | None) -> str:
-    kleur, soort = FAMILIES[familie]
-    r, b = PL + PW, PT + PH
-    straal = 3.0
-    omtrek = (f"M{_g(PL + straal)} {_g(PT)}H{_g(r - HOEK)}L{_g(r)} {_g(PT + HOEK)}V{_g(b - straal)}"
-              f"Q{_g(r)} {_g(b)} {_g(r - straal)} {_g(b)}H{_g(PL + straal)}Q{_g(PL)} {_g(b)} {_g(PL)} {_g(b - straal)}"
-              f"V{_g(PT + straal)}Q{_g(PL)} {_g(PT)} {_g(PL + straal)} {_g(PT)}Z")
-    vouw = (f"M{_g(r - HOEK)} {_g(PT)}V{_g(PT + HOEK - 2)}Q{_g(r - HOEK)} {_g(PT + HOEK)} "
-            f"{_g(r - HOEK + 2)} {_g(PT + HOEK)}H{_g(r)}")
-    delen = [
-        f'<path class="ColorScheme-Background" fill="currentColor" d="{omtrek}"/>',
-        f'<path fill="#FFFFFF" fill-opacity="0.05" d="{omtrek}"/>',
-        f'<path class="ColorScheme-Text" fill="currentColor" fill-opacity="0.035" d="{vouw}Z"/>',
-        f'<path class="ColorScheme-Text" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="0.75" '
-        f'stroke-linejoin="round" d="{omtrek}{vouw}"/>',
-    ]
-    if soort in ("tekst", "tabel"):
-        regels = []
-        for i in range(4 if soort == "tekst" else 3):
-            y = PT + PH * (0.26 + i * 0.11)
-            breed = 0.62 if i % 2 == 0 else 0.48
-            eind = 0.82 if soort == "tabel" else 0.18 + breed
-            regels.append(f"M{_g(PL + PW * 0.18)} {_g(y)}H{_g(PL + PW * eind)}")
-        delen.append(f'<path class="ColorScheme-Text" fill="none" stroke="currentColor" stroke-opacity="0.16" '
-                     f'stroke-width="1.1" stroke-linecap="round" d="{"".join(regels)}"/>')
-    else:
-        glyph = "map" if soort == "doos" else soort
-        m = PW * 0.46
-        s = m / 24
-        delen.append(f'<g transform="translate({_g(PL + PW / 2 - m / 2)} {_g(PT + PH * 0.22)}) scale({_g(s)})">'
-                     f'<path fill="none" stroke="{kleur}" stroke-width="2" stroke-linecap="round" '
-                     f'stroke-linejoin="round" d="{pad(glyph)}"/></g>')
-    # Zonder extensie geen labeltje, net als in Bestanden (vroeger: een leeg gekleurd labeltje, dat
-    # las als een label waar de tekst uit was gevallen).
+    """The big picture (48 x 48), with the extension on it when it is known."""
+    kind = FAMILIES[familie]
+    parts = [picture(kind, _SIGNS, _theme, bool(label))]
     if label:
-        schaal = 0.62
-        tekst_d, breedte = _tekst_pad(label, 0, 0, schaal)
-        hoogte = PH * 0.19
-        rand = 2.1
-        lx, ly = PL + PW * 0.12, b - PH * 0.3
-        bw = breedte + 2 * rand + LETTERLIJN * schaal
-        if lx + bw > r - 1.5:
-            raise ValueError(f"labeltje {label!r} past niet op het papiertje")
-        tekst_d, _ = _tekst_pad(label, lx + rand + LETTERLIJN * schaal / 2, ly + (hoogte - 6 * schaal) / 2, schaal)
-        delen.append(f'<path fill="{kleur}" d="{_rrect(lx, ly, bw, hoogte, 2)}"/>')
-        delen.append(f'<path fill="none" stroke="#FFFFFF" stroke-width="{_g(LETTERLIJN * schaal)}" '
-                     f'stroke-linecap="round" stroke-linejoin="round" d="{tekst_d}"/>')
-    return _svg("".join(delen))
+        middle, top, widest, height = LABEL[kind.shape]
+        _d, width = _tekst_pad(label, 0, 0, 1)
+        scale = min(height / 6, widest / (width + LETTERLIJN))
+        letters, width = _tekst_pad(label, 0, 0, scale)
+        letters, _ = _tekst_pad(label, middle - width / 2, top + (height - 6 * scale) / 2, scale)
+        parts.append(f'<path fill="none" stroke="{label_colour(kind)}" stroke-width="{_g(LETTERLIJN * scale)}" '
+                     f'stroke-linecap="round" stroke-linejoin="round" d="{letters}"/>')
+    return _svg(f'<g transform="translate(2 2) scale(0.55)">{"".join(parts)}</g>')
 
 
-DOC_LIJN = ('<path d="M7 3.5h6.5l4.5 4.5v11.5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/>'
-            '<path d="M13.5 3.5V8H18"/>')
-
-
-def papier_klein(familie: str) -> str:
-    """Lijnpapiertje: de omtrek in de tekstkleur, de inhoud in de kleur van het labeltje."""
-    kleur, soort = FAMILIES[familie]
-    if soort == "tekst":
-        inhoud = f'<path stroke="{kleur}" d="M9 12.5h6M9 16h4"/>'
-    elif soort == "tabel":
-        inhoud = f'<path stroke="{kleur}" d="M9 11.5h6M9 14.5h6M9 17.5h6"/>'
-    else:
-        glyph = "map" if soort == "doos" else soort
-        s = 0.42
-        inhoud = (f'<g transform="translate(12 14.6) scale({_g(s)}) translate(-12 -12)" stroke="{kleur}" '
-                  f'stroke-width="{_g(BINNEN_LIJN / s)}"><path d="{pad(glyph)}"/></g>')
-    return DOC_LIJN + inhoud
+def papier_klein(familie: str, maat: int) -> str:
+    """The small one (16 or 22 pixels), for the rows of a list."""
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{maat}" height="{maat}" viewBox="0 0 24 24">{STIJLBLAD}'
+            f"{small_picture(FAMILIES[familie], _SIGNS, _theme)}</svg>")

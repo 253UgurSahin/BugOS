@@ -17,14 +17,14 @@ from pathlib import Path
 import bugos_pictures
 from bugos_base import visible_name
 from bugos_drives import mooie_maat
-from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, plek_namen, toon_naam
+from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
 from bugos_files_drag import DragList
 from bugos_files_drive import system_locked
 from bugos_files_links import FILE, FOLDER, SILENT, folder_look, item_kind, mark_words
 from bugos_files_rows import mime_of
 from bugos_files_silent import ask, no_answer
-from bugos_files_tegels import Voorbeelden, paint_mark, teken_map, teken_papier, teken_slot
+from bugos_files_tegels import Voorbeelden, paint_mark, teken_blaadje, teken_map, teken_papier, teken_slot
 from bugos_ui import K, label, lijn_pixmap, paint_item_ring, px, row_colors, schaal_css, t
 from PySide6.QtCore import (
     QItemSelectionModel,
@@ -32,7 +32,6 @@ from PySide6.QtCore import (
     QMimeType,
     QModelIndex,
     QPoint,
-    QPointF,
     QRectF,
     QSize,
     QSizeF,
@@ -47,7 +46,6 @@ from PySide6.QtGui import (
     QImage,
     QPainter,
     QPainterPath,
-    QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -166,33 +164,6 @@ def stijl() -> str:
 QColumnView#kolommen, QColumnView#kolommen QAbstractScrollArea {{ background: transparent; border: none; outline: 0; }}
 QColumnView#kolommen QListView {{ border-right: 1px solid {K['rand']}; padding: 4px 4px; }}
 """)
-
-
-def teken_blaadje(p: QPainter, r: QRectF, ext: str) -> None:
-    """A small paper for a row (14 x 18): a thin outline with a folded corner and a coloured strip for the kind.
-    The big paper of the tiles has lines and a label that turn to mush at this size."""
-    kleur = SOORTEN.get(ext, ("#8A8F9A", "tekst"))[0]
-    hoek = r.width() * 0.36
-    blad = QPainterPath()
-    blad.moveTo(r.left() + 2, r.top())
-    blad.lineTo(r.right() - hoek, r.top())
-    blad.lineTo(r.right(), r.top() + hoek)
-    blad.lineTo(r.right(), r.bottom() - 2)
-    blad.quadTo(r.right(), r.bottom(), r.right() - 2, r.bottom())
-    blad.lineTo(r.left() + 2, r.bottom())
-    blad.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - 2)
-    blad.lineTo(r.left(), r.top() + 2)
-    blad.quadTo(r.left(), r.top(), r.left() + 2, r.top())
-    p.save()
-    p.fillPath(blad, QColor(K["vlak"]))
-    p.setPen(QPen(QColor(K["tekst3"]), 1.0))
-    p.drawPath(blad)
-    p.drawPolyline([QPointF(r.right() - hoek, r.top()), QPointF(r.right() - hoek, r.top() + hoek),
-                    QPointF(r.right(), r.top() + hoek)])
-    strook = QPainterPath()
-    strook.addRoundedRect(QRectF(r.left() + 3, r.bottom() - 6, r.width() - 6, 3), 1.2, 1.2)
-    p.fillPath(strook, QColor(kleur))
-    p.restore()
 
 
 def plaatje(pad: str, maat: int, dpr: float = 2.0, kind: str = FILE) -> QPixmap:

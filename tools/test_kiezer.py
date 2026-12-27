@@ -1799,7 +1799,7 @@ _next681 = (time.monotonic() - _began681 < 1, "a.txt" in namen_in_beeld(_open681
 _new681 = {kind: _window680(kind, map_=_net680, map_vast=True) for kind in ("open", "map")}
 wacht_tot(lambda: all(_types681(w).get("nas") == _silent681 for w in _new681.values()), 3000)
 _new681 = {kind: (_types681(w), _page681(w), w.reject())[:2] for kind, w in _new681.items()}
-_all681_ = {"Music": _silent681, "nas": _silent681, "note.txt": "Plain text document", "Photo.jpg": _silent681, "Song.txt": _silent681}
+_all681_ = {"Music": _silent681, "nas": _silent681, "note.txt": "Tekstbestand", "Photo.jpg": _silent681, "Song.txt": _silent681}
 _likely681 = {"Music": _silent681, "nas": _silent681}
 klopt(_before681 == (True, True, "note.txt") and _taken681 == (_all681_, False, "") and _mark681 == [True, []] and _next681 == (True, True, "")
       and _new681 == {"open": (_all681_, ""), "map": (_likely681, "")} and list(_taken681[0]) == list(_all681_) and not _asked681,
@@ -1825,8 +1825,8 @@ _slow681.set()
 wacht_tot(lambda: "song.txt" in namen_in_beeld(_open681), 3000)
 _pages681.append((_page681(_open681), sorted(_types681(_open681))))
 os.scandir = _scan681
-klopt(_back681 == {"Music": "Bestandsmap", "nas": "Bestandsmap", "note.txt": "Plain text document", "Photo.jpg": "JPEG-afbeelding",
-                   "Song.txt": "Plain text document"}
+klopt(_back681 == {"Music": "Bestandsmap", "nas": "Bestandsmap", "note.txt": "Tekstbestand", "Photo.jpg": "JPG-afbeelding",
+                   "Song.txt": "Tekstbestand"}
       and _pages681 == [(True, ["Live", "Photo.jpg", "song.txt"]), "", _waiting680, ("", ["Live", "Photo.jpg", "song.txt"])] and not _asked681,
       f"B681: it follows the drive, and a slow folder is not called empty ({_back681}, {_pages681}, {_asked681})")
 
@@ -1861,11 +1861,11 @@ _fresh681 = [_types681(_open681).get("Holiday.jpg")]
 (_l681 / "gone").mkdir()
 (_l681 / "gone" / "Holiday.jpg").write_text("a photo")
 _open681.ververs()
-wacht_tot(lambda: _types681(_open681).get("Holiday.jpg") == "JPEG-afbeelding", 2000)
+wacht_tot(lambda: _types681(_open681).get("Holiday.jpg") == "JPG-afbeelding", 2000)
 _fresh681 += [_types681(_open681).get("Holiday.jpg"), _reads681(_open681)]
 _open681.reject()
 bugos_ui.Melding.toon = _toon681
-klopt(_fresh681 == ["Kapotte snelkoppeling", "JPEG-afbeelding", True], f"B681: Refresh reads the folder again ({_fresh681})")
+klopt(_fresh681 == ["Kapotte snelkoppeling", "JPG-afbeelding", True], f"B681: Refresh reads the folder again ({_fresh681})")
 klopt(_file681 == [*[(["file 149.txt"], True, False)] * 2, (["file 149.txt"], True, True)], f"B681: the file that the app sends is chosen and in view ({_file681})")
 
 # 8b. AppChooser: 'How do you want to open this file?' for a Store app (OpenURI), the bugos_open_with window.

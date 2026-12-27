@@ -405,14 +405,12 @@ class Bewerken(WaitsForDrives):
 
     def sorteer_op(self, sleutel: str) -> None:
         """Sorteren op naam, datum, grootte of soort (mappen blijven altijd vooraan, zoals in Windows)."""
-        self.sorteer.zet_sleutel(sleutel)
-        self.details.toon_sortering(self.sorteer.sleutel, self.sorteer.omgekeerd)
+        self.sort_chosen(sleutel, False)
 
     def sorteer_kolom(self, sleutel: str) -> None:
         """A click on a column heading of the list: sort on that column; a second click turns the order around."""
         omgekeerd = not self.sorteer.omgekeerd if sleutel == self.sorteer.sleutel else False
-        self.sorteer.zet_sleutel(sleutel, omgekeerd)
-        self.details.toon_sortering(self.sorteer.sleutel, self.sorteer.omgekeerd)
+        self.sort_chosen(sleutel, omgekeerd)
 
     def choose_app(self, pad: Path) -> None:
         """Open with > Choose another app: 'How do you want to open this file?' (bugos_open_with)."""

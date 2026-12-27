@@ -2,59 +2,31 @@
 
 from __future__ import annotations
 
-import ast
 import re
+import sys
 
-from tokens import SYSTEM, TINTEN
+from tokens import SYSTEM
+
+# The kinds of file, with their colour, sign and shape: the same as in Files.
+sys.path.insert(0, str(SYSTEM / "usr" / "lib" / "bugos" / "python"))
+from bugos_file_kinds import KINDS, UNKNOWN, Kind  # noqa: E402
 
 
 # ---------------------------------------------------------------- bestandssoorten ---
 
-def _soorten_uit_bestanden() -> dict[str, tuple[str, str]]:
-    """SOORTEN uit Bestanden (extensie -> (kleur, tekentje)), zodat Dolphin en Bestanden gelijk blijven."""
-    bron = SYSTEM / "usr" / "lib" / "bugos" / "python" / "bugos_files_plekken.py"
-    try:
-        boom = ast.parse(bron.read_text(encoding="utf-8"))
-        for knoop in boom.body:
-            if isinstance(knoop, ast.Assign) and any(isinstance(d, ast.Name) and d.id == "SOORTEN"
-                                                     for d in knoop.targets):
-                return ast.literal_eval(knoop.value)
-    except (OSError, SyntaxError, ValueError):
-        pass
-    return {}
+def _like(kind: str, sign: str) -> Kind:
+    return KINDS[kind]._replace(sign=sign)
 
 
-SOORTEN = _soorten_uit_bestanden()
-
-
-def _soort(ext: str, kleur: str, teken: str) -> tuple[str, str]:
-    return SOORTEN.get(ext, (kleur, teken))
-
-
-# familie -> (kleur, tekentje). Tekentje: 'tekst' en 'tabel' zijn regeltjes, de rest een lijnicoon.
-# 'doos' tekent Bestanden als de mapomtrek ('map'); dat doen we hier ook.
-FAMILIES = {
-    "pdf": _soort("pdf", "#D3263A", "tekst"),
-    "doc": _soort("docx", TINTEN["blauw"], "tekst"),
-    "sheet": _soort("xlsx", TINTEN["groen"], "tabel"),
-    "slides": _soort("pptx", TINTEN["oranje"], "tekst"),
-    "txt": _soort("txt", TINTEN["grijs"], "tekst"),
-    "archive": _soort("zip", TINTEN["grijs"], "doos"),
-    "exe": _soort("exe", TINTEN["paars"], "doos"),
-    "audio": _soort("mp3", TINTEN["roze"], "muziek"),
-    "video": _soort("mp4", TINTEN["turkoois"], "film"),
-    "image": (TINTEN["geel"], "foto"),
-    "code": (TINTEN["grijs"], "code"),
-    "web": (TINTEN["blauw"], "wereld"),
-    "key": (TINTEN["grijs"], "slot"),
-    "font": (TINTEN["grijs"], "letter"),
-    "mail": (TINTEN["blauw"], "envelop"),
-    "contact": (TINTEN["blauw"], "persoon"),
-    "calendar": (TINTEN["oranje"], "kalender"),
-    "db": (TINTEN["grijs"], "opslag"),
-    "torrent": (TINTEN["grijs"], "download"),
-    "game": (TINTEN["paars"], "spel"),
-    "unknown": ("#8A8F9A", "tekst"),   # zoals Bestanden een onbekend bestand tekent
+# familie -> what its picture looks like (bugos_file_kinds).
+FAMILIES: dict[str, Kind] = {
+    "pdf": KINDS["pdf"], "doc": KINDS["doc"], "sheet": KINDS["sheet"], "slides": KINDS["slides"], "book": KINDS["book"],
+    "txt": KINDS["text"], "archive": KINDS["archive"], "disc": KINDS["disc"], "exe": KINDS["windows"], "audio": KINDS["audio"],
+    "video": KINDS["video"], "image": KINDS["image"], "code": KINDS["code"], "web": KINDS["web"], "font": KINDS["font"],
+    "mail": KINDS["mail"], "torrent": KINDS["torrent"],
+    "key": _like("code", "slot"), "contact": _like("web", "persoon"), "calendar": _like("slides", "kalender"),
+    "db": _like("code", "opslag"), "game": _like("windows", "spel"),
+    "unknown": UNKNOWN,
 }
 
 
@@ -67,7 +39,7 @@ LABELS = {
     "application-msword": ("doc", "DOC"), "application-vnd.ms-word": ("doc", "DOC"),
     "application-vnd.openxmlformats-officedocument.wordprocessingml.document": ("doc", "DOCX"),
     "application-vnd.oasis.opendocument.text": ("doc", "ODT"), "application-rtf": ("doc", "RTF"),
-    "text-rtf": ("doc", "RTF"), "application-epub+zip": ("doc", "EPUB"), "x-office-document": ("doc", None),
+    "text-rtf": ("doc", "RTF"), "application-epub+zip": ("book", "EPUB"), "x-office-document": ("doc", None),
     "application-vnd.ms-excel": ("sheet", "XLS"),
     "application-vnd.openxmlformats-officedocument.spreadsheetml.sheet": ("sheet", "XLSX"),
     "application-vnd.oasis.opendocument.spreadsheet": ("sheet", "ODS"), "text-csv": ("sheet", "CSV"),
@@ -84,8 +56,8 @@ LABELS = {
     "application-x-bzip-compressed-tar": ("archive", "BZ"), "application-x-bzip": ("archive", "BZ"),
     "application-x-xz-compressed-tar": ("archive", "XZ"), "application-x-xz": ("archive", "XZ"),
     "application-zstd": ("archive", "ZST"), "application-x-zstd-compressed-tar": ("archive", "ZST"),
-    "application-x-cd-image": ("archive", "ISO"), "application-x-iso": ("archive", "ISO"),
-    "application-vnd.efi.iso": ("archive", "ISO"), "application-x-compressed-iso": ("archive", "ISO"),
+    "application-x-cd-image": ("disc", "ISO"), "application-x-iso": ("disc", "ISO"),
+    "application-vnd.efi.iso": ("disc", "ISO"), "application-x-compressed-iso": ("disc", "ISO"),
     "package-x-generic": ("archive", None),
     "application-x-ms-dos-executable": ("exe", "EXE"), "application-x-msdownload": ("exe", "EXE"),
     "application-x-msi": ("exe", "MSI"), "application-x-executable": ("exe", None),

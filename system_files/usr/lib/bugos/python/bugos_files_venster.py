@@ -18,6 +18,9 @@ from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_drag import DragList
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat, schijven
+from bugos_file_kinds import kind_of
+from bugos_files_find import Finding
+from bugos_files_find import style as find_style
 from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
 from bugos_files_drive import DRIVE, drive_icons, is_drive_level
 from bugos_files_links import nowhere_text, why_nowhere
@@ -127,7 +130,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
+class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560),
@@ -266,6 +269,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
         self.damaged.changed.connect(self.ververs_staat)
 
+        rechts.addWidget(self.find_setup())   # the filter buttons: All, Archives, Programs, ... (bugos_files_find)
+
         # het model: de echte bestanden op de schijf
         # (with one extra folder in the home folder: App data, see bugos_files_appdata)
         self.model = AppDataProxy(QFileSystemModel(self), self)
@@ -335,6 +340,9 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
         self.model.directoryLoaded.connect(self.look_if_there, Qt.ConnectionType.QueuedConnection)
         self.model.directoryLoaded.connect(self.keep_in_sight, Qt.ConnectionType.QueuedConnection)
+        self.model.directoryLoaded.connect(lambda _p: self.count_kinds())
+        for changed in (self.model.rowsInserted, self.model.rowsRemoved, self.model.modelReset):
+            changed.connect(lambda *_: self._count_soon.start())
         self.model.folders.slow.connect(self.ververs_staat)
         self.model.not_for_qt.connect(lambda p: self.ga_naar(Path(p)), Qt.ConnectionType.QueuedConnection)
         self.sorteer.rowsInserted.connect(lambda *_: self.ververs_staat())
@@ -437,6 +445,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.setStyleSheet(stijl())
         self.stijl_pad_invoer()
         self.zoom_balk.setStyleSheet(ZoomControl.stijl())
+        self.kinds.setStyleSheet(find_style())
 
     def stijl_pad_invoer(self) -> None:
         """The field to type a path in looks like the search field of the title bar: 26 px, 12.5 px text."""
@@ -460,6 +469,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
     def ververs_staat(self) -> None:
         # Tiles or columns: only in a folder (the trash and This computer have their own view).
         self.weergave_keuze.setVisible(self.in_folder)
+        if not self.in_folder:
+            self.kinds.hide()
         self.zoom_follow_view()
         if self.in_computer:
             # Vroeger stond hier 'Niets aangesloten' direct onder de titel: dat las als 'deze computer heeft niets'
@@ -650,6 +661,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
             self.cancel_path_edit()
         elif self.zoek.text():
             self.zoek.clear()
+        elif self.kinds.group and not self.gekozen():
+            self.kinds.choose("")
         else:
             self.weergave().clearSelection()
 
@@ -672,6 +685,7 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         self.verborgen = not self.verborgen
         self.sorteer.show_hidden(self.verborgen, str(self.here))
         self.look_names()
+        self.count_kinds()
         self.ververs_staat()
 
     def onder_klik(self, item) -> None:
@@ -774,6 +788,8 @@ class Bestanden(Navigeren, Bewerken, MoveCopy, Computer, Schijven, Zoom, Repairs
         # A delayed choice (after New folder / New text file) must not land in a folder you went to meanwhile.
         if not zit_in(pad.parent, self.huidig):   # (a shortcut is here, wherever it points to)
             return False
+        if self.kinds.group and (is_folder(pad) or kind_of(pad.name).group != self.kinds.group):
+            self.kinds.choose("")   # (it is something that the filter button leaves out)
         self.sorteer.leads_to(str(pad))
         idx = self.sorteer.mapFromSource(self.model.index(str(pad)))
         if self.weergave() is not self.kolommen and idx.parent() != self.lijst.rootIndex():

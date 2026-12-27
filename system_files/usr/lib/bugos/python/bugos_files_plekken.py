@@ -15,6 +15,7 @@ from pathlib import Path
 from bugos_base import visible_name
 from bugos_ui import t
 from bugos_drives import Schijf, mooie_maat
+from bugos_file_kinds import KIND_OF
 from bugos_files_silent import ask, drive_of, is_folder, places, real
 from PySide6.QtCore import QStorageInfo, Qt
 
@@ -27,20 +28,7 @@ PAD_ROL = int(Qt.ItemDataRole.UserRole) + 1        # = QFileSystemModel.FilePath
 AFBEELDING = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".heic", ".ico",
               ".jxl"}
 ODF = {".odt", ".ods", ".odp", ".odg"}
-SOORTEN = {  # extensie -> (kleur, teken in het papiertje)
-    "pdf": ("#D3263A", "tekst"), "doc": ("#2F7BF5", "tekst"), "docx": ("#2F7BF5", "tekst"),
-    "odt": ("#2F7BF5", "tekst"), "rtf": ("#2F7BF5", "tekst"), "txt": ("#6B7280", "tekst"),
-    "md": ("#6B7280", "tekst"), "xls": ("#14965A", "tabel"), "xlsx": ("#14965A", "tabel"),
-    "ods": ("#14965A", "tabel"), "csv": ("#14965A", "tabel"), "ppt": ("#F2711C", "tekst"),
-    "pptx": ("#F2711C", "tekst"), "odp": ("#F2711C", "tekst"), "zip": ("#6B7280", "doos"),
-    "7z": ("#6B7280", "doos"), "rar": ("#6B7280", "doos"), "tar": ("#6B7280", "doos"), "gz": ("#6B7280", "doos"),
-    "exe": ("#8B5CF6", "doos"), "msi": ("#8B5CF6", "doos"), "iso": ("#6B7280", "doos"),
-    "deb": ("#8B5CF6", "doos"), "rpm": ("#8B5CF6", "doos"), "appimage": ("#8B5CF6", "doos"),
-    "html": ("#2F7BF5", "tekst"), "htm": ("#2F7BF5", "tekst"),
-    "mp3": ("#E2457A", "muziek"), "flac": ("#E2457A", "muziek"), "ogg": ("#E2457A", "muziek"),
-    "wav": ("#E2457A", "muziek"), "m4a": ("#E2457A", "muziek"), "mp4": ("#0EA5A4", "film"),
-    "mkv": ("#0EA5A4", "film"), "avi": ("#0EA5A4", "film"), "mov": ("#0EA5A4", "film"), "webm": ("#0EA5A4", "film"),
-}
+SOORTEN = {ext: (kind.colour, kind.sign) for ext, kind in KIND_OF.items()}   # extension -> (colour, sign): bugos_file_kinds
 # De regel voor extensies in Bestanden (D-15, één regel, bewust gekozen):
 #   - VERBORGEN bij gewone dingen die je alleen bekijkt of bewerkt: documenten, tabellen, presentaties, tekst,
 #     webpagina's (.html, .htm), foto's, muziek en video. 'Recept.odt' heet gewoon 'Recept', zoals in Windows.

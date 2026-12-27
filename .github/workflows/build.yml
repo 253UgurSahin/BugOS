@@ -128,6 +128,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_windows.py
       - name: "Test Files: dragging shows one icon and a count"
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_drag.py
+      - name: Types of files, filter buttons and files in search of Start
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_file_kinds.py
       - name: Test pictures from outside (only pixels, previews with a limit, every program of ours reads them that way)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_pictures.py
       # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de

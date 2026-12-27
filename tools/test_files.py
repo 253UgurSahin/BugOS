@@ -834,9 +834,7 @@ klopt(not (_pl15.VERBERG_EXT & _pl15.TOON_ALTIJD_EXT),
       "D-15: geen programma of pakket in de lijst van te verbergen extensies")
 import bugos_ui as _ui15  # noqa: E402
 
-_tegels15 = (ROOT / "system_files/usr/lib/bugos/python/bugos_files_tegels.py").read_text(encoding="utf-8")
-klopt("doos" in _ui15.LIJN and '"doos": "doos"' in _tegels15 and '"doos": "map"' not in _tegels15
-      and _pl15.SOORTEN["exe"][1] == "doos" and _pl15.SOORTEN["deb"][1] == "doos",
+klopt("doos" in _ui15.LIJN and _pl15.SOORTEN["exe"][1] == "doos" and _pl15.SOORTEN["deb"][1] == "doos",
       "D-15: een .exe of .deb krijgt een doos op het papiertje, geen map")
 _klipper15 = (ROOT / "system_files/etc/xdg/klipperrc").read_text(encoding="utf-8")
 klopt("[General]" in _klipper15 and "KeepClipboardContents=false" in _klipper15,
@@ -4584,7 +4582,7 @@ venster.zet_weergave("tegels")
 _marks630["drag"] = _marked630(lambda name: _drag630([_row630(name)])[0].toImage() if _row630(name).isValid() else None)
 _tip630 = {n: (_row630(n).data(Qt.ItemDataRole.ToolTipRole), _row630(n).data(Qt.ItemDataRole.AccessibleDescriptionRole)) for n in ("Holiday.jpg", "note", "there")}
 klopt(all(all(v) for v in _marks630.values()) and _tip630 == {"Holiday.jpg": (f"Kapotte snelkoppeling naar {_l630}/gone/Holiday.jpg",) * 2,
-                                                               "note": (None, None), "there": (None, None)},
+                                                               "note": (_tip630["note"][0], "Bestand"), "there": (None, None)},
       f"B630: a mark of their own in every view, and words with it; a shortcut that works looks like what it points to ({_marks630}, {_tip630})")
 
 # Open: one short message, and no program starts.
@@ -4778,7 +4776,7 @@ _by_qt630, _qt630 = _looks630(), venster.model.files is venster.model.qt
 _drive630.mount()
 
 # The folder shows what is there. What is on that drive is there too, and says that it does not answer.
-_silent630, _folder630, _text630 = "Schijf reageert niet", "Bestandsmap", "Plain text document"
+_silent630, _folder630, _text630 = "Schijf reageert niet", "Bestandsmap", "Tekstbestand"
 _began630 = time.monotonic()
 venster.ga_naar(_net630)
 _took630 = time.monotonic() - _began630

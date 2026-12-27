@@ -530,6 +530,7 @@ class Navigeren(WaitsForDrives):
         self.zoek.clear()
         self.zoek.blockSignals(False)
         self.sorteer.opens(str(pad))
+        self.sort_for(pad)
         if self.lijst.model() is not self.sorteer:
             self.lijst.setModel(self.sorteer)
             self.lijst.selectionModel().selectionChanged.connect(lambda *_: self.ververs_staat())
@@ -550,6 +551,7 @@ class Navigeren(WaitsForDrives):
         self.bouw_pad()
         self.markeer_zijbalk()
         self.look_names()
+        self.count_kinds()
         self.ververs_staat()
         self.look_if_there()
 

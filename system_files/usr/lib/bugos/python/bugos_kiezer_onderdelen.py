@@ -19,14 +19,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from bugos_ui import K, LIJN, DropDown, lijn_pixmap, paint_item_ring, px, row_colors, t
+from bugos_ui import K, LIJN, DropDown, paint_item_ring, px, row_colors, t
 from bugos_base import fit_name, split_ending
 from bugos_drives import mooie_maat
 from bugos_files_acties import vrije_naam
 from bugos_files_links import FILE, folder_look, item_kind, row_kind
-from bugos_files_plekken import AFBEELDING, PAD_ROL, SOORTEN, thuis, toon_naam, xdg_map
+from bugos_files_plekken import AFBEELDING, PAD_ROL, thuis, toon_naam, xdg_map
 from bugos_files_silent import allowed, ask, is_folder, is_there, no_answer
-from bugos_files_tegels import Sorteerder, paint_mark, teken_map
+from bugos_files_tegels import Sorteerder, paint_mark, teken_blaadje, teken_map
 from PySide6.QtCore import QMimeDatabase, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QStyle, QStyledItemDelegate
@@ -403,41 +403,6 @@ def mooie_datum(seconden: float) -> str:
         return ""
 
 
-def teken_klein_papier(p: QPainter, r: QRectF, ext: str) -> None:
-    """Een klein papiertje (een regel in de compacte lijst is maar 36 px hoog). Het grote papiertje van Bestanden
-    (teken_papier) zet er een labeltje met 'PDF' op, maar dat wordt op deze maat onleesbaar: hier een gekleurd
-    streepje in de kleur van de soort, of het tekentje van muziek, film of een programma (een doos)."""
-    kleur, soort = SOORTEN.get(ext, ("#8A8F9A", "tekst"))
-    w, h = r.width(), r.height()
-    hoek = w * 0.32
-    pad = QPainterPath()
-    pad.moveTo(r.left() + 3, r.top())
-    pad.lineTo(r.right() - hoek, r.top())
-    pad.lineTo(r.right(), r.top() + hoek)
-    pad.lineTo(r.right(), r.bottom() - 3)
-    pad.quadTo(r.right(), r.bottom(), r.right() - 3, r.bottom())
-    pad.lineTo(r.left() + 3, r.bottom())
-    pad.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - 3)
-    pad.lineTo(r.left(), r.top() + 3)
-    pad.quadTo(r.left(), r.top(), r.left() + 3, r.top())
-    p.fillPath(pad, QColor(K["vlak"]))
-    p.setPen(QPen(QColor(K["rand_sterk"]), 1))
-    p.drawPath(pad)
-    if soort in ("muziek", "film", "doos"):
-        dpr = p.device().devicePixelRatioF() if p.device() else 1.0
-        m = w * 0.66
-        pm = lijn_pixmap(soort, QColor(kleur), max(1, int(m * dpr)), 2.4)
-        p.drawPixmap(QRectF(r.center().x() - m / 2, r.top() + h * 0.34, m, m), pm, QRectF())
-        return
-    p.setPen(QPen(QColor(K["rand_sterk"]), 1.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    for i in range(2):
-        y = r.top() + h * (0.34 + i * 0.16)
-        p.drawLine(int(r.left() + w * 0.22), int(y), int(r.left() + w * (0.78 if i == 0 else 0.6)), int(y))
-    band = QPainterPath()
-    band.addRoundedRect(QRectF(r.left() + w * 0.2, r.bottom() - h * 0.3, w * 0.6, max(3.0, h * 0.14)), 1.5, 1.5)
-    p.fillPath(band, QColor(kleur))
-
-
 class RijTekenaar(QStyledItemDelegate):
     """De compacte lijst: één regel per map of bestand (klein plaatje, naam, en rechts de datum en de grootte), zoals
     'Details' in Verkenner.
@@ -512,7 +477,7 @@ class RijTekenaar(QStyledItemDelegate):
             else:
                 papier = QRectF(0, 0, s * 0.76, s)
                 papier.moveCenter(plek.center())
-                teken_klein_papier(p, papier, Path(pad).suffix.lower().lstrip("."))
+                teken_blaadje(p, papier, Path(pad).suffix.lower().lstrip("."))
                 paint_mark(p, papier, kind)
         # Rechts de datum en de grootte, zolang de naam dan nog genoeg ruimte heeft (eerst gaat de datum weg).
         f = QFont(optie.font)

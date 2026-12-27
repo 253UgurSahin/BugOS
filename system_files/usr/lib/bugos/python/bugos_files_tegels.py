@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import OrderedDict
+from collections.abc import Iterator
 import os
 import threading
 import zipfile
@@ -15,17 +16,20 @@ from pathlib import Path
 
 import bugos_pictures
 import bugos_ui
-from bugos_base import platte_tip
+from bugos_base import platte_tip, visible_name
 from bugos_drives import mooie_maat
+from bugos_file_kinds import (
+    BOX, KIND_OF, LABEL, UNKNOWN, extension, found_by, kind_of, label_colour, picture, small_picture, type_name,
+)
 from bugos_ui import K, lijn_pixmap, px, t, zoeksleutel
-from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, SOORTEN, plek_namen, systeem_map, thuis, toon_naam
+from bugos_files_plekken import AFBEELDING, ODF, PAD_ROL, plek_namen, systeem_map, thuis, toon_naam
 from bugos_files_appdata import AppDataProxy
 from bugos_files_drive import system_locked, system_note
 from bugos_files_links import FILE, KIND_ROL, NOWHERE, SILENT, broken_name, folder_look, item_kind, mark_words, row_kind, silent_name
 from bugos_files_programs import APP_ICON_ROL, TEKEN_ROL
 from bugos_files_silent import drive_of
 from PySide6.QtCore import (
-    QCollator, QEvent, QItemSelectionModel, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
+    QByteArray, QCollator, QDate, QEvent, QItemSelectionModel, QLocale, QModelIndex, QObject, QPointF, QRectF, QRunnable, QSize, QSortFilterProxyModel, Qt, QThreadPool,
     QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
@@ -507,67 +511,59 @@ def teken_app(p: QPainter, r: QRectF, icoon: QIcon) -> None:
     p.drawPixmap(QRectF(r.center().x() - m / 2, r.center().y() - m / 2, m, m), pm, QRectF(pm.rect()))
 
 
-def teken_papier(p: QPainter, r: QRectF, ext: str) -> None:
-    """Een papiertje met een gekleurd labeltje (PDF, DOCX, ...)."""
-    kleur, soort = SOORTEN.get(ext, ("#8A8F9A", "tekst"))
-    w, h = r.width(), r.height()
-    hoek = w * 0.26
-    pad = QPainterPath()
-    pad.moveTo(r.left() + 6, r.top())
-    pad.lineTo(r.right() - hoek, r.top())
-    pad.lineTo(r.right(), r.top() + hoek)
-    pad.lineTo(r.right(), r.bottom() - 6)
-    pad.quadTo(r.right(), r.bottom(), r.right() - 6, r.bottom())
-    pad.lineTo(r.left() + 6, r.bottom())
-    pad.quadTo(r.left(), r.bottom(), r.left(), r.bottom() - 6)
-    pad.lineTo(r.left(), r.top() + 6)
-    pad.quadTo(r.left(), r.top(), r.left() + 6, r.top())
-    p.fillPath(pad, QColor(K["vlak"]))
-    p.setPen(QPen(QColor(K["rand_sterk"]), 1))
-    p.drawPath(pad)
-    vouw = QPainterPath()
-    vouw.moveTo(r.right() - hoek, r.top())
-    vouw.lineTo(r.right() - hoek, r.top() + hoek - 4)
-    vouw.quadTo(r.right() - hoek, r.top() + hoek, r.right() - hoek + 4, r.top() + hoek)
-    vouw.lineTo(r.right(), r.top() + hoek)
-    p.fillPath(vouw, QColor(K["knop"]))
-    p.drawPath(vouw)
-    dpr = p.device().devicePixelRatioF() if p.device() else 1.0
-    if soort in ("muziek", "film", "doos"):
-        # 'doos' (programma's, pakketten, archieven) is een doos, geen map: een .exe met een mapje erop leek een map
-        # die je kon openen (D-15).
-        icoon = {"muziek": "muziek", "film": "film", "doos": "doos"}[soort]
-        m = w * 0.46
-        pm = lijn_pixmap(icoon, QColor(kleur), int(m * dpr), 2.0)
-        p.drawPixmap(QRectF(r.center().x() - m / 2, r.top() + h * 0.22, m, m), pm, QRectF())
-    else:
-        p.setPen(QPen(QColor(K["rand_sterk"]), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        for i in range(4 if soort == "tekst" else 3):
-            y = r.top() + h * (0.26 + i * 0.11)
-            breed = 0.62 if i % 2 == 0 else 0.48
-            if soort == "tabel":
-                p.drawLine(int(r.left() + w * 0.18), int(y), int(r.left() + w * 0.82), int(y))
-            else:
-                p.drawLine(int(r.left() + w * 0.18), int(y), int(r.left() + w * (0.18 + breed)), int(y))
-    if ext:
+def _kind_pixmap(ext: str, side: float, dpr: float, small: bool) -> QPixmap:
+    """The picture of a kind of file (bugos_file_kinds), side x side points. Kept: a folder draws the same few over and over."""
+    kind = KIND_OF.get(ext, UNKNOWN)
+    pixels = max(8, round(side * dpr))
+    label = "" if small or side < 44 else ext.upper()[:4]
+    look = {"surface": QColor(K["vlak"]).name(), "edge": QColor(K["rand_sterk"]).name(), "strong": QColor(K["tekst2"]).name()}
+    key = (kind.shape, kind.sign, kind.colour, label, pixels, small, *look.values())
+    pm = _KIND_CACHE.get(key)
+    if pm is not None:
+        return pm
+    from PySide6.QtSvg import QSvgRenderer
+    box = 24 if small else BOX
+    inside = small_picture(kind, bugos_ui.LIJN, look.__getitem__) if small else picture(kind, bugos_ui.LIJN, look.__getitem__, bool(label))
+    pm = QPixmap(pixels, pixels)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {box} {box}">{inside}</svg>'
+    QSvgRenderer(QByteArray(svg.encode())).render(p)
+    if label:
+        middle, top, widest, height = LABEL[kind.shape]
+        s = pixels / BOX
         f = QFont(p.font())
-        f.setPixelSize(max(9, int(w * 0.17)))
-        f.setWeight(QFont.Weight.Bold)
-        tekst = ext.upper()[:4]
-        fm = QFontMetrics(f)
-        bw = fm.horizontalAdvance(tekst) + 10
-        # Small tiles (zoomed out): a smaller label, so it stays on the paper.
-        while bw > w * 0.84 and f.pixelSize() > 6:
+        f.setWeight(QFont.Weight.ExtraBold)
+        f.setPixelSize(max(6, round(height * 1.36 * s)))   # (height: of the capitals)
+        while f.pixelSize() > 6 and QFontMetrics(f).horizontalAdvance(label) > widest * s:
             f.setPixelSize(f.pixelSize() - 1)
-            fm = QFontMetrics(f)
-            bw = fm.horizontalAdvance(tekst) + 8
         p.setFont(f)
-        label_r = QRectF(r.left() + w * 0.12, r.bottom() - h * 0.3, bw, h * 0.18)
-        lab = QPainterPath()
-        lab.addRoundedRect(label_r, 4, 4)
-        p.fillPath(lab, QColor(kleur))
-        p.setPen(QColor("#FFFFFF"))
-        p.drawText(label_r, Qt.AlignmentFlag.AlignCenter, tekst)
+        p.setPen(QColor(K["tekst2"] if kind.shape == "paper" else label_colour(kind)))
+        p.drawText(QRectF((middle - widest) * s, (top - 6) * s, 2 * widest * s, (height + 12) * s), Qt.AlignmentFlag.AlignCenter, label)
+    p.end()
+    if len(_KIND_CACHE) > 300:
+        _KIND_CACHE.clear()
+    _KIND_CACHE[key] = pm
+    return pm
+
+
+_KIND_CACHE: dict[tuple, QPixmap] = {}
+
+
+def teken_papier(p: QPainter, r: QRectF, ext: str, small: bool = False) -> None:
+    """The picture of a file without a preview, as high as r and in the middle of it: its shape and colour say what kind of file it is
+    (a zip is an amber folder with a zipper, a program a purple tile), and its extension is on it. small: for a row in a list."""
+    side = r.height()
+    dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+    pm = _kind_pixmap(ext, side, dpr, small)
+    p.drawPixmap(QRectF(r.center().x() - side / 2, r.top(), side, side), pm, QRectF(pm.rect()))
+
+
+def teken_blaadje(p: QPainter, r: QRectF, ext: str) -> None:
+    """The same in front of a name in a list: as big as fits (r is a sheet there, the picture is square)."""
+    side = r.height() * 1.12
+    teken_papier(p, QRectF(r.center().x() - side / 2, r.center().y() - side / 2, side, side), ext, small=side < 34)
 
 
 def twee_regels(fm: QFontMetrics, tekst: str, breedte: int) -> list[str]:
@@ -683,7 +679,7 @@ class TegelTekenaar(QStyledItemDelegate):
         kind = "" if is_app else item_kind(index)
         is_map = folder_look(kind)
         rand = self._rand(z)
-        plek = QRectF(r.left() + rand, r.top() + 10, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
+        plek = QRectF(r.left() + rand, r.top() + 7, r.width() - 2 * rand, self.BEELD_HOOGTE * z)
         if is_app:
             vak = QRectF(0, 0, 60 * z, 60 * z)
             vak.moveCenter(plek.center())
@@ -727,6 +723,7 @@ class TegelTekenaar(QStyledItemDelegate):
             naam = index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name
         naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
         notitie = system_note(pad) if is_map else ""   # a folder in System: what it is for, under its name
+        kind_words = "" if is_app or is_map or kind != FILE else t(*type_name(Path(pad).name))   # a file: what it is, under its name
         f = QFont(optie.font)
         f.setPixelSize(px(13))
         if gekozen:
@@ -736,18 +733,18 @@ class TegelTekenaar(QStyledItemDelegate):
         breed = int(r.width() - 16)
         regels = [fm.elidedText(naam, Qt.TextElideMode.ElideMiddle, breed)] if notitie else twee_regels(fm, naam, breed)
         p.setPen(QColor(k["tekst"]))
-        y = plek.bottom() + 10
+        y = plek.bottom() + 6
         for regel in regels:
             p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm.height()), Qt.AlignmentFlag.AlignHCenter, regel)
             y += fm.height()
-        if notitie:
+        if notitie := notitie or kind_words:
             f2 = QFont(optie.font)
             f2.setPixelSize(px(12))
             p.setFont(f2)
             fm2 = QFontMetrics(f2)
             p.setPen(QColor(k["tekst2"]))
-            p.drawText(QRectF(r.left() + 8, y, r.width() - 16, fm2.height()), Qt.AlignmentFlag.AlignHCenter,
-                       fm2.elidedText(notitie, Qt.TextElideMode.ElideRight, breed))
+            p.drawText(QRectF(r.left() + 2, y, r.width() - 4, fm2.height()), Qt.AlignmentFlag.AlignHCenter,
+                       fm2.elidedText(notitie, Qt.TextElideMode.ElideRight, int(r.width() - 4)))
         p.restore()
 
 
@@ -790,6 +787,9 @@ class Sorteerder(QSortFilterProxyModel):
         # The list view (bugos_files_details) can turn the order around with a second click on a column heading.
         # Folders stay in front either way, like in Windows.
         self.omgekeerd = False
+        # Sorted on date, the folders stand among the files (bugos_files_find: Downloads): what came last is on top, also when it is a folder.
+        self.mixed = False
+        self.group = ""   # the filter button that is on (bugos_file_kinds.GROUPS)
         self.collator = QCollator()
         self.collator.setNumericMode(True)
         self.collator.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -800,6 +800,25 @@ class Sorteerder(QSortFilterProxyModel):
             return
         self.sleutel, self.omgekeerd = sleutel, omgekeerd
         self.invalidate()   # opnieuw sorteren (sort(0) blijft gewoon aan staan)
+
+    def set_mixed(self, mixed: bool) -> None:
+        if mixed != self.mixed:
+            self.mixed = mixed
+            self.invalidate()
+
+    def set_group(self, group: str) -> None:
+        """Only the files of this group (bugos_file_kinds.GROUPS), "" for everything."""
+        self._filter_by(group=group)
+
+    def file_names(self) -> Iterator[str]:
+        """The names of the files in the open folder, whatever the search field and the filter buttons leave out."""
+        bron = self.sourceModel()
+        folder = bron.index(self.wortel) if self.wortel else QModelIndex()
+        for row in range(bron.rowCount(folder) if folder.isValid() else 0):
+            idx = bron.index(row, 0, folder)
+            name = bron.fileName(idx)
+            if (self.verborgen or not name.startswith(".")) and row_kind(bron, idx) == FILE:
+                yield name
 
     # The columns of the list view: QFileSystemModel has Name (0), Size (1), Type (2) and Date modified (3). The tiles
     # and the columns only show column 0; the list view shows all four, in the words and units of the rest of BugOS.
@@ -821,12 +840,17 @@ class Sorteerder(QSortFilterProxyModel):
             if kolom == 2:
                 if bron.isDir(idx):   # a folder in System says what it is for (usr: Programs and libraries)
                     return system_note(bron.filePath(idx)) or t("Bestandsmap", "File folder")
-                return bron.type(idx)
+                name = bron.fileName(idx)
+                return t(*type_name(name)) if extension(name) in KIND_OF else bron.type(idx)
             if kolom == 3:
                 tijd = bron.lastModified(idx)
                 if not tijd.isValid():
                     return ""
                 taal = QLocale()
+                days = tijd.date().daysTo(QDate.currentDate())
+                if days in (0, 1):   # what you are looking for is mostly from just now
+                    day = t("Vandaag", "Today") if days == 0 else t("Gisteren", "Yesterday")
+                    return f"{day} {tijd.toString('HH:mm') if taal.language() == QLocale.Language.C else taal.toString(tijd.time(), QLocale.FormatType.ShortFormat)}"
                 if taal.language() == QLocale.Language.C:   # no language set: day-month-year, like Windows here
                     return tijd.toString("dd-MM-yyyy HH:mm")
                 return taal.toString(tijd, QLocale.FormatType.ShortFormat)
@@ -835,10 +859,23 @@ class Sorteerder(QSortFilterProxyModel):
         if rol == KIND_ROL:
             return row_kind(self.sourceModel(), self.mapToSource(index))
         if rol == Qt.ItemDataRole.ToolTipRole:
-            return platte_tip(self._mark_words(index)) or None
+            return platte_tip(self._mark_words(index) or self._about(index)) or None
         if rol == Qt.ItemDataRole.AccessibleDescriptionRole:
-            return self._mark_words(index) or None
+            return self._mark_words(index) or self._type(index) or None
         return super().data(index, rol)
+
+    def _type(self, index: QModelIndex) -> str:
+        """What kind of file it is, in words ("" for a folder): under the name of a tile, and for a screen reader."""
+        bron, idx = self.sourceModel(), self.mapToSource(index)
+        return t(*type_name(bron.fileName(idx))) if row_kind(bron, idx) == FILE else ""
+
+    def _about(self, index: QModelIndex) -> str:
+        """The tip of a file: its whole name (a tile has room for a part of it), type, size and date."""
+        kind = self._type(index.siblingAtColumn(0))
+        if not kind:
+            return ""
+        name, size, date = visible_name(self.sourceModel().fileName(self.mapToSource(index))), index.siblingAtColumn(1), index.siblingAtColumn(3)
+        return "\n".join(filter(None, (name, " · ".join(filter(None, (kind, size.data(), date.data()))))))
 
     def _mark_words(self, index: QModelIndex) -> str:
         """The words with the mark on this row, "" for a row without one."""
@@ -894,14 +931,19 @@ class Sorteerder(QSortFilterProxyModel):
                 return False   # lost+found at the top of a drive (see bugos_files_plekken.systeem_map)
         if not row_kind(bron, idx):
             return False   # a pipe, a socket or a device
-        if not self.zoek:
+        if not self.zoek and not self.group:
             return True
         if bron.filePath(ouder) != self.wortel:
             return True
-        if self.zoek in zoeksleutel(bron.fileName(idx)):
+        name, is_file = bron.fileName(idx), row_kind(bron, idx) == FILE
+        if self.group and not (is_file and kind_of(name).group == self.group):
+            return False
+        # Every word you typed is in the name, or is a word for its kind ('zip', 'photo': bugos_file_kinds).
+        words = self.zoek.split()
+        if found_by(words, zoeksleutel(name), extension(name) if is_file else ""):
             return True
         naam = self.namen.get(bron.filePath(idx))
-        return bool(naam) and self.zoek in zoeksleutel(naam)
+        return bool(naam) and all(word in zoeksleutel(naam) for word in words)
 
     def lessThan(self, a: QModelIndex, b: QModelIndex) -> bool:  # noqa: N802
         bron = self.sourceModel()
@@ -915,7 +957,7 @@ class Sorteerder(QSortFilterProxyModel):
             map_a, map_b = bron.isDir(a), bron.isDir(b)
         else:                                # (a drive that does not answer stays among the folders: bugos_files_rows)
             map_a, map_b = folder_look(bron.kind(a)), folder_look(bron.kind(b))
-        if map_a != map_b:
+        if map_a != map_b and not (self.mixed and self.sleutel == "datum"):
             return map_a
         if self.omgekeerd:
             a, b = b, a

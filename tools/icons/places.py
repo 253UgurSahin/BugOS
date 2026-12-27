@@ -9,9 +9,8 @@ laten dezelfde mappen en bestanden zien als BugOS Bestanden (usr/bin/bugos-files
     alleen zijn tekentje (een tekentje ín een mapomtrek is op 16 px een vlekje);
   - apparaten: lijniconen in de tekstkleur (schijf, USB-stick, telefoon, ...), met de namen
     die Solid en het systeemvak vragen (ook multimedia-player voor een Android-telefoon);
-  - bestandssoorten: het papiertje met het gekleurde labeltje uit teken_papier(), met
-    dezelfde kleuren en tekentjes (SOORTEN uit bugos-files). Op 16 en 22 px een
-    lijnpapiertje met de kleur van het labeltje erin;
+  - file types: the pictures of bugos_file_kinds, the same as in Files (an amber folder with a zipper
+    for an archive, a purple tile for a program, a coloured sheet with a sign for the rest);
   - de actie "Nieuwe map" (folder-new): de map met plusje, zoals de knop in Bestanden.
 
 16 en 22 px staan ook in <map>@2x en @3x: anders kiest KDE op een HiDPI-scherm (125 % en
@@ -122,8 +121,8 @@ def maak(b: basis.Bouwer) -> None:
     for naam in namen:
         fam, label = _familie(naam)
         schrijf("mimetypes/scalable", naam, papier_svg(fam, label))
-        schrijf("mimetypes/22", naam, symbolisch(papier_klein(fam), maat=22))
-        schrijf("mimetypes/16", naam, klein(papier_klein(fam)))
+        schrijf("mimetypes/22", naam, papier_klein(fam, 22))
+        schrijf("mimetypes/16", naam, papier_klein(fam, 16))
     # Netwerkplekken die als bestandssoort binnenkomen (smb://).
     for naam, groot, glyph in (("application-x-smb-workgroup", map_svg("wereld"), "wereld"),
                                ("application-x-smb-server", server_svg(), "server")):

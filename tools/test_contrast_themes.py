@@ -778,6 +778,7 @@ KINDS = {
 WITHOUT_WORDS = {"switch", "switch that is on", "slider", "icon in the title bar"}   # as faint as they like
 # What BugOS never turns off, so it has no look for that. Turn one of these off, and it needs a rule and a place in KINDS.
 NEVER_OFF = {
+    "kind",                                                     # a filter button of Files: there or not there
     "TitleSearch", "SearchButton", "TitleTabBar", "teksttab",   # the search field and the tabs of a window
     "plaatje", "plaatjeplus", "stijlplaatje", "themaplaatje",   # pictures to choose from (Appearance, Taskbar)
     "meer", "nav", "navsectie", "kruimel", "groepknop", "statusknop", "zijkeuze",   # moving about in a window
@@ -1481,6 +1482,15 @@ def in_player(name: str) -> QPushButton:
     return button
 
 
+def filter_button():
+    """One of All, Archives, Programs, ... above the files."""
+    import bugos_files_find
+    button = bugos_files_find.KindBar().buttons["archives"]
+    button.sheet = bugos_files_find.style()
+    button.setText("Archives  3")
+    return button
+
+
 SWITCHES = {
     "Match case in Text Editor": lambda: search_option("hoofdletters"),
     "Wrap around in Text Editor": lambda: search_option("teruglopen"),
@@ -1488,7 +1498,7 @@ SWITCHES = {
     "your own signature": lambda: signature(([[(0.0, 1.0), (0.3, 0.0), (0.6, 1.0), (1.0, 0.0)]], 3.0)),     # (dark ink: B713)
     "Contents of the PDF reader": pdf_part_of_sidebar, "tool of Capture": capture_tool,
     "view of Files": lambda: bar_button("action"), "open menu in a title bar": lambda: bar_button("menu"),
-    "open tab in a title bar": Tab,
+    "open tab in a title bar": Tab, "filter button of Files": filter_button,
     "Shuffle in Music": lambda: in_player("k_shuffle"), "Repeat in Music": lambda: in_player("k_herhaal"),
     "Play queue in Music": lambda: in_player("wachtrij"),
     "background": wallpaper, "card": KINDS["card to choose"], "light or dark": lambda: bugos_settings_scherm.ThemaPlaatje("licht", "Light"),

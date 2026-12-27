@@ -34,6 +34,7 @@ from bugos_ui import (Knop, Melding, Zijbalk, button_text, label, lijn_icoon, na
 from bugos_shell import als_dialoog, qt_len
 from bugos_drives import NoAnswer, Schijf, openen_stappen, schijven
 from bugos_base import is_damaged
+from bugos_files_find import downloads, sort_of
 from bugos_files_acties import JobRecord, Klus, UndoJob, vrije_naam
 from bugos_files_drag import DragList
 from bugos_files_links import folder_look, gone_text, item_kind, nowhere_text, row_kind, target_of, why_nowhere
@@ -542,6 +543,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
         self.zoek.clear()
         self.zoek.blockSignals(False)
         self.sorteer.opens(str(pad))
+        self.sorteer.set_mixed(pad == downloads())
+        self.sorteer.zet_sleutel(*sort_of(pad))   # as in Files: Downloads has the newest on top
         self._geladen = False
         self.lijst.selectionModel().clear()
         bron = self.folders.open(str(pad))

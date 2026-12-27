@@ -39,7 +39,7 @@ from bugos_base import fit_name, platte_tip, real_name, visible_name  # noqa: E4
 from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
-from bugos_files_plekken import AFBEELDING, SOORTEN, TOON_ALTIJD_EXT  # noqa: E402
+from bugos_file_kinds import KIND_OF, extension, kind_of, type_name  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
 from PySide6.QtCore import (QEventLoop, QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt,  # noqa: E402
                             QThread, QTimer, QUrl, Signal)
@@ -142,22 +142,13 @@ def zonder_dubbel(namen: list[str]) -> list[str]:
     return uit
 
 
-SOORT_ICOON = {"tekst": "document", "tabel": "lijst", "muziek": "muziek", "film": "film", "doos": "doos"}
 _ICONEN: dict[tuple, QIcon] = {}
 
 
-def soort_van(naam: str) -> tuple[str, str]:
-    """(kleur, lijn-icoon) bij een bestandsnaam: dezelfde kleurtjes als in Bestanden."""
-    ext = PurePosixPath(naam).suffix.lower()
-    if ext in AFBEELDING:
-        return "#0E9F6E", "foto"
-    kleur, soort = SOORTEN.get(ext.lstrip("."), ("#8A8F9A", "tekst"))
-    return kleur, SOORT_ICOON.get(soort, "document")
-
-
 def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
-    """Een rond tegeltje in de kleur van de soort (een map: de accentkleur), met een lijntekening erin."""
-    sleutel = ("map" if is_map else soort_van(naam), maat, bugos_ui.DONKER)
+    """The picture of a file in the list, the same as in Files; a folder: the accent colour of BugOS."""
+    ext = extension(naam)
+    sleutel = (is_map, "" if is_map else kind_of(naam), maat, bugos_ui.DONKER, K["tekst2"])
     if sleutel in _ICONEN:
         return _ICONEN[sleutel]
     ic = QIcon()
@@ -167,15 +158,17 @@ def bestandsicoon(naam: str, is_map: bool, maat: int = 22) -> QIcon:
         pm.fill(Qt.GlobalColor.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        kleur, lijn = (K["accent"], "map") if is_map else soort_van(naam)   # een map: het accent van BugOS
-        vak = QPainterPath()
-        vak.addRoundedRect(QRectF(0.5, 0.5, maat - 1, maat - 1), maat * 0.28, maat * 0.28)
-        zacht = QColor(kleur)
-        zacht.setAlpha(46 if bugos_ui.DONKER else 34)
-        p.fillPath(vak, zacht)
-        m = maat * 0.56
-        tek = bugos_ui.lijn_pixmap(lijn, QColor(kleur), int(m * schaal), 2.0)
-        p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), tek, QRectF())
+        if is_map:
+            vak = QPainterPath()
+            vak.addRoundedRect(QRectF(0.5, 0.5, maat - 1, maat - 1), maat * 0.28, maat * 0.28)
+            zacht = QColor(K["accent"])
+            zacht.setAlpha(46 if bugos_ui.DONKER else 34)
+            p.fillPath(vak, zacht)
+            m = maat * 0.56
+            tek = bugos_ui.lijn_pixmap("map", QColor(K["accent"]), int(m * schaal), 2.0)
+            p.drawPixmap(QRectF((maat - m) / 2, (maat - m) / 2, m, m), tek, QRectF())
+        else:
+            teken_papier(p, QRectF(0, 0, maat, maat), ext, small=True)
         p.end()
         ic.addPixmap(pm)
     _ICONEN[sleutel] = ic
@@ -202,6 +195,8 @@ def archief_plaatje(naam: str, maat: int) -> QPixmap:
 def soort_tekst(naam: str) -> str:
     """'PDF-document', 'JPEG-afbeelding' (zoals de computer het noemt), of 'BIN-bestand' als hij het niet kent."""
     from PySide6.QtCore import QMimeDatabase
+    if extension(naam) in KIND_OF:
+        return t(*type_name(naam))   # as in Files
     soort = QMimeDatabase().mimeTypeForFile(naam, QMimeDatabase.MatchMode.MatchExtension)
     if soort.isDefault() or not soort.comment():
         ext = PurePosixPath(naam).suffix.lstrip(".").upper()
@@ -228,10 +223,12 @@ class Regel(QStyledItemDelegate):
         x = r.left() + bugos_ui.px(2)
         is_map = bool(idx.siblingAtColumn(1).data(NAAM))
         naam = idx.data(Qt.ItemDataRole.DisplayRole) or ""
-        box = PurePosixPath(naam).suffix.lower() in TOON_ALTIJD_EXT     # a program or a package does not look like a document
         chosen = bool(o.state & QStyle.StateFlag.State_Selected)
-        bugos_ui.lijn_icoon("map" if is_map else "doos" if box else "document", "tekst3", 16, gekozen=None).paint(
-            p, x, r.center().y() - m // 2, m, m, mode=QIcon.Mode.Selected if chosen else QIcon.Mode.Normal)
+        if is_map:
+            bugos_ui.lijn_icoon("map", "tekst3", 16, gekozen=None).paint(
+                p, x, r.center().y() - m // 2, m, m, mode=QIcon.Mode.Selected if chosen else QIcon.Mode.Normal)
+        else:
+            teken_papier(p, QRectF(x - 1, r.center().y() - m / 2 - 1, m + 2, m + 2), extension(naam), small=True)
         x += m + bugos_ui.px(12)
         breed = max(10, r.right() - x - bugos_ui.px(8))
         f = QFont(o.font)
