@@ -523,7 +523,7 @@ QPushButton[soort="rand"] {{ background: transparent; border: 1px solid {k['rand
 QPushButton[soort="rand"]:hover {{ background: {k['knop']}; }}
 QPushButton[soort="rand"]:pressed {{ background: {k['knop_hover']}; }}
 QPushButton[soort="rand"]:disabled {{ border-color: {k['rand']}; }}
-QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; padding: 5px 15px; }}
+QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['rand_sterk']}; padding: 5px 15px; }}
 QPushButton[groot="true"] {{ padding: 10px 22px; font-size: 14px; border-radius: {px(40) // 2}px; }}
 QPushButton[groot="true"][ring="true"] {{ padding: 9px 21px; }}
 QPushButton[klein="true"] {{ padding: 4px 8px; }}
@@ -941,7 +941,7 @@ def luister(naam: str, venster: QObject, on_start: Callable[[list[str], str], bo
 # Qt also clears that mark when the focus comes back by itself: a menu, a drop-down list or a dialog closes, or you come
 # back from another window. The control that had the ring when you left gets it back then (B695).
 #
-# The red main button (soort='hoofd') gets its ring as a see-through layer around the button, with a small gap, like the
+# The red main button (soort='hoofd') and the one with an outline ('rand') get their ring as a see-through layer around the button, with a small gap, like the
 # round buttons in the menus: a border on the button itself was a dark line right on the red. Not a QGraphicsEffect:
 # painting after drawSource() in a Python effect crashes PySide when the window is grabbed. The same layer for every
 # control that has the accent colour on its edge or surface once it is chosen (a card, a picture, a switch that is on):
@@ -968,7 +968,7 @@ def _ring_corner(w: QWidget) -> int | None:
         return 6
     if isinstance(w, QScrollArea):
         return 8    # text that scrolls (a page or a list with stops of its own has ClickFocus)
-    if isinstance(w, QPushButton) and w.property("soort") == "hoofd":
+    if isinstance(w, QPushButton) and w.property("soort") in ("hoofd", "rand"):   # (on the outline of "rand" the ring hardly shows)
         return RING_PILL
     if CONTRAST:    # every control has an outline there already: a ring in its place hardly changes anything
         if isinstance(w, QPushButton) and w.property("soort") is not None:
