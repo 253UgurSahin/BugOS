@@ -19,10 +19,10 @@ from bugos_files_links import gone_text
 from bugos_files_plekken import thuis
 from bugos_files_silent import ask, is_folder, silent
 from bugos_titlebar import TitleTabBar
-from bugos_ui import for_once, lijn_icoon, platte_tip, px, t
+from bugos_ui import for_once, lijn_icoon, platte_tip, t
 from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QTabBar, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QWidget
 
 TRASH, STORAGE = "::prullenbak", "::computer"     # (Navigeren.plek_nu)
 CLOSED = 10      # tabs that Ctrl+Shift+T can bring back
