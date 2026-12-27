@@ -39,6 +39,7 @@ from bugos_files_computer import Computer
 from bugos_files_kolommen import Kolommen, bewaar_weergave, kolom_uitleg, lees_weergave
 from bugos_files_details import Details, details_uitleg
 from bugos_files_schijven import Schijven
+from bugos_files_tabs import Tabs
 from bugos_files_zoom import Zoom, ZoomControl
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
@@ -130,7 +131,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
+class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560),
@@ -188,6 +189,7 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
         self.bak_lijst.itemActivated.connect(lambda it: None if self._net_geklikt(it) else self.onder_klik(it))   # (U511)
         self.bak_lijst.itemClicked.connect(self._geklikt)
         self.zijbalk.itemClicked.connect(self._geklikt)
+        self.bak_lijst.viewport().installEventFilter(self)   # (a middle click)
         self.onder.addWidget(self.bak_lijst)
 
         # --- The title bar of the window (canvas step 3): Back, Forward and the path on the left, the search field
@@ -234,6 +236,8 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
         bar.add_left(self.pad_invoer, px(8), fill=True)
         self.zoek = bar.set_search(t("Zoek in deze map", "Search this folder"), 320)
         self.zoek.textChanged.connect(self.zoeken)
+        self.new_tab_button = bar.add_action("plus", t("Nieuw tabblad (Ctrl+T)", "New tab (Ctrl+T)"), self.new_tab)
+        self.new_tab_button.setObjectName("new_tab")
         # Buttons that only show when they mean something here (Paste, Empty trash, Safely remove), then the view.
         self.plak_knop = bar.add_action(GLYPHS["plak"], t("Plakken", "Paste"), self.plak)
         self.plak_knop.setToolTip(t("Plakken: zet hier neer wat je hebt gekopieerd of geknipt",
@@ -265,6 +269,7 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
         self.status_lay.addWidget(self.vrij)
 
         self.melding = Melding()
+        rechts.addWidget(self.tabs_setup())   # (bugos_files_tabs)
         rechts.addWidget(self.melding)
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
         self.damaged.changed.connect(self.ververs_staat)
@@ -458,8 +463,7 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
 
     def nieuw_venster(self) -> None:
         """Ctrl+N: another Files window on the same folder, like Windows."""
-        if not start("bugos-files", str(self.here if self.in_folder else thuis())):
-            self.melding.toon(t("Een nieuw venster openen lukte niet.", "Could not open a new window."), "fout")
+        self.open_in_windows([self.here if self.in_folder else thuis()])
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
@@ -605,7 +609,9 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
 
     def pas_knoppen(self) -> None:
         """The buttons at the top are icons with their name as a tip and for the screen reader (canvas step 3), so
-        nothing has to be fitted any more; the bar lays itself out again."""
+        nothing has to be fitted any more; the bar lays itself out again. In a small window with large letters the path needs the
+        place of 'New tab' (Ctrl+T and the menu of the folder do the same)."""
+        self.new_tab_button.setVisible(self.width() >= px(520))
         self.titlebar.updateGeometry()
 
     def event(self, e) -> bool:
@@ -632,12 +638,20 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
                 and e.key() == Qt.Key.Key_Escape:
             self.cancel_path_edit()
             return True
+        if e.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease) and e.button() == Qt.MouseButton.MiddleButton:
+            place = self.place_under(ding, e.position().toPoint())
+            if place is not None:     # (the view gets neither: with the press alone it would go on choosing)
+                if e.type() == QEvent.Type.MouseButtonRelease:
+                    self.new_tab(place, show=False)
+                return True
         drag = e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.DragLeave, QEvent.Type.Drop)
         sidebar = getattr(self, "zijbalk", None)
         if drag and sidebar is not None and ding is sidebar.viewport():
             return self.drag_over_sidebar(e)   # a place in the sidebar as a drop target (bugos_files_move)
         if drag and ding.objectName() == "kruimel" and ding.parent() is getattr(self, "pad_vak", None):
             return self.drag_over_crumb(e, ding)   # a piece of the path at the top as a drop target
+        if drag and ding is getattr(self, "tab_bar", None):
+            return self.drag_over_tabs(e)
         if e.type() == QEvent.Type.DragLeave and ding in (self.lijst.viewport(), self.details.viewport()):
             self.highlight_tile(self.lijst if ding is self.lijst.viewport() else self.details, None)
             return False
@@ -649,6 +663,21 @@ class Bestanden(Navigeren, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom
                 e.ignore()
                 return True
         return super().eventFilter(ding, e)
+
+    def place_under(self, widget, spot: QPoint) -> Path | None:
+        """The folder that a middle click here opens in a new tab: a tile or a row, a place in the sidebar, a piece of the path."""
+        for view in (self.lijst, self.details):
+            if widget is view.viewport():
+                index = view.indexAt(spot)
+                index = index.siblingAtColumn(0) if index.isValid() else index
+                path = index.data(PAD_ROL) if index.isValid() and not self.in_prullenbak else None
+                return Path(path) if path and (is_drive_level(path) or is_appdata(path) or is_folder(path)) else None
+        for bar in (self.zijbalk, self.bak_lijst):
+            if widget is bar.viewport():
+                return self.sidebar_place(bar.itemAt(spot))
+        if widget.objectName() == "kruimel" and widget.property("pad"):
+            return Path(widget.property("pad"))
+        return None
 
     def ververs_plak(self) -> None:
         zichtbaar = self.in_folder and self.klembord_heeft_bestanden()

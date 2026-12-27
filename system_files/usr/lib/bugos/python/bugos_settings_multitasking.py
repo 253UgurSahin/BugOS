@@ -10,8 +10,10 @@
                            bugos_snapassistEnabled, and a KWin reconfigure loads or unloads it at once. The effect
                            itself stays away while Snap windows is off (KWin's Options.electricBorderTiling), so the row
                            is disabled then, with a line naming Snap windows (bugos_settings_dependencies).
+  Open extracted files     Files and Archives (Beta): in the window that you started from, a new tab there or a new window
+                           (bugos_files_open, ~/.config/bugos/files-extracted).
 
-Both are written to ~/.config/kwinrc (the defaults are in /etc/xdg/kwinrc and KWin itself). Without the effect on
+The first two are written to ~/.config/kwinrc (the defaults are in /etc/xdg/kwinrc and KWin itself). Without the effect on
 this system the suggestions row is not shown, and why goes to the journal (log_hidden).
 """
 
@@ -20,8 +22,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import bugos_config as bi
+import bugos_files_open
 import bugos_settings_dependencies as deps
-from bugos_settings_onderdelen import Blad, beta_row, log_hidden, schuifje
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, log_hidden, schuifje
 from bugos_ui import LIJN, Rij, t
 
 # A screen split in two (the sidebar and Snap windows), and a half with three small windows next to it (suggestions).
@@ -29,6 +32,9 @@ LIJN.setdefault("snappen", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><
 LIJN.setdefault("snap-suggestions", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M11 4.5v15"/>'
                                     '<rect x="13.5" y="7" width="5" height="4" rx="1"/>'
                                     '<rect x="13.5" y="13" width="5" height="4" rx="1"/>')
+
+# A tab in a window (Open extracted files).
+LIJN.setdefault("tabs", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18M12 4.5v5"/>')
 
 EFFECT = "bugos_snapassist"
 EFFECT_DIRS = (Path("/usr/share/kwin/effects"),)
@@ -76,6 +82,20 @@ def set_snap_assist(on: bool) -> bool:
     return saved
 
 
+def extracted_way() -> str:
+    """Where Files opens what you extracted."""
+    if bi.VOORBEELD:
+        return bi._VB.setdefault("extracted_way", bugos_files_open.WINDOW)
+    return bugos_files_open.chosen_way() or bugos_files_open.WINDOW
+
+
+def set_extracted_way(way: str) -> bool:
+    if bi.VOORBEELD:
+        bi._VB["extracted_way"] = way
+        return True
+    return bugos_files_open.keep_way(way)
+
+
 # ------------------------------------------------------------------------------------------------- page ---
 
 class MultitaskingPage(Blad):
@@ -84,9 +104,10 @@ class MultitaskingPage(Blad):
     uitleg_nl, uitleg_en = "Vensters vastklikken en naast elkaar zetten.", "Snap windows and put them side by side."
     zoekwoorden = ("multitasken multitasking vastklikken snap snappen snap assist snap layouts uitlijnen vensters "
                    "naast elkaar helft kwart scherm splitsen rand hoek tegels tiling quick tile split screen "
-                   "side by side half quarter edge corner windows")
+                   "side by side half quarter edge corner windows tabs tabbladen bestanden files zip uitpakken extract")
     setting_keywords = {"snap-windows": "drag edge corner rand hoek slepen half quarter helft kwart tiling",
-                        "show-snap-suggestions": "snap assist suggesties voorstellen naast elkaar other windows"}
+                        "show-snap-suggestions": "snap assist suggesties voorstellen naast elkaar other windows",
+                        "open-extracted-files": "zip archief archive uitpakken extract tab tabblad window venster"}
 
     def bouw(self) -> None:
         self.deps = deps.Notes(self)
@@ -111,6 +132,13 @@ class MultitaskingPage(Blad):
         else:
             log_hidden("Multitasking > Show snap suggestions",
                        f"the KWin effect {EFFECT} is not installed ({', '.join(str(d) for d in EFFECT_DIRS)})")
+        g = self.kaart(t("Bestanden", "Files"))
+        names = bugos_files_open.way_names()
+        self.extracted = Keuzes([(way, names[way]) for way in bugos_files_open.WAYS])
+        self.extracted.gekozen.connect(lambda way: self.saved(set_extracted_way(way)))
+        g.voeg(beta_row(Rij("tabs", t("Uitgepakte bestanden openen", "Open extracted files"),
+                            t("Na 'Alles uitpakken' in Bestanden", "After 'Extract all' in Files"), self.extracted),
+                        self.sleutel, "open-extracted-files"))
         self.show_state()
 
     def set_snap(self, on: bool) -> None:
@@ -127,6 +155,7 @@ class MultitaskingPage(Blad):
             self.assist.blockSignals(True)
             self.assist.setChecked(snap_assist())
             self.assist.blockSignals(False)
+        self.extracted.zet(extracted_way())
         self.deps.update(snap_windows=on)
 
     def ververs(self) -> None:

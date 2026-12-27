@@ -19,6 +19,7 @@ from bugos_shell import VraagDialoog
 from bugos_desktop import app_mappen, lees_bureaublad, quarantine_can_start, vertaald
 from bugos_drives import mooie_maat
 from bugos_files_plekken import PAD_ROL, is_vast, plekken, thuis
+from bugos_files_open import ask_way, chosen_way, keep_way
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
@@ -223,6 +224,7 @@ class Bewerken(WaitsForDrives):
                       lambda g=[app.select or app.path]: self.kopieer_pad(g))
             elif gekozen:
                 actie("openen", t("Openen", "Open"), self.openen)
+                self.tab_actions(actie, list(gekozen))
                 if len(gekozen) == 1 and not is_drive_level(gekozen[0]):
                     self.terminal_actie(actie, gekozen[0])
                     actie("kopieer", t("Pad kopiëren", "Copy as path"), lambda g=list(gekozen): self.kopieer_pad(g))
@@ -242,6 +244,8 @@ class Bewerken(WaitsForDrives):
             actie("openen", t("Openen", "Open"), self.openen)
             there = [p for p in gekozen if not why_nowhere(p)]   # (nothing to open with, compress or share in the others)
             one = there[0] if len(gekozen) == len(there) == 1 else None
+            if len(gekozen) == len(there) and all(is_folder(p) for p in there):
+                self.tab_actions(actie, there)
             if one and is_folder(one):
                 self.terminal_actie(actie, one)
             if one and is_file(one):
@@ -276,7 +280,7 @@ class Bewerken(WaitsForDrives):
             archieven = [p for p in there if is_archief(p) and is_file(p)]
             if archieven:
                 actie("map_open", t("Alles uitpakken", "Extract all"),
-                      lambda a=archieven: start("bugos-uitpakken", "--uitpakken", *map(str, a)))
+                      lambda a=archieven: self.extract(a))
             if there:
                 actie("doos", t("Inpakken als zip", "Compress to zip"),
                       lambda g=list(gekozen): start("bugos-uitpakken", "--inpakken", *map(str, g)))
@@ -334,8 +338,19 @@ class Bewerken(WaitsForDrives):
             verborgen.setChecked(self.verborgen)
             verborgen.setShortcut(QKeySequence("Ctrl+H"))
             actie("herhaal", t("Vernieuwen", "Refresh"), self.ververs).setShortcut(QKeySequence("F5"))
-            actie("plus", t("Nieuw venster", "New window"), self.nieuw_venster).setShortcut(QKeySequence("Ctrl+N"))
+            actie("plus", t("Nieuw tabblad", "New tab"), self.new_tab).setShortcut(QKeySequence("Ctrl+T"))
+            actie("openen", t("Nieuw venster", "New window"), self.nieuw_venster).setShortcut(QKeySequence("Ctrl+N"))
         return m
+
+    def extract(self, archives: list[Path]) -> None:
+        """Extract all: Archives does it, and what it made opens where you chose (asked the first time, bugos_files_open)."""
+        if not chosen_way():
+            way = ask_way(self)
+            self.focus_terug()   # (C-08)
+            if not way:
+                return
+            keep_way(way)
+        start("bugos-uitpakken", "--uitpakken", *map(str, archives))
 
     def terminal_actie(self, actie, pad: Path) -> None:
         """'Open in Terminal': the BugOS Terminal, already in this folder (bugos-terminal --map)."""

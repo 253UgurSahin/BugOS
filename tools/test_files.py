@@ -1946,6 +1946,8 @@ _m = venster.maak_menu(venster.lijst.visualRect(_idx("pakket.zip")).center())
 klopt(_teksten(_m)[:4] == ["Openen", "Openen met", "Alles uitpakken", "Inpakken als zip"],
       f"rechts op een zip: 'Alles uitpakken' ({_teksten(_m)})")
 import bugos_files_bewerken as _bew_zip  # noqa: E402
+import bugos_files_open as _open_zip  # noqa: E402
+_open_zip.keep_way(_open_zip.WINDOW)   # (else the first time asks where to open it, see test_files_tabs.py)
 _zip_gestart: list = []
 _zip_oud = _bew_zip.start
 _bew_zip.start = lambda *cmd: _zip_gestart.append(cmd) or True
@@ -2006,7 +2008,7 @@ _m = venster.maak_menu(_leeg_punt)
 _rest = [x for x in ("Ongedaan maken",) if venster.laatst_weg or venster.last_job]
 klopt(_teksten(_m) == ["Nieuwe map", "Nieuw tekstbestand", "Openen in Terminal", "Pad kopiëren",
                        "Vastmaken aan Snelle toegang",
-                       "Sorteren op"] + _rest + ["Verborgen bestanden tonen", "Vernieuwen", "Nieuw venster"]
+                       "Sorteren op"] + _rest + ["Verborgen bestanden tonen", "Vernieuwen", "Nieuw tabblad", "Nieuw venster"]
       and venster.gekozen() == [],
       f"C-01: rechts op het lege vlak: Nieuwe map, Nieuw tekstbestand, Openen in Terminal, Vastmaken, Sorteren "
       f"(zonder Plakken), then what the old ≡ menu had: Undo, Show hidden files, Refresh, New window "
@@ -2023,7 +2025,7 @@ _term_map = [a for a in _m_map.actions() if a.text() == "Openen in Terminal"]
 if _term_map:
     _term_map[0].trigger()
 klopt(_term_gestart == [("bugos-terminal", "--map", str(venster.huidig)), ("bugos-terminal", "--map", str(_c / "Map A"))]
-      and _teksten(_m_map)[:2] == ["Openen", "Openen in Terminal"],
+      and _teksten(_m_map)[:4] == ["Openen", "Openen in nieuw tabblad", "Openen in nieuw venster", "Openen in Terminal"],
       f"Open in Terminal: on the empty area for this folder, on a folder for that folder ({_term_gestart}, "
       f"{_teksten(_m_map)})")
 # "Copy as path" (like Windows): the full path as plain text on the clipboard.
@@ -2605,7 +2607,7 @@ _kies = [venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole) for i in range(v
          if venster.zijbalk.item(i).isSelected()]
 klopt(_kies == [f"vast:{_snel}"], f"quick access: inside a pinned folder its item is selected ({_kies})")
 # The sidebar menu on the pin: Open and Unpin.
-klopt(_teksten(venster.vast_menu(_snel)) == ["Openen", "Losmaken uit Snelle toegang"],
+klopt(_teksten(venster.vast_menu(_snel)) == ["Openen", "Openen in nieuw tabblad", "Openen in nieuw venster", "Losmaken uit Snelle toegang"],
       "quick access: right-click on the pin in the sidebar: Open, Unpin")
 # A pinned folder that is gone (deleted elsewhere) does not show up.
 _weg = thuis / "Weg"

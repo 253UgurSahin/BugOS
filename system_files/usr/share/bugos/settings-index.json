@@ -258,7 +258,7 @@
     "en": "Multitasking",
     "nl": "Multitasken"
    },
-   "keywords": "multitasken multitasking vastklikken snap snappen snap assist snap layouts uitlijnen vensters naast elkaar helft kwart scherm splitsen rand hoek tegels tiling quick tile split screen side by side half quarter edge corner windows"
+   "keywords": "multitasken multitasking vastklikken snap snappen snap assist snap layouts uitlijnen vensters naast elkaar helft kwart scherm splitsen rand hoek tegels tiling quick tile split screen side by side half quarter edge corner windows tabs tabbladen bestanden files zip uitpakken extract"
   },
   "opstarten": {
    "title": {
@@ -4863,6 +4863,33 @@
     "nl": "Als je een venster vastklikt, voorstellen wat ernaast kan"
    },
    "keywords": "snap assist suggesties voorstellen naast elkaar other windows"
+  },
+  {
+   "page": "multitasking",
+   "anchor": "section-files",
+   "kind": "section",
+   "title": {
+    "en": "Files",
+    "nl": "Bestanden"
+   }
+  },
+  {
+   "page": "multitasking",
+   "anchor": "open-extracted-files",
+   "kind": "row",
+   "title": {
+    "en": "Open extracted files",
+    "nl": "Uitgepakte bestanden openen"
+   },
+   "description": {
+    "en": "After 'Extract all' in Files",
+    "nl": "Na 'Alles uitpakken' in Bestanden"
+   },
+   "section": {
+    "en": "Files",
+    "nl": "Bestanden"
+   },
+   "keywords": "zip archief archive uitpakken extract tab tabblad window venster"
   },
   {
    "page": "opstarten",

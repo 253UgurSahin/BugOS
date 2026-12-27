@@ -30,6 +30,7 @@ from typing import NamedTuple
 sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_ui  # noqa: E402
+import bugos_files_open  # noqa: E402
 import bugos_files_silent as silent  # noqa: E402
 import bugos_uitpakken as up  # noqa: E402
 import bugos_rustig as rustig  # noqa: E402
@@ -41,7 +42,7 @@ from bugos_shell import als_dialoog  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
 from bugos_file_kinds import KIND_OF, extension, kind_of, type_name  # noqa: E402
 from bugos_files_tegels import teken_papier  # noqa: E402
-from PySide6.QtCore import (QEventLoop, QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt,  # noqa: E402
+from PySide6.QtCore import (QCoreApplication, QEventLoop, QItemSelectionModel, QMimeData, QRectF, QSize, QStandardPaths, Qt,  # noqa: E402
                             QThread, QTimer, QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QDrag, QFont, QIcon, QKeySequence, QPainter,  # noqa: E402
                            QPainterPath, QPen, QPixmap)
@@ -53,6 +54,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
 NAAM = Qt.ItemDataRole.UserRole
 SOORT = Qt.ItemDataRole.UserRole + 1     # de tweede, grijze regel onder de naam ('PDF-document', 'Map · 3 items')
 MAX_SLEPEN = 512 * 1024 * 1024      # groter: niet slepen (dan duurt het te lang voor je loslaat) maar 'Uitpakken'
+LATE = 700      # ms before the window shows for an archive that Files sent (come_late)
 
 
 def appnaam() -> str:
@@ -708,7 +710,28 @@ class Uitpakken(QWidget):
         self.bezig_plaatje.setPixmap(archief_plaatje(naam, bugos_ui.px(44)))
 
     # --------------------------------------------------------------------------------------------- staat
+    # ------------------------------------------------------------------------------- a small archive: no window at all
+    _late: QTimer | None = None
+
+    def come_late(self) -> None:
+        """Started from Files: the window only shows when it takes a while, or has something to ask or to say."""
+        self._late = QTimer(self, singleShot=True, interval=LATE, timeout=self._appear)
+
+    def show(self) -> None:
+        if self._late is not None:
+            self._late.start()
+        else:
+            super().show()
+
+    def _appear(self) -> None:
+        if self._late is not None:
+            self._late.stop()
+            self._late = None
+            self.show()
+
     def melding(self, tekst: str, soort: str = "info", blijf: bool = False) -> None:
+        if tekst:
+            self._appear()
         self.banner.zet(tekst, soort)
         self.banner_rand.setVisible(bool(tekst))
         self._melding_klok.stop()
@@ -1087,6 +1110,7 @@ class Uitpakken(QWidget):
 
     # --------------------------------------------------------------------------------------------- wachtwoord
     def vraag_wachtwoord(self, was_fout: bool) -> str | None:
+        self._appear()
         naam = self.archief.name if self.archief else ""
         vraag = (t("Dat wachtwoord klopt niet. Probeer het nog eens.", "That password is not right. Try again.")
                  if was_fout else
@@ -1196,7 +1220,11 @@ class Uitpakken(QWidget):
             return
         self.stapel.setCurrentWidget(self.lijst_rand)
         self.melding(" ".join(delen), "let_op" if res.overgeslagen else "goed")
-        start("bugos-files", str(toon))     # laten zien wat er uitgepakt is (zoals Windows)
+        self.show_in_files(toon)     # laten zien wat er uitgepakt is (zoals Windows)
+
+    def show_in_files(self, path: Path) -> None:
+        """What was made, in the Files window that you started from, a tab or a new window (your choice, bugos_files_open)."""
+        bugos_files_open.show(path, (self.archief or path).parent, start)
 
     def _uitpakken_mislukt(self, fout: up.Fout) -> None:
         doel, kies, strip, vervang, toon = self.na_klus
@@ -1454,7 +1482,7 @@ class Uitpakken(QWidget):
 
     def _klaar_met_rij(self, gestopt: bool = False) -> None:
         if self.uitgepakt and not gestopt:
-            start("bugos-files", str(self.uitgepakt[-1]))
+            self.show_in_files(self.uitgepakt[-1])
         if not self.rij_regels:
             self.close()
             return
@@ -1563,7 +1591,7 @@ class Uitpakken(QWidget):
                 tekst += " " + weg
             soort = "let_op" if weg else "goed"
             if self.modus == "inpakken":
-                start("bugos-files", str(doel))
+                bugos_files_open.show(doel, doel.parent, start, bugos_files_open.WINDOW)     # (the window that shows your files)
                 if not weg:
                     self.close()
                     return
@@ -1629,6 +1657,9 @@ class Uitpakken(QWidget):
             self.klus.stop()
             self.klus.wait(1000 if silent.silent(self.klus.paths, patience=silent.PATIENCE) else 5000)
         e.accept()
+        if self._late is not None:     # (Qt only stops by itself when a window goes that was there)
+            self._late.stop()
+            QTimer.singleShot(0, QCoreApplication.quit)
 
 
 class PackDialog(QDialog):
@@ -1847,6 +1878,8 @@ def main() -> int:
             return 0
         os.environ[dw.OFFERED] = "1"   # Extract only: the archive as always, without asking again
     venster = Uitpakken(sys.argv[1:])
+    if sys.argv[1:2] in (["--uitpakken"], ["--inpakken"]):
+        venster.come_late()
     return uitvoeren(app, venster)
 
 

@@ -204,6 +204,8 @@ def maak_taken(methode: str, uris: object, token: str = "") -> tuple[list[Taak],
 # venster). Die map is alleen van jou (0700, in je eigen runtime-map), dus niemand anders kan je vensters iets
 # vragen. Eén regel JSON heen, één regel JSON terug:
 #   {"vraag": "toon", "map": ..., "kies": [...], "eigenschappen": false, "token": ...}  ->  {"antwoord": "ja"|"nee"}
+#   {"vraag": "open", "map": ..., "kies": [...], "van": the folder where you started or "", "hoe": "window"|"tab"}
+#                                                                       ->  {"antwoord": "ja"|"nee"}  (bugos_files_open)
 #   {"vraag": "staat"}  ->  {"pid", "map", "gekozen", "dialoog", "melding", "token"}  (voor de test en bij zoeken)
 
 def vensters_map(maak: bool = False) -> Path | None:
@@ -485,16 +487,28 @@ def behandel(venster, bericht: dict) -> dict:
     vraag = bericht.get("vraag")
     if vraag == "staat":
         return staat(venster)
-    if vraag != "toon":
+    map_, kies = bericht.get("map"), bericht.get("kies")
+    if vraag not in ("toon", "open") or not isinstance(map_, str) or not map_.startswith("/") or "\x00" in map_:
         return {"antwoord": "nee"}
-    map_ = bericht.get("map")
-    if not isinstance(map_, str) or not laat_map_zien(venster, map_):
+    busy = QApplication.activeModalWidget() is not None
+    if getattr(venster, "sluit_na_klus", False) or not venster.isVisible():
         return {"antwoord": "nee"}
-    if QApplication.activeModalWidget() is not None or getattr(venster, "sluit_na_klus", False) \
-            or not venster.isVisible():
-        return {"antwoord": "nee"}
-    kies = bericht.get("kies")
     kies = [k for k in kies if isinstance(k, str)][:MAX_KIES] if isinstance(kies, list) else []
+    if vraag == "open":
+        # Archives is done (bugos_files_open): what it made opens in the window, or the tab, where you started.
+        where = venster.open_result(Path(map_), str(bericht.get("van") or ""), str(bericht.get("hoe") or ""), busy)
+        if where == "here":
+            kies_in_venster(venster, kies)
+            if not venster.isActiveWindow():
+                naar_voren(venster, "")
+        return {"antwoord": "ja" if where else "nee"}
+    if busy:
+        return {"antwoord": "nee"}
+    if not laat_map_zien(venster, map_):
+        tab = venster.tab_with(map_) if hasattr(venster, "tab_with") else -1
+        if tab < 0:
+            return {"antwoord": "nee"}
+        venster.tab_bar.setCurrentIndex(tab)
     if kies:
         kies_in_venster(venster, kies, bool(bericht.get("eigenschappen")))
     naar_voren(venster, schoon_token(bericht.get("token")))

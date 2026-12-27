@@ -453,9 +453,29 @@ class Navigeren(WaitsForDrives):
             self.vast_menu(Path(sleutel[5:])).exec(self.zijbalk.mapToGlobal(punt))
             return
         gevonden = self.schijf(sleutel[7:]) if sleutel.startswith("schijf:") else None
-        if gevonden is None:
-            return
-        self.schijf_menu(gevonden).exec(self.zijbalk.mapToGlobal(punt))
+        m = self.schijf_menu(gevonden) if gevonden is not None else for_once(self.new_menu())
+        place = self.sidebar_place(item)
+        if place is not None:
+            if not m.isEmpty():
+                m.addSeparator()
+            self.tab_actions(lambda *a: self.add_action(m, *a), [place])
+        if not m.isEmpty():
+            m.exec(self.zijbalk.mapToGlobal(punt))
+
+    def new_menu(self):
+        from PySide6.QtWidgets import QMenu
+        return QMenu(self)
+
+    @staticmethod
+    def add_action(m, icon: str, name: str, do) -> None:
+        m.addAction(lijn_icoon(icon, "tekst", 18, gekozen=None), name).triggered.connect(lambda _c=False: do())
+
+    def sidebar_place(self, item) -> Path | None:
+        """What this row of the sidebar opens; None for a drive that is not open yet."""
+        key = (item.data(Qt.ItemDataRole.UserRole) or "") if item is not None else ""
+        if key in ("systeem", "computer", "prullenbak"):
+            return {"systeem": DRIVE, "computer": Path("::computer"), "prullenbak": Path("::prullenbak")}[key]
+        return self.sidebar_folder(item)
 
     def vast_menu(self, pad: Path):
         """Right-click on a pinned folder in the sidebar: open it, or unpin it."""
@@ -463,6 +483,7 @@ class Navigeren(WaitsForDrives):
         m = for_once(QMenu(self))
         a = m.addAction(lijn_icoon("map_open", "tekst", 18, gekozen=None), t("Openen", "Open"))
         a.triggered.connect(lambda _c=False, p=pad: self.ga_naar(p))
+        self.tab_actions(lambda *a: self.add_action(m, *a), [pad])
         a = m.addAction(lijn_icoon("punaise", "tekst", 18, gekozen=None),
                         t("Losmaken uit Snelle toegang", "Unpin from Quick access"))
         a.triggered.connect(lambda _c=False, p=pad: self.zet_snel(p, False))
@@ -743,26 +764,30 @@ class Navigeren(WaitsForDrives):
         return self.titel.text()
 
     def venster_titel(self) -> str:
+        """place_title() of the place that is open."""
+        return self.place_title(self.plek_nu())
+
+    def place_title(self, place: Path) -> str:
         """The window title (title bar, Alt+Tab, the taskbar preview): the place alone, like File Explorer in
         Windows 11 (C-06). A fixed place has its name from the sidebar ('Home', 'Documents'), a USB stick its own
         name, anything else the name of the folder. The app's name does not follow it: the app icon on the left of
         the title bar says it is Files (and the taskbar shows the app's name from bugos-files.desktop)."""
-        if self.in_prullenbak:
+        if str(place) == "::prullenbak":
             return t("Prullenbak", "Trash")
-        if self.in_computer:
+        if str(place) == "::computer":
             return t("Opslag", "Storage")
-        if self.in_drive:
-            if is_appdata(self.drive_level):
-                return appdata_name()
-            return programs.level_name(self.drive_level) or drive_name()
-        naam = next((n for _s, n, _i, pad in plekken() if pad == self.huidig), None)
+        if is_appdata(place):
+            return appdata_name()
+        if is_drive_level(place):
+            return programs.level_name(place) or drive_name()
+        naam = next((n for _s, n, _i, pad in plekken() if pad == place), None)
         if naam is None:
-            hier = schijf_van(self.huidig, self.lijst_schijven)
-            if hier is not None and Path(hier.wortel) == self.huidig:
+            hier = schijf_van(place, self.lijst_schijven)
+            if hier is not None and Path(hier.wortel) == place:
                 naam = hier.naam
-        if naam is None and self.huidig != thuis():
-            naam = appdata_title(self.huidig) or drive_title(self.huidig)   # 'Settings', 'System', 'Users'
-        return naam or visible_name(self.huidig.name) or "/"
+        if naam is None and place != thuis():
+            naam = appdata_title(place) or drive_title(place)   # 'Settings', 'System', 'Users'
+        return naam or visible_name(place.name) or "/"
 
     def wis_melding(self) -> None:
         """Naar een andere plek: de melding van de vorige plek weg ('2 items gekopieerd' hoort niet bij een andere
@@ -896,9 +921,11 @@ class Navigeren(WaitsForDrives):
             titel = t("Prullenbak", "Trash") if self.in_prullenbak else t("Opslag", "Storage")
             self.titel.setText(titel)
             self.setWindowTitle(self.venster_titel())
+            self.tab_follows()
             self.pas_knoppen()   # andere knoppen bovenin: opnieuw kijken welke woorden passen (C-03)
             return
         self.setWindowTitle(self.venster_titel())
+        self.tab_follows()
         self.zoek.setPlaceholderText(t("Zoeken in {map}", "Search {map}").format(map=self.venster_titel()))
         self.pas_knoppen()
         # Van waar tellen we (Thuis, een schijf of de hele computer), en de kruimels passend in de balk (U272/U281).

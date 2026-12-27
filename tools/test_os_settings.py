@@ -2166,6 +2166,7 @@ _rows = {
     "Password after sleep": ("inloggen", "zet_slot_na_slapen", lambda p: (p.slot_slaap, None)),
     "Double-click": ("muis", "zet_dubbelklik", lambda p: (p.dubbel, None)),
     "Snap windows": ("multitasking", "set_snap_windows", lambda p: (p.snap, None)),
+    "Extracted files": ("multitasking", "set_extracted_way", lambda p: (p.extracted.knoppen["tab"], p.extracted.knoppen["window"])),
     "Snap suggestions": ("multitasking", "set_snap_assist", lambda p: (p.assist, None)),
 }
 _message = "Kan de instelling niet opslaan."

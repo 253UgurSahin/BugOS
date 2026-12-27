@@ -317,7 +317,7 @@ check(venster.in_drive and str(venster.drive_level) == "::programs"
 check(venster.lijst.model().index(1, 0).data(prg.TEKEN_ROL) == "winkel"
       and not venster.lijst.model().index(1, 0).data(Qt.ItemDataRole.ToolTipRole),
       "Window: Store apps has its sign on the folder, and no path as a tip (it is not on disk)")
-check(menu_texts("Games") == ["Open"], f"Window: right-click on a level of Programs only opens it ({menu_texts('Games')})")
+check(menu_texts("Games") == ["Open", "Open in new tab", "Open in new window"], f"Window: right-click on a level of Programs only opens it ({menu_texts('Games')})")
 venster.lijst.viewport().grab()   # the tiles of the levels draw (a level is a folder on screen)
 
 activate("Store apps")
