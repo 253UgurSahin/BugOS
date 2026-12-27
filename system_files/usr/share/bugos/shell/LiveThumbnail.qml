@@ -28,7 +28,8 @@ Item {
         objectName: "pipeWireSource"
         anchors.fill: parent
         nodeId: request.nodeId
-        visible: thumbnail.ready
+        // Never hidden while it waits: kpipewire pauses the stream of an item that is not visible, and then the first
+        // picture, which makes it ready, never comes. Without a picture it draws nothing.
     }
 
     TaskManager.ScreencastingRequest {

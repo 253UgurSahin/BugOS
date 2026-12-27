@@ -658,7 +658,9 @@ pipewire_stand_in = Path(tempfile.mkdtemp(prefix="bugos-pipewire-"))
 (pipewire_stand_in / "org/kde/pipewire/qmldir").write_text(
     "module org.kde.pipewire\nPipeWireSourceItem 6.0 PipeWireSourceItem.qml\n")
 (pipewire_stand_in / "org/kde/pipewire/PipeWireSourceItem.qml").write_text(
-    "import QtQuick\nRectangle { property int nodeId: 0; readonly property bool ready: nodeId > 0; color: 'teal' }\n")
+    # As the real one (kpipewire, PipeWireSourceItem::itemChange): the stream of an item that is not visible is paused, so it is only
+    # ready once it was visible with a stream.
+    "import QtQuick\nRectangle { property int nodeId: 0; readonly property bool ready: nodeId > 0 && visible; color: 'teal' }\n")
 
 app = QGuiApplication(sys.argv)
 qmlRegisterType(TasksModel, "org.kde.taskmanager", 0, 1, "TasksModel")
