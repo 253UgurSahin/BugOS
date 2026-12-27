@@ -48,7 +48,8 @@ Rectangle {
             shift = 0
     }
 
-    component Key: Rectangle {
+    // (Not 'Key': PySide takes that for its own Qt.Key, and the test crashes on Python 3.12.)
+    component KeyCap: Rectangle {
         id: key
         property string words
         property string icon: ""     // a path in a field of 24 x 24, in place of the words
@@ -113,7 +114,7 @@ Rectangle {
         }
     }
 
-    component ShiftKey: Key {
+    component ShiftKey: KeyCap {
         objectName: "key-shift"
         icon: "M12 4L4.5 12H8.5V19h7v-7h4z"
         lit: board.shift > 0
@@ -122,14 +123,14 @@ Rectangle {
         Accessible.checked: lit
         onPressed: board.shift = (board.shift + 1) % 3
     }
-    component EraseKey: Key {
+    component EraseKey: KeyCap {
         objectName: "key-erase"
         icon: "M9 5.5h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9L3 12zM11.5 9.5l5 5M16.5 9.5l-5 5"
         name: "Backspace"
         repeats: true
         onPressed: board.erase()
     }
-    component EnterKey: Key {
+    component EnterKey: KeyCap {
         objectName: "key-enter"
         main: true
         icon: "M19.5 6v5a2 2 0 0 1-2 2H5M9.5 8.5L5 13l4.5 4.5"
@@ -153,7 +154,7 @@ Rectangle {
                 ShiftKey { visible: line.last && board.page !== "symbols"; wide: line.onLetters ? 1.5 : 1 }
                 Repeater {
                     model: line.modelData.split("")
-                    delegate: Key {
+                    delegate: KeyCap {
                         required property string modelData
                         Component.onCompleted: objectName = "key-" + modelData
                         words: board.page !== "symbols" && board.shift > 0 && modelData !== "ß" ? modelData.toUpperCase() : modelData
@@ -162,7 +163,7 @@ Rectangle {
                 }
                 EraseKey { visible: line.last; wide: line.onLetters ? 1.5 : 1 }
                 // The other pages have no row for the space bar: they go back to the letters from here.
-                Key {
+                KeyCap {
                     visible: line.last && !line.onLetters
                     objectName: "key-abc"
                     words: "abc"
@@ -177,21 +178,21 @@ Rectangle {
             visible: board.page === "letters"
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: board.gap
-            Key {
+            KeyCap {
                 objectName: "key-symbols"
                 words: "!#1"
                 wide: 1.5
                 name: board.tr("Leestekens", "Symbols")
                 onPressed: { board.page = "symbols"; board.shift = 0 }
             }
-            Key {
+            KeyCap {
                 objectName: "key-accents"
                 words: "éü"
                 wide: 1.5
                 name: board.tr("Letters met accenten", "Accented letters")
                 onPressed: board.page = "accents"
             }
-            Key {
+            KeyCap {
                 objectName: "key-space"
                 words: board.tr("Spatie", "Space")
                 wide: 5
