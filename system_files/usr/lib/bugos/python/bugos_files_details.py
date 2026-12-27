@@ -13,6 +13,7 @@ from pathlib import Path
 
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_drive import system_locked
+from bugos_files_groups import GroupedRows
 from bugos_files_links import FILE, folder_look, item_kind
 from bugos_files_tegels import FileList, Voorbeelden, is_drop_target, paint_drop_target, paint_mark, teken_blaadje, teken_map, teken_slot
 from bugos_ui import K, RowRing, px, row_colors, schaal_css, t
@@ -54,8 +55,8 @@ class DetailTekenaar(QStyledItemDelegate):
         self.namen = plek_namen()   # 'Pictures' is called 'Afbeeldingen' here too, like in the sidebar
         self.zoom = 1.0   # bugos_files_zoom: taller rows with a bigger icon (the text keeps its size)
 
-    def sizeHint(self, _optie, _index) -> QSize:  # noqa: N802
-        return QSize(px(80), px(self.HOOGTE * self.zoom))
+    def sizeHint(self, _optie, index) -> QSize:  # noqa: N802
+        return QSize(px(80), px(self.HOOGTE * self.zoom) + (0 if index.column() else self.view.head_height(index)))
 
     def icoon_maat(self) -> QSizeF:
         """The icon in front of the name: 20 x 18 at the normal size, growing with the zoom."""
@@ -137,7 +138,7 @@ class DetailTekenaar(QStyledItemDelegate):
         p.restore()
 
 
-class Details(FileList, RowRing, QTreeView):
+class Details(FileList, GroupedRows, RowRing, QTreeView):
     """The list view. sorteer_gevraagd: a click on a column heading, with the Sorteerder key of that column.
     menu_gevraagd is not needed: the window follows this view's viewport with RechtsKlik, like the tiles."""
 
@@ -171,7 +172,6 @@ class Details(FileList, RowRing, QTreeView):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setSortingEnabled(False)   # the Sorteerder sorts (folders in front): the headings only ask for it
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.onder = 0   # room at the bottom for the floating bar with buttons (see updateGeometries)
         kop = self.header()
         kop.setSectionsClickable(True)
         kop.setSectionsMovable(False)
@@ -195,7 +195,7 @@ class Details(FileList, RowRing, QTreeView):
             if nu != plek and nu >= 0:
                 kop.moveSection(nu, plek)
         kop.setSectionResizeMode(NAAM, QHeaderView.ResizeMode.Stretch)
-        for kolom, breed in ((DATUM, 150), (SOORT, 170), (GROOTTE, 96)):
+        for kolom, breed in ((DATUM, 146), (SOORT, 154), (GROOTTE, 80)):
             kop.setSectionResizeMode(kolom, QHeaderView.ResizeMode.Interactive)
             kop.resizeSection(kolom, px(breed))
         kop.setMinimumSectionSize(px(60))
@@ -260,20 +260,6 @@ class Details(FileList, RowRing, QTreeView):
             oplopend = not oplopend
         self.header().setSortIndicator(kolom, Qt.SortOrder.AscendingOrder if oplopend
                                        else Qt.SortOrder.DescendingOrder)
-
-    def zet_onder(self, onder: int) -> None:
-        """Room at the bottom for the floating bar of buttons, so that it never covers the last row."""
-        if onder != self.onder:
-            self.onder = onder
-            self.updateGeometries()
-
-    def updateGeometries(self) -> None:  # noqa: N802
-        # QTreeView puts its heading in the top margin here; keep that and add the room at the bottom.
-        super().updateGeometries()
-        onder = getattr(self, "onder", 0)   # (Qt already calls this while the view is being made)
-        marges = self.viewportMargins()
-        if marges.bottom() != onder:
-            self.setViewportMargins(marges.left(), marges.top(), marges.right(), onder)
 
 
 def details_uitleg() -> str:

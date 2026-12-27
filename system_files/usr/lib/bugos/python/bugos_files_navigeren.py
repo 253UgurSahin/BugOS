@@ -909,7 +909,6 @@ class Navigeren(WaitsForDrives):
         self.titel.setVisible(not met_pad)
         self.zoek.setVisible(in_map)   # (search filters the open folder; the drive level has three folders)
         self.ververs_plak()
-        self.leeg_knop.setVisible(self.in_prullenbak)
         toon = self.here if in_map else self.huidig
         hier = schijf_van(toon, self.lijst_schijven) if in_map else None
         self.uitwerp_knop.setVisible(bool(hier and hier.los))

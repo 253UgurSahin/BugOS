@@ -1749,6 +1749,9 @@ LIJN = {
                  '<path d="M7 14h10v6H7z"/>',
     # PDF-lezer: de zijbalk (inhoud en pagina's) aan of uit.
     "zijbalk": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M5.8 8.5h1.6M5.8 11.5h1.6"/>',
+    # Files: the preview pane, and Sort.
+    "voorbeeldvenster": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14 4.5v15M16.4 8.5h1.7M16.4 11.5h1.7"/>',
+    "sorteren": '<path d="M8 19V5M4.8 8.2 8 5l3.2 3.2M16 5v14M12.8 15.8 16 19l3.2-3.2"/>',
     # Muziek en Video's: de knoppen van de speler ({k}: gevuld, in de kleur van de lijn).
     "afspelen": '<path d="M8 5.5v13l10.5-6.5z" fill="{k}"/>',
     "pauze": '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>',

@@ -221,6 +221,12 @@ pixels for older programs. Settings > Easier to see > Bigger pointer keeps worki
   the files; how you sort a folder is remembered for that folder. The search field knows types too ("zip", "photo").
 - **Files: tabs** (December 2026, Beta): a row of tabs above the files from the second one on, each with its own place, Back, search and
   choice. The + in the title bar and Ctrl+T open one; the open tab is on `knop`, the others have an outline (`rand`).
+- **Files: command bar** (December 2026, Beta): 32 px high above the files, no surface of its own. What cannot be done now is grey
+  and stays in its place; only Extract all comes and goes, after the others. In a narrow window the words go first, then the
+  buttons at the end, which are in "..." then. For the keyboard it is one stop with arrows. Files has no floating bar.
+- **Files: groups by date** (December 2026, Beta): a heading of 34 px (13 px semibold, `tekst2`) with a thin line (`rand`) after it.
+- **Files: preview pane** (December 2026, Beta): 260 px at the right with a line before it, off until you ask for it. The files keep
+  at least 300 px, else the button is grey and says why; so it does in the columns, which have their own preview.
 - **Files: columns** (December 2026, an option next to the tiles, which stay the default): every folder is a column
   and the folder you choose opens in the next column, so the whole path stands side by side; at the end, a preview
   of the chosen file. Rows are 30 px with a small folder or paper, the folders on the way are the same calm grey as
@@ -271,7 +277,7 @@ All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, fro
 - **Rows** (`Rij`): icon, name, one line of explanation, and on the right a switch, a button or an arrow.
   A row should preferably be clickable itself (click the network to connect); separate buttons only where they are
   really needed, the rest behind "…".
-- **Choosing** happens with a floating bar at the bottom (`ActieBalk`): "Firefox · Close · Force close".
+- **Choosing** happens with a floating bar at the bottom (`ActieBalk`): "Firefox · Close · Force close". (Files has a command bar at the top.)
 - **Headings** above cards are normal sentences ("Networks nearby"), not all capitals.
 - **Red** is only an accent: the main button, a switch that is on, the selected section on the left. Meters,
   small charts and selected tiles are gray; folders have a soft BugOS tint.

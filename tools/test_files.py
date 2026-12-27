@@ -1492,11 +1492,12 @@ klopt(_na_ctrl == [] and _geopend == ["alles"], f"U520/U523: Ctrl+klik opent nie
 venster.hide()
 venster.ga_naar(docs)
 venster.selecteer(docs / "map")
-klopt(not venster.keuzebalk.isHidden() and venster.keuzebalk.knoppen["naam"].isVisibleTo(venster.keuzebalk),
-      "kiezen: de knoppenbalk verschijnt, met Naam wijzigen")
-klopt(venster.keuzebalk.knoppen["terugzetten"].isHidden(), "kiezen: geen Zet terug buiten de prullenbak")
+_cmd = venster.commands.buttons
+klopt(all(_cmd[_k].isEnabled() for _k in ("cut", "copy", "rename", "delete")), "something chosen: Cut, Copy, Rename and Delete in the bar can be used")
+klopt(_cmd["restore"].isHidden() and _cmd["empty"].isHidden(), "no Restore and Empty trash outside the trash")
 venster.ga_naar(thuis)
-klopt(venster.gekozen() == [] and venster.keuzebalk.isHidden(), "andere map: niets blijft gekozen, balk weg")
+klopt(venster.gekozen() == [] and not any(_cmd[_k].isEnabled() for _k in ("cut", "copy", "rename", "delete")) and _cmd["new"].isEnabled(),
+      "another folder: nothing stays chosen, and the bar has only what you can do then")
 
 
 class _BezigeKlus:
@@ -1522,14 +1523,14 @@ venster.ongedaan()
 klopt("niet terug" in venster.melding.tekst.text(), "ongedaan maken dat mislukt: zegt dat het niet lukte")
 
 # kopiëren en plakken via het venster
-klopt(venster.plak_knop.isHidden(), "plakken: geen knop zolang er niets gekopieerd is")
+klopt(not _cmd["paste"].isEnabled(), "Paste is grey as long as nothing is copied")
 venster.ga_naar(docs)
 for _ in range(50):
     app.processEvents()
 venster.selecteer(docs / "map")
 venster.kopieer()
 app.processEvents()
-klopt(not venster.plak_knop.isHidden(), "plakken: knop verschijnt na Kopiëren")
+klopt(_cmd["paste"].isEnabled(), "Paste can be used after Copy")
 venster.ga_naar(doel)
 venster.plak()
 if venster.klus:
@@ -2197,15 +2198,13 @@ klopt(venster.gekozen() == [], f"a late choice of a new file does not land in an
 venster.ga_naar(_terug_naar)
 for _ in range(40):
     app.processEvents()
-# C-03: in een gewoon venster (1120 px) houden Plakken en Prullenbak leegmaken hun woord.
+# C-03: in a normal window (1120 px).
 venster.resize(1120, 740)
 for _ in range(20):
     app.processEvents()
 venster.pas_knoppen()
-klopt(not venster.plak_knop.isHidden() and venster.plak_knop.accessibleName() == "Plakken"
-      and venster.plak_knop.toolTip().startswith("Plakken") and venster.plak_knop.size().toTuple() == (32, 26),
-      f"C-03: 'Paste' is a 32x26 icon button in the title bar, its name as tip and for the screen reader "
-      f"({venster.plak_knop.accessibleName()!r})")
+klopt(_cmd["paste"].isEnabled() and _cmd["paste"].accessibleName() == "Plakken" and _cmd["paste"].toolTip() == "Plakken (Ctrl+V)",
+      f"C-03: 'Paste' in the bar, its name as tip and for the screen reader ({_cmd['paste'].toolTip()!r})")
 from bugos_files_navigeren import TitleCrumb as _Kruimel  # noqa: E402
 _kruimel_x = min(k.mapTo(venster, QPoint(0, 0)).x() for k in venster.findChildren(_Kruimel) if k.isVisible()) \
     + _Kruimel.PAD
@@ -2215,8 +2214,8 @@ klopt(_wk[1] - _wk[0] == 36 and _wk[2] - _wk[1] == 36,
 venster.open_prullenbak()
 for _ in range(10):
     app.processEvents()
-klopt(not venster.leeg_knop.isHidden() and venster.leeg_knop.accessibleName() == "Prullenbak leegmaken",
-      f"C-03: 'Empty trash' in the title bar, with its name for the screen reader "
+klopt(not venster.leeg_knop.isHidden() and venster.leeg_knop.text() == venster.leeg_knop.accessibleName() == "Prullenbak leegmaken"
+      and _cmd["new"].isHidden() and _cmd["cut"].isHidden(), f"C-03: 'Empty trash' in the bar, with its word "
       f"({venster.leeg_knop.accessibleName()!r})")
 _titel_x = venster.titel.mapTo(venster, QPoint(0, 0)).x() + venster.titel.margin_left
 klopt(venster.titel.isVisible() and _titel_x == _kruimel_x,
@@ -4048,7 +4047,7 @@ venster.kopieer()
 venster.nieuwe_map()
 _settle(5)
 klopt(_DRV_USERS.is_dir() and not _drv_vraag and not (QApplication.clipboard().mimeData() and QApplication.clipboard().mimeData().hasUrls())
-      and venster.plak_knop.isHidden(),
+      and not _cmd["paste"].isEnabled(),
       "System drive: Delete, Rename, Copy and New folder do nothing to Users (a view of the drive)")
 venster.vraag_tekst = _drv_echt_vraag
 _m_drv = venster.maak_menu(venster.lijst.visualRect(venster.drive_model.index(0, 0)).center())
@@ -5192,7 +5191,7 @@ def _keys702(mode: str, *steps: str, start: str | Path = "") -> list:
         seen.append((Path(w.weergave().currentIndex().data(PAD_ROL) or "-").name or "/", [p.name for p in w.gekozen()],
                      [Path(rows(view)[row].data(PAD_ROL)).name for view in lists() for row in ringed_rows(view)],
                      os.path.relpath(path, _d702.parent), "files" if now is w.weergave() or w.weergave().isAncestorOf(now) else
-                     "bar" if w.keuzebalk.isAncestorOf(now) else type(now).__name__, now.accessibleName() if now else ""))
+                     "bar" if w.commands.isAncestorOf(now) else type(now).__name__, now.accessibleName() if now else ""))
         _shown702.append([Path(k.rootIndex().data(PAD_ROL) or "/").name or "/" if isinstance(k, bugos_files_kolommen.Column) else
                           "beside: " + w.kolommen.voorbeeld.naam.text() for k in w.kolommen.open_columns()])
     w.close()
@@ -5202,7 +5201,7 @@ def _keys702(mode: str, *steps: str, start: str | Path = "") -> list:
 _list702, _same702 = (_keys702(mode, "in", "Down", "Down", "Up", "End", "Home", "Tab", "Backtab") for mode in ("details", "kolommen"))
 klopt([(*s[:3], s[4]) for s in _same702] == [(*s[:3], s[4]) for s in _list702] and [s[0] for s in _same702] ==
       ["Travel", "Trips", "b.txt", "Trips", "c.txt", "Travel", "Travel", "Travel"]
-      and _same702[1] == ("Trips", ["Trips"], ["Trips"], "B702/Trips", "files", "B702") and _same702[6][4] == "bar",
+      and _same702[1] == ("Trips", ["Trips"], ["Trips"], "B702/Trips", "files", "B702") and _same702[6][4] == "QSlider",
       f"B702: in the columns the keys do the same as in the list, from Tab on ({_same702}, the list: {_list702})")
 klopt(_same702[0] == ("Travel", [], ["Travel"], "B702", "files", "B702"),
       f"B702: with Tab you come in on the first row, and nothing is chosen yet: the path at the top stays ({_same702[0]})")
@@ -5228,8 +5227,8 @@ klopt([(s[0], s[1], s[3], s[4]) for s in _empty702] == [("Hotel", [], "B702/Trav
       ("-", [], "B702/Travel/Rome", "files"), ("Hotel", ["Hotel"], "B702/Travel/Rome/Hotel", "files")],
       f"B702: and after an empty folder the columns get the keys back ({_empty702})")
 _out702, _outlist702 = (_keys702(mode, steps, "Tab", "Backtab", "Backtab") for mode, steps in (("kolommen", "in Right"), ("details", "in Down")))
-klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in _out702[:3]] == ["files", "bar", "files"] and _out702[2][0] == "Rome"
-      and _out702[3][4] != "files", f"B702: for Tab the columns are one place, also deeper down ({_out702}, the list: {_outlist702})")
+klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in _out702] == ["files", "QSlider", "files", "bar"] and _out702[2][0] == "Rome",
+      f"B702: for Tab the columns are one place, also deeper down ({_out702}, the list: {_outlist702})")
 
 
 # B707: the folder that you are in goes away, or the last file in it. Its column showed the top of the computer, "/", and Enter opened that; and in
@@ -5339,8 +5338,6 @@ def _look708(name: str, height: int = 700) -> tuple:
     side = w.kolommen.voorbeeld
     _until479(lambda: side.naam.text() == name and side.naam.isVisible())
     column = w.kolommen.open_columns()[-1]
-    w.keuzebalk.hide()
-    w.plaats_keuzebalk()   # (and the room for it)
     _settle()
     picture, at = on_screen(w), QRect(column.mapTo(w, QPoint(0, 0)), column.size())
     under = side.info.mapTo(w, QPoint(0, side.info.height())).y() + 2
@@ -5366,7 +5363,7 @@ _name708, _low708 = _look708(_long708), _look708(_long708, 330)
 klopt(_name708 == (1, "", True, True), f"B708: a long name goes on in the next line there ({_name708})")
 bugos_ui.SCHAAL = 1.5
 app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
-_large708 = _look708("b.txt", 560), _look708(_long708, 560)
+_large708 = _look708("b.txt", 620), _look708(_long708, 560)
 bugos_ui.SCHAAL = 1.0
 app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
 klopt([look[1:] for look in (_low708, *_large708)] == [("Vertical", True, True), ("", True, True), ("Vertical", True, True)],
@@ -5395,8 +5392,8 @@ bugos_ui.zet_thema(False, app, contrast="")
 klopt(len(_same715) == 8 and all(_same715.values()),
       f"B715: the list and the columns follow a change of theme while Files is open ({_same715})")
 
-# B732: in the columns the bar with Open, Copy, Cut, Rename and Delete lay over the last files, also over the one that you had just clicked, and over
-# the last lines of the preview in a low window. The tiles and the list make room for it.
+# B732: the bar with Copy, Cut, Rename and Delete lay over the last files, also over the one that you had just clicked. It is above the files now, and
+# always there: what you click stays where it is, and the files keep all their room.
 _d732 = TMP / "B732"
 _d732.mkdir()
 for _n732 in range(60):
@@ -5404,7 +5401,7 @@ for _n732 in range(60):
 
 
 def _over732(mode: str) -> tuple:
-    """Click the last file that you see, and go to the last one of all: does the bar lie over them, or over the end of the preview?"""
+    """Click the last file that you see: is it chosen, is it still there, and is the bar above the files?"""
     w = b.Bestanden(_d732, None)
     w.setMinimumHeight(0)
     w.resize(940, 420)
@@ -5414,33 +5411,19 @@ def _over732(mode: str) -> tuple:
     _settle()
     view = w.kolommen.open_columns()[0] if mode == "kolommen" else w.weergave()
     rows = [view.model().index(row, 0, view.rootIndex()) for row in range(60)]
-
-    def place(widget, rect: QRect) -> QRect:
-        return QRect(widget.mapTo(w, rect.topLeft()), rect.size())
-
-    def free(at) -> bool:
-        return not w.keuzebalk.isHidden() and not place(view.viewport(), view.visualRect(at)).intersects(w.keuzebalk.geometry())
-
     clicked = [at for at in rows if view.viewport().rect().contains(view.visualRect(at))][-1]
+    before = view.visualRect(clicked), view.viewport().height(), w.stapel.geometry()
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, view.visualRect(clicked).topLeft() + QPoint(40, 12))
-    stays = _until479(lambda: free(clicked)) and [p.name for p in w.gekozen()] == [Path(clicked.data(PAD_ROL)).name]
-    view.scrollTo(rows[-1])
     _settle()
-    last, end = free(rows[-1]), True
-    if mode == "kolommen":
-        side = w.kolommen.voorbeeld
-        side.verticalScrollBar().setValue(side.verticalScrollBar().maximum())
-        end = not place(side.info, side.info.rect()).intersects(w.keuzebalk.geometry())
-    QTest.keyClick(w.windowHandle(), Qt.Key.Key_Escape)      # nothing chosen: no bar, and no room for it
-    _until479(w.keuzebalk.isHidden)
-    all_ = view.viewport().height() if mode == "kolommen" else 0
+    chosen = [p.name for p in w.gekozen()] == [Path(clicked.data(PAD_ROL)).name]
+    stays = before == (view.visualRect(clicked), view.viewport().height(), w.stapel.geometry())
+    above = w.commands.mapTo(w, QPoint(0, w.commands.height())).y() <= w.stapel.mapTo(w, QPoint(0, 0)).y() and w.commands.isVisible()
     w.close()
-    return stays, last, end, all_
+    return chosen, stays, above
 
 
 _over = {mode: _over732(mode) for mode in ("tegels", "details", "kolommen")}
-klopt({look[:3] for look in _over.values()} == {(True, True, True)} and _over["kolommen"][3] > 300,
-      f"B732: the bar of buttons lies over no file, and not over the preview ({_over})")
+klopt(set(_over.values()) == {(True, True, True)}, f"B732: the bar is above the files, and what you click stays where it is ({_over})")
 
 # B728: a hidden folder where you had been stayed in the list of the folder above it, and Ctrl+H did not hide it any more. In the columns Ctrl+H
 # in such a folder took you to the top of the computer, "/", and with a network drive there was a KeyError. And lost+found, that Files leaves out at the

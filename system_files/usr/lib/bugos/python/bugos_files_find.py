@@ -16,7 +16,6 @@ from collections import Counter
 from pathlib import Path
 
 from bugos_file_kinds import GROUPS, kind_of
-from bugos_files_drive import beta_chip
 from bugos_files_plekken import thuis, xdg_map
 from bugos_ui import RING_PILL, K, px, ring_around, schaal_css, t
 from PySide6.QtCore import QTimer, Signal
@@ -42,7 +41,7 @@ def _read_sorts() -> dict[str, list]:
         data = json.loads(_sort_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in data.items() if isinstance(v, list) and len(v) == 2 and v[0] in SORT_KEYS} if isinstance(data, dict) else {}
+    return {k: v for k, v in data.items() if isinstance(v, list) and len(v) in (2, 3) and v[0] in SORT_KEYS} if isinstance(data, dict) else {}
 
 
 def sort_of(folder: Path) -> tuple[str, bool]:
@@ -53,10 +52,17 @@ def sort_of(folder: Path) -> tuple[str, bool]:
     return ("datum" if folder == downloads() else "naam"), False
 
 
-def keep_sort(folder: Path, key: str, reverse: bool) -> None:
+def groups_of(folder: Path) -> bool:
+    """Does this folder have groups (Today, Yesterday, ...) when it is sorted on date? Downloads: yes, until you switch them off."""
+    kept = _read_sorts().get(str(folder)) or []
+    return bool(kept[2]) if len(kept) == 3 else folder == downloads()
+
+
+def keep_sort(folder: Path, key: str, reverse: bool, groups: bool | None = None) -> None:
+    """groups: None leaves that as it is."""
     sorts = _read_sorts()
-    sorts.pop(str(folder), None)
-    sorts[str(folder)] = [key, reverse]
+    before = sorts.pop(str(folder), [])
+    sorts[str(folder)] = [key, reverse, *(before[2:] if groups is None else [groups])]
     path = _sort_file()
     try:   # (written next to it first, then swapped in: never half a file)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -106,9 +112,6 @@ class KindBar(QWidget):
             self._lay.addWidget(b)
             self.buttons[group] = b
         self._lay.addStretch(1)
-        self._beta = beta_chip()
-        self._beta.setToolTip(t("Nieuw in Bestanden: filteren op soort", "New in Files: filter by type"))
-        self._lay.addWidget(self._beta)
         self.setStyleSheet(style())
         self.hide()
 
@@ -139,7 +142,7 @@ class KindBar(QWidget):
     def _fit(self) -> None:
         """Narrow window or large letters: the last buttons go, never the chosen one."""
         there = [g for g in GROUPS if self._counts.get(g)]
-        room = self.width() - 8 - self.buttons[""].sizeHint().width() - self._beta.sizeHint().width() - self._lay.spacing()
+        room = self.width() - 8 - self.buttons[""].sizeHint().width() - self._lay.spacing()
         for group in sorted(there, key=lambda g: g != self.group):
             room -= self.buttons[group].sizeHint().width() + self._lay.spacing()
             self.buttons[group].setVisible(room >= 0 or group == self.group)
@@ -185,12 +188,30 @@ class Finding:
         self._sorted_for = folder
         self.kinds.choose("")
         key, reverse = sort_of(folder)
-        self.sorteer.set_mixed(folder == downloads())
+        self._group_now(folder, key)
         self.sorteer.zet_sleutel(key, reverse)
         self.details.toon_sortering(key, reverse)
 
+    def _group_now(self, folder: Path, key: str) -> None:
+        groups = key == "datum" and groups_of(folder)
+        self.sorteer.set_mixed(groups or folder == downloads())   # (in groups a folder is among the files of its day)
+        self.lijst.set_grouped(groups)
+        self.details.set_grouped(groups)
+
+    def grouped(self) -> bool:
+        return self.lijst.grouped
+
+    def show_groups(self, on: bool) -> None:
+        """'Group by date', on or off: kept for this folder. On also sorts on date."""
+        same = not on or self.sorteer.sleutel == "datum"
+        key, reverse = (self.sorteer.sleutel, self.sorteer.omgekeerd) if same else ("datum", False)
+        keep_sort(self.huidig, key, reverse, on)
+        self.sort_chosen(key, reverse)
+
     def sort_chosen(self, key: str, reverse: bool) -> None:
         """You chose how to sort: kept for this folder."""
+        if self.in_folder:
+            self._group_now(self.huidig, key)
         self.sorteer.zet_sleutel(key, reverse)
         self.details.toon_sortering(key, reverse)
         if self.in_folder:

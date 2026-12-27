@@ -1,7 +1,7 @@
 """BugOS Bestanden: het venster zelf.
 
 Jip-en-Janneke: hier wordt het venster opgebouwd (zijbalk, balk bovenin, tegels,
-de knoppenbalk onderin en de sneltoetsen) en bijgehouden wat er te zien is.
+de opdrachtbalk en de sneltoetsen) en bijgehouden wat er te zien is.
 Wat je in het venster kunt doen, staat in de andere bugos_files_*-stukjes:
 navigeren, bewerken, Deze computer en schijven.
 """
@@ -13,9 +13,11 @@ import sys
 import time
 from pathlib import Path
 
-from bugos_ui import (ActieBalk, K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
+from bugos_ui import (K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
 from bugos_titlebar import BarButton, TitleLabel, TitleSearch
-from bugos_files_drag import DragList
+from bugos_files_bar import Commands
+from bugos_files_groups import GroupedTiles
+from bugos_files_preview import Previews
 from bugos_files_navigeren import TitleCrumb
 from bugos_drives import Schijf, mooie_maat, schijven
 from bugos_file_kinds import kind_of
@@ -41,7 +43,7 @@ from bugos_files_details import Details, details_uitleg
 from bugos_files_schijven import Schijven
 from bugos_files_tabs import Tabs
 from bugos_files_zoom import Zoom, ZoomControl
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPainter, QPixmap, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFileSystemModel, QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QScrollArea,
@@ -62,9 +64,6 @@ GLYPHS = {
               '<rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     "details": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "kolommen": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.5 4v16M14.5 4v16"/>',
-    "plak": '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3.5h6v1M9 10h6M9 13.5h6M9 17h3"/>',
-    "prullenbak": '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12'
-                  'M10 11v6M14 11v6"/>',
     "uitwerpen": '<path d="M12 4.5 4.5 13h15z"/><path d="M5 18.5h14"/>',
 }
 
@@ -131,7 +130,7 @@ def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
     return pm
 
 
-class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
+class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy, Computer, Schijven, Zoom, RepairsNames, Venster):
     def __init__(self, start: Path | None = None, kies: Path | None = None):
         rechts_w = QWidget()
         super().__init__(t("Bestanden", "Files"), inhoud=rechts_w, maat=(1120, 740), minimum=(940, 560),
@@ -238,17 +237,11 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         self.zoek.textChanged.connect(self.zoeken)
         self.new_tab_button = bar.add_action("plus", t("Nieuw tabblad (Ctrl+T)", "New tab (Ctrl+T)"), self.new_tab)
         self.new_tab_button.setObjectName("new_tab")
-        # Buttons that only show when they mean something here (Paste, Empty trash, Safely remove), then the view.
-        self.plak_knop = bar.add_action(GLYPHS["plak"], t("Plakken", "Paste"), self.plak)
-        self.plak_knop.setToolTip(t("Plakken: zet hier neer wat je hebt gekopieerd of geknipt",
-                                    "Paste: put what you copied or cut here"))
+        # Safely remove, only on a drive that you can unplug; then the view. What you do with files is in the command bar (bugos_files_bar).
         self.uitwerp_knop = bar.add_action(GLYPHS["uitwerpen"], t("Veilig verwijderen", "Safely remove"),
                                            self.uitwerpen_hier)
-        self.leeg_knop = bar.add_action(GLYPHS["prullenbak"], t("Prullenbak leegmaken", "Empty trash"), self.leegmaken)
-        self.balk_knoppen = (self.leeg_knop, self.plak_knop, self.uitwerp_knop)
-        for k in self.balk_knoppen:
-            k.setObjectName("balkknop")
-            k.hide()
+        self.uitwerp_knop.setObjectName("balkknop")
+        self.uitwerp_knop.hide()
         # Tiles, a list (like the details view of Windows) or columns (like the Finder on a Mac). Tiles are the
         # default.
         self.modus = lees_weergave()
@@ -270,6 +263,7 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
 
         self.melding = Melding()
         rechts.addWidget(self.tabs_setup())   # (bugos_files_tabs)
+        rechts.addWidget(self.commands_setup())       # New, Cut, Copy, ... (bugos_files_bar)
         rechts.addWidget(self.melding)
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
         self.damaged.changed.connect(self.ververs_staat)
@@ -289,7 +283,7 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         self.drive_model = QStandardItemModel(self)   # the System drive level (Navigeren.open_drive)
 
         self.voorbeelden = Voorbeelden()
-        self.lijst = DragList()   # drags with one icon and a count (bugos_files_drag)
+        self.lijst = GroupedTiles()   # drags with one icon and a count (bugos_files_drag)
         self.lijst.setAccessibleName(t("Bestanden en mappen", "Files and folders"))
         self.lijst.setObjectName("tegels")
         self.lijst.setViewMode(QListView.ViewMode.IconMode)
@@ -400,18 +394,10 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         self.stapel.addWidget(self.details)
         self.stapel.addWidget(self.leeg)
         self.stapel.addWidget(self.computer)
-        rechts.addWidget(self.stapel, 1)
+        rechts.addWidget(self.preview_setup(), 1)     # (bugos_files_preview)
+        # With Tab: from the command bar and the filter buttons to the files, and only then the size at the bottom.
+        QWidget.setTabOrder(self.computer, self.zoom_balk.schuif)
 
-        # zweeft onderin zodra je iets kiest
-        self.keuzebalk = ActieBalk(self)
-        self.keuzebalk.knop("openen", "openen", t("Openen", "Open"), self.openen)
-        self.keuzebalk.knop("kopieer", "kopieer", t("Kopiëren", "Copy"), self.kopieer)
-        self.keuzebalk.knop("knip", "schaar", t("Knippen", "Cut"), self.knip)
-        self.keuzebalk.knop("naam", "potlood", t("Naam wijzigen", "Rename"), self.hernoem)
-        self.keuzebalk.knop("weg", "prullenbak", t("Weggooien", "Delete"), self.weggooien)
-        self.keuzebalk.knop("terugzetten", "terug", t("Zet terug", "Restore"), self.zet_terug)
-        self.keuzebalk.klaar()
-        self.keuzebalk.gesloten.connect(lambda: self.weergave().clearSelection())
         QApplication.clipboard().dataChanged.connect(self.ververs_plak)
 
         # sneltoetsen, net als in Windows
@@ -488,8 +474,8 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
             self.vrij.setText("")
             self.stapel.setCurrentWidget(self.computer)
             self.show_damaged(False)
-            self.keuzebalk.toon(0)
-            self.plaats_keuzebalk()
+            self.update_preview()
+            self.update_commands()
             return
         model = self.lijst.model()
         if model is None:
@@ -553,25 +539,8 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
             if vrij:
                 self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
         self.status.setText("  ·  ".join(delen))
-        self.leeg_knop.setEnabled(aantal > 0)
-        if self.in_prullenbak:
-            knoppen = {"terugzetten"}
-        elif self.in_drive:
-            knoppen = {"openen"}   # a view of the drive: these folders are not copied, renamed or deleted from here
-        else:
-            knoppen = {"openen", "kopieer", "knip", "weg"} | ({"naam"} if gekozen == 1 else set())
-        self.keuzebalk.toon(gekozen, knoppen)
-        self.plaats_keuzebalk()
-
-    def plaats_keuzebalk(self) -> None:
-        """In the middle at the bottom; every view makes room for it, so that it never covers a file."""
-        balk = self.keuzebalk
-        onder = balk.sizeHint().height() + 28 if not balk.isHidden() else 0
-        for view in (self.lijst, self.kolommen):
-            if view.viewportMargins().bottom() != onder:
-                view.setViewportMargins(0, 0, 0, onder)
-        self.details.zet_onder(onder)
-        balk.plaats(QRect(self.stapel.mapTo(self, QPoint(0, 0)), self.stapel.size()))
+        self.update_preview()
+        self.update_commands()
 
     def closeEvent(self, e) -> None:  # noqa: N802
         if self.bezig:
@@ -593,6 +562,7 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         self.apparaten.stop()
         self.voorbeelden.stop()
         self.kolommen.voorbeeld.pictures.close()
+        self.preview.close_readers()
         self.stop_tellen()   # het tellen van dit venster stoppen (andere vensters tellen gewoon door)
         QThreadPool.globalInstance().waitForDone(2000)
         laat_klembord_los()
@@ -602,10 +572,10 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         super().resizeEvent(e)
         # Smal venster (of grote letters): de knoppen bovenin alleen met hun pictogram (de naam als tip), anders
         # schoof de zoekbalk over het pad en viel 'Veilig verwijderen' half weg (U398).
-        if hasattr(self, "leeg_knop"):
+        if hasattr(self, "preview"):
             self.pas_knoppen()
-        if hasattr(self, "keuzebalk"):
-            self.plaats_keuzebalk()
+            self.update_preview()     # (there may be no room for the pane, or room again)
+            self.update_commands()
 
     def pas_knoppen(self) -> None:
         """The buttons at the top are icons with their name as a tip and for the screen reader (canvas step 3), so
@@ -617,6 +587,7 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.WindowActivate:
             self.ververs_plak()  # er kan in een ander programma iets gekopieerd zijn
+            self.look_extensions()
             self.look_if_there()
         elif e.type() == getattr(QEvent.Type, "DevicePixelRatioChange", None) and hasattr(self, "zoom_balk"):
             self.zoom_thumbnails()   # moved to a screen with another scale (HiDPI): thumbnails of the right size
@@ -680,10 +651,7 @@ class Bestanden(Navigeren, Tabs, Finding, Bewerken, MoveCopy, Computer, Schijven
         return None
 
     def ververs_plak(self) -> None:
-        zichtbaar = self.in_folder and self.klembord_heeft_bestanden()
-        if zichtbaar != (not self.plak_knop.isHidden()):
-            self.plak_knop.setVisible(zichtbaar)
-            self.pas_knoppen()   # een knop erbij of eraf: opnieuw kijken welke woorden passen (C-03)
+        self.update_commands()
 
     def escape(self) -> None:
         if not self.pad_invoer.isHidden():

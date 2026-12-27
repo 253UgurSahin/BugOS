@@ -132,6 +132,8 @@ jobs:
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_file_kinds.py
       - name: Tabs in Files, and where extracted files open
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_tabs.py
+      - name: Command bar, groups by date, preview pane and file extensions in Files
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_files_bar.py
       - name: Test pictures from outside (only pixels, previews with a limit, every program of ours reads them that way)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_pictures.py
       # De BugOS-bestandskiezer en zijn portal voor apps uit de Winkel, op een eigen D-Bus (dbus-run-session). Met de

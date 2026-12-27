@@ -755,6 +755,11 @@ def card() -> bugos_widgets.KeuzeKaart:
     return bugos_widgets.KeuzeKaart(inside)
 
 
+def command_button():
+    import bugos_files_bar
+    return styled(bugos_files_bar.CommandButton("kopieer", "Copy"), bugos_files_bar.style())
+
+
 KINDS = {
     "button": lambda: Knop("Text", "gewoon", "lijn:kopieer"), "main button": lambda: Knop("Text", "hoofd", "lijn:kopieer"),
     "quiet button": lambda: Knop("Text", "stil"), "outlined button": lambda: Knop("Text", "rand"),
@@ -771,6 +776,7 @@ KINDS = {
     "card to choose": card, "card that is chosen": lambda: checked(card()),
     "row": lambda: bugos_shell.Rij("map", "Title", "Line", klikbaar=True),
     "icon and arrow of a row": lambda: bugos_shell.Rij("map", "", klikbaar=True), "entry of a menu": MenuEntry,
+    "button of the command bar in Files": command_button,
     "text button": lambda: styled(rustig.tekst_knop("Undo everything"), rustig.stijl()),
     "red text button": lambda: styled(rustig.tekst_knop("Undo everything", rood=True), rustig.stijl()),
     "icon in the title bar": lambda: BarButton("search", "Search"),
@@ -1493,6 +1499,15 @@ def filter_button():
     return button
 
 
+def preview_button():
+    """Preview, at the right of the command bar in Files."""
+    import bugos_files_bar
+    button = bugos_files_bar.CommandButton("voorbeeldvenster", "Preview")
+    button.sheet = bugos_files_bar.style()
+    button.setCheckable(True)
+    return button
+
+
 SWITCHES = {
     "Match case in Text Editor": lambda: search_option("hoofdletters"),
     "Wrap around in Text Editor": lambda: search_option("teruglopen"),
@@ -1500,7 +1515,7 @@ SWITCHES = {
     "your own signature": lambda: signature(([[(0.0, 1.0), (0.3, 0.0), (0.6, 1.0), (1.0, 0.0)]], 3.0)),     # (dark ink: B713)
     "Contents of the PDF reader": pdf_part_of_sidebar, "tool of Capture": capture_tool,
     "view of Files": lambda: bar_button("action"), "open menu in a title bar": lambda: bar_button("menu"),
-    "open tab in a title bar": Tab, "filter button of Files": filter_button,
+    "open tab in a title bar": Tab, "filter button of Files": filter_button, "Preview in Files": preview_button,
     "Shuffle in Music": lambda: in_player("k_shuffle"), "Repeat in Music": lambda: in_player("k_herhaal"),
     "Play queue in Music": lambda: in_player("wachtrij"),
     "background": wallpaper, "card": KINDS["card to choose"], "light or dark": lambda: bugos_settings_scherm.ThemaPlaatje("licht", "Light"),

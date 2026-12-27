@@ -17,6 +17,7 @@ from pathlib import Path
 import bugos_pictures
 from bugos_base import visible_name
 from bugos_drives import mooie_maat
+from bugos_file_kinds import KIND_OF, extension, type_name
 from bugos_files_plekken import AFBEELDING, PAD_ROL, plek_namen, toon_naam
 from bugos_files_appdata import is_appdata
 from bugos_files_drag import DragList
@@ -147,8 +148,10 @@ class Voorbeeld(QScrollArea):
         if not isinstance(st, os.stat_result):
             self.info.setText(mark_words(pad, self.kind))
             return
-        mime = ask(pad, mime_of)
-        soort = mime.comment() if isinstance(mime, QMimeType) else ""
+        soort = t(*type_name(pad.name)) if extension(pad.name) in KIND_OF else ""     # (the same words as under a tile and in the list)
+        if not soort:
+            mime = ask(pad, mime_of)
+            soort = mime.comment() if isinstance(mime, QMimeType) else ""
         datum = QLocale().toString(_datum(st.st_mtime), QLocale.FormatType.LongFormat)
         self.info.setText(f"{soort}\n{mooie_maat(st.st_size)}\n{datum}")
 

@@ -169,8 +169,8 @@ class Bewerken(WaitsForDrives):
             self.menu(punt)
 
     def maak_menu(self, punt, toetsenbord: bool = False) -> QMenu:
-        """Het menu onder de rechtermuisknop, zoals in de Verkenner van Windows (C-01). Dezelfde acties als de
-        knoppenbalk onderin en de knoppen bovenin: niets dat alleen hier kan.
+        """The menu under the right mouse button, like in the Explorer of Windows (C-01). The same actions as the
+        command bar (bugos_files_bar).
 
           op een tegel:  Openen, Openen met ▸, (Alles uitpakken), Inpakken als zip, Inpakken als…, (Share), Knippen,
                          Kopiëren,
@@ -301,7 +301,7 @@ class Bewerken(WaitsForDrives):
             if one:
                 self.start_pin_actions(actie, one)
             m.addSeparator()
-            # Hetzelfde woord als de knop in de balk onderin (D-15). 'Weggooien' klopt ook op een USB-stick, waar
+            # Hetzelfde woord als de knop in de opdrachtbalk (D-15). 'Weggooien' klopt ook op een USB-stick, waar
             # het niet naar de prullenbak gaat (dan vraagt BugOS het eerst).
             actie("prullenbak", t("Weggooien", "Delete"), self.weggooien)
             m.addSeparator()
@@ -323,12 +323,7 @@ class Bewerken(WaitsForDrives):
                 self.snel_actie(actie, folder)
             m.addSeparator()
             sub = m.addMenu(lijn_icoon("onder", "tekst", 18, gekozen=None), t("Sorteren op", "Sort by"))
-            for sleutel, tekst_ in (("naam", t("Naam", "Name")), ("datum", t("Gewijzigd", "Date modified")),
-                                    ("grootte", t("Grootte", "Size")), ("soort", t("Soort", "Type"))):
-                a = sub.addAction(tekst_)
-                a.setCheckable(True)
-                a.setChecked(self.sorteer.sleutel == sleutel)
-                a.triggered.connect(lambda _c=False, s=sleutel: self.sorteer_op(s))
+            self.sort_menu(sub)
             # What the ≡ menu had (Files has none in the title bar, canvas step 3), each with its shortcut.
             m.addSeparator()
             if self.laatst_weg or self.last_job:

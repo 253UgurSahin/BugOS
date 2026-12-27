@@ -63,6 +63,7 @@ def wait(ready, ms: int = 4000) -> bool:
 DOWN, DOCS, PICS = HOME / "Downloads", HOME / "Documents", HOME / "Pictures"
 for i in range(80):
     (DOWN / f"file {i:02}.txt").write_text("x")
+    os.utime(DOWN / f"file {i:02}.txt", (time.time() - i, time.time() - i))     # (Downloads has the newest on top: 60 is far down)
 (DOWN / "deep").mkdir()
 (DOCS / "letter.odt").write_text("x")
 (DOCS / "work").mkdir()

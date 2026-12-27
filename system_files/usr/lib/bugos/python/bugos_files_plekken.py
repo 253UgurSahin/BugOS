@@ -45,12 +45,45 @@ TOON_ALTIJD_EXT = {".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".deb", ".rpm
                    ".flatpakref", ".sh", ".run", ".desktop", ".zip", ".7z", ".rar", ".tar", ".gz", ".iso"}
 
 
+def _extensions_file() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "files-extensions"
+
+
+def read_extensions() -> bool:
+    """'File name extensions' (View in Files): is the extension there behind every name?"""
+    global _extensions
+    try:
+        _extensions = _extensions_file().read_text(encoding="utf-8").strip() == "shown"
+    except (OSError, ValueError):
+        _extensions = False
+    return _extensions
+
+
+def extensions_shown() -> bool:
+    return read_extensions() if _extensions is None else _extensions
+
+
+def keep_extensions(shown: bool) -> None:
+    global _extensions
+    _extensions, path = shown, _extensions_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new = path.with_name(path.name + ".new")
+        new.write_text("shown\n" if shown else "hidden\n", encoding="utf-8")
+        new.replace(path)
+    except OSError:
+        pass   # not kept: the next window hides them again
+
+
+_extensions: bool | None = None   # not read yet
+
+
 def toon_naam(naam: str, is_map: bool) -> str:
     """'Recept.odt' wordt 'Recept'. Programma's, pakketten, archieven en onbekende bestanden houden hun extensie
     (veiliger; zie de regel bij VERBERG_EXT)."""
     p = Path(naam)
     ext = p.suffix.lower()
-    if not is_map and ext in VERBERG_EXT and ext not in TOON_ALTIJD_EXT and p.stem:
+    if not is_map and ext in VERBERG_EXT and ext not in TOON_ALTIJD_EXT and p.stem and not extensions_shown():
         return visible_name(p.stem)
     return visible_name(naam)
 
