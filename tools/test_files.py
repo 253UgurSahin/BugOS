@@ -5660,9 +5660,10 @@ def _typed729(w) -> str:
 
 
 def _window729(w) -> str:
-    before, _fv.start = _fv.start, lambda *command: _opened729.append(command) or True
+    import bugos_files_tabs
+    before, bugos_files_tabs.start = bugos_files_tabs.start, lambda *command: _opened729.append(command) or True
     w.nieuw_venster()
-    _fv.start = before
+    bugos_files_tabs.start = before
     return str(Path(_opened729[-1][1]).relative_to(_d729))
 
 
