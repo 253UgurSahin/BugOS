@@ -1331,6 +1331,37 @@ def pieces(picture: QImage, row: QRect, back: str, least: float) -> list[QRect]:
     return found
 
 
+def on_own_paper(on: QImage, off: QImage, area: QRect, back: str, least: float) -> int:
+    """How many pixels of an icon you see as well as before, because the icon has a sheet of its own in the colour of the list (a paper):
+    the sheet does not change when the row is chosen, and the lines and letters are on that and not on the surface of the row."""
+    under, area = QColor(back).rgb(), area & on.rect()
+    clear = {}
+    count = 0
+    for y in range(area.top(), area.bottom() + 1):
+        for x in range(area.left(), area.right() + 1):
+            ink = on.pixel(x, y)
+            if ink == under or ink != off.pixel(x, y):
+                continue
+            if ink not in clear:
+                clear[ink] = ratio(QColor(ink).name(), back) >= least
+            count += clear[ink] and any(on.valid(i, j) and on.pixel(i, j) == under
+                                        for i, j in ((x - 3, y), (x + 3, y), (x, y - 3), (x, y + 3)))
+    return count
+
+
+# The measure itself: a line on a sheet of its own counts, the same line right on the surface of the row does not.
+_off, _on = (QImage(40, 40, QImage.Format.Format_RGB32) for _ in range(2))
+_off.fill(QColor("#1a1b1f"))
+_on.fill(QColor("#3c3d44"))
+for _picture in (_off, _on):
+    for _x in range(4, 16):
+        for _y in range(4, 36):
+            _picture.setPixelColor(_x, _y, QColor("#65676d" if _x == 10 else "#1a1b1f"))
+    for _y in range(4, 36):
+        _picture.setPixelColor(30, _y, QColor("#65676d"))
+_two = [on_own_paper(_on, _off, _area, "#1a1b1f", 2.5) for _area in (QRect(0, 0, 20, 40), QRect(24, 0, 16, 40))]
+check(_two == [32, 0], f"the measure: lines on a sheet of their own are clear, lines right on the surface are not counted ({_two})")
+
 for name in THEMES:
     set_theme(name)
     strong = name in bugos_ui.CONTRAST_THEMES
@@ -1348,6 +1379,8 @@ for name in THEMES:
             for piece in pieces(off, row, back, least + 0.5):
                 clear, was = (sum(n for colour, n in pixels(shot, piece.adjusted(-3, 0, 3, 0)).items() if ratio(colour, under) >= limit)
                               for shot, under, limit in ((on, surface, least), (off, back, least + 0.5)))
+                if clear < was / 2:
+                    clear += on_own_paper(on, off, piece.adjusted(-3, 0, 3, 0), back, least + 0.5)
                 if clear < was / 3:
                     lost.append(f"{kind}, {piece.left() - row.left()} to {piece.right() - row.left()} px")
         around = rows[0].adjusted(-6, -6, 6, 6) & first.rect()
