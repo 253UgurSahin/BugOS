@@ -222,8 +222,9 @@ eigen BugOS-thema. Eerst als proef, sinds 2026-12-07 de standaard, met vangnette
   pages for symbols and accented letters, in the order of the real keyboard (QWERTY, AZERTY, QWERTZ). It has Latin letters only.
   `Access.qml` remembers the choices for everyone on the computer (`~/.config/bugos-sign-in.conf` of the sddm account); without
   it the screen still works. The switches (`AccessPanel.qml`) and the keyboard are the same files as on the lock screen; each has a copy,
-  and `tools/test_lockscreen.py` checks that they stay the same. No screen reader yet: the sign-in screen would need Orca, speech and sound in the session of the
-  sddm account.
+  and `tools/test_lockscreen.py` checks that they stay the same. The sign-in screen has a fourth switch, the screen reader (Orca; also Win + Ctrl + Enter). A theme cannot
+  start a program, so `bugos-signin-reader-switch.path`, a systemd unit of the sddm account, looks at that file and starts or stops
+  `bugos-signin-reader.service`. On the lock screen there is no such switch: the screen reader of your own session is there.
 - **De standaard**: `build.sh` zet `sddm.service` aan (alleen als SDDM en het thema er zijn; anders blijft Plasma Login).
   Plasma Login blijft op de computer als reserve.
 - **Vangnetten**, zodat je altijd kunt inloggen (`bugos-inlogscherm`, test in `tools/test_os_system.sh`):

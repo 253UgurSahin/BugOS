@@ -33,15 +33,37 @@ Rectangle {
     property bool largeText: false
     property bool contrast: false
     property bool screenKeys: false
+    property bool screenReader: false   // (bugos-signin-reader looks at the file of Access.qml, and starts Orca)
     Loader { id: access; source: "Access.qml"; onLoaded: root.readAccess() }
     function readAccess() {
-        for (const name of access.item ? ["largeText", "contrast", "screenKeys"] : [])
+        for (const name of access.item ? ["largeText", "contrast", "screenKeys", "screenReader"] : [])
             root[name] = access.item.isOn(name, false)
     }
     function setAccess(name, on) {
         root[name] = on
         if (access.item)
             access.item.keep(name, on)
+    }
+    // The same keys as after signing in: who needs the screen reader cannot look for the button.
+    Shortcut {
+        sequences: ["Meta+Ctrl+Return", "Meta+Ctrl+Enter"]
+        enabled: access.item !== null
+        onActivated: root.setAccess("screenReader", !root.screenReader)
+    }
+    // Orca reads what gets the keyboard, but the password field already has it when Orca starts: say it once more by then.
+    Window.onWindowChanged: if (Window.window) Window.window.title = tr("Inloggen bij BugOS", "Sign in to BugOS")
+    onScreenReaderChanged: if (screenReader) readerStarts.restart(); else readerStarts.stop()
+    Timer {
+        id: readerStarts
+        interval: 5000
+        onTriggered: {
+            const item = root.Window.activeFocusItem
+            if (!root.hoofd || !item)
+                return
+            const name = item === wachtwoord ? root.tr("Wachtwoord", "Password") : item.Accessible.name   // (Qt gives no name for a password)
+            if (name)
+                item.Accessible.announce([name, item.Accessible.description].filter(Boolean).join(", "))
+        }
     }
     onHoofdChanged: if (hoofd) readAccess()   // (it can have changed in the window of the other monitor)
     // Large text makes everything larger, as far as it fits: what is on the screen is laid out for a smaller one.
@@ -536,6 +558,7 @@ Rectangle {
                     enabled: !root.bezig
                     onActiveFocusChanged: if (activeFocus) root.inPassword = true
                     Accessible.name: root.tr("Wachtwoord", "Password")
+                    Accessible.description: userModel.count > 0 ? root.gebruikerEchteNaam || root.gebruikerNaam : ""
                     Accessible.role: Accessible.EditableText
                     Accessible.passwordEdit: true
                     Keys.onReturnPressed: root.inloggen()
@@ -631,6 +654,11 @@ Rectangle {
                 textFormat: Text.PlainText
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: text
+                onTextChanged: Qt.callLater(say)   // (only the last one: PAM's own word comes just before ours)
+                function say() {
+                    if (text !== "")
+                        Accessible.announce(text, Accessible.Assertive)
+                }
             }
 
             // Meer mensen op deze computer: hun foto's; klik om te wisselen (of pijltje omhoog en omlaag).
@@ -873,7 +901,7 @@ Rectangle {
             onEnter: field === naamVeld ? wachtwoord.forceActiveFocus() : root.inloggen()
         }
 
-        // Accessibility: three switches. A click next to it closes it.
+        // Accessibility: the switches. A click next to it closes it.
         MouseArea {
             anchors.fill: parent
             visible: accessPanel.visible
@@ -891,6 +919,8 @@ Rectangle {
             largeText: root.largeText
             contrast: root.contrast
             screenKeys: root.screenKeys
+            screenReader: root.screenReader
+            offersReader: access.item !== null   // (without the file nothing would start it)
             onSwitched: (name, on) => root.setAccess(name, on)
             onClosed: root.focusField()
         }

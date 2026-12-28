@@ -1,0 +1,57 @@
+#!/usr/bin/bash
+# bugos-signin-reader - the screen reader (Orca) on the sign-in screen, for the sddm account.
+#
+#   bugos-signin-reader apply   start or stop bugos-signin-reader.service, as the switch on the sign-in screen says. Run by
+#                               bugos-signin-reader-switch.path when that file changes, and once when the sign-in screen starts.
+#   bugos-signin-reader run     that service: wait for the screen, then be Orca.
+#   bugos-signin-reader stopped that service ended.
+#
+# The sign-in screen (Main.qml of the SDDM theme) cannot start a program, so it writes its choice in a file (Access.qml), and systemd
+# looks at that file.
+set -u
+
+FILE="${XDG_CONFIG_HOME:-$HOME/.config}/bugos-sign-in.conf"
+UNIT=bugos-signin-reader.service
+
+status() {  # status true|false: with 'true' Qt tells the accessibility bus what is on the screen, also when it is already there
+    local name
+    for name in IsEnabled ScreenReaderEnabled; do
+        busctl --user --timeout=10 set-property org.a11y.Bus /org/a11y/bus org.a11y.Status "$name" b "$1" ||
+            echo "The accessibility bus does not take $name=$1." >&2
+    done
+}
+
+case "${1:-}" in
+apply)
+    if grep -qsx 'screenReader=true' "$FILE"; then
+        systemctl --user start --no-block "$UNIT"
+    else
+        systemctl --user stop --no-block "$UNIT"
+    fi
+    ;;
+run)
+    # The account's services start before KWin does, and Orca needs a screen.
+    screen=""
+    for ((i = 0; i < ${BUGOS_READER_WAIT:-120}; i++)); do
+        for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
+            if [ -S "$socket" ]; then screen="${socket##*/}"; fi
+        done
+        [ -z "$screen" ] || break
+        sleep 0.5
+    done
+    if [ -z "$screen" ]; then
+        echo "No screen to read: KWin did not start." >&2
+        exit 3
+    fi
+    status true
+    export WAYLAND_DISPLAY="$screen" XDG_SESSION_TYPE=wayland
+    exec orca --replace
+    ;;
+stopped)
+    status false
+    ;;
+*)
+    echo "Usage: bugos-signin-reader apply|run|stopped" >&2
+    exit 2
+    ;;
+esac

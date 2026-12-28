@@ -432,6 +432,13 @@ for actie in listeners phone-link remove-rule restore-defaults; do
     klopt 'grep -q "<action id=\"org.bugos.firewall.$actie\">" /usr/share/polkit-1/actions/org.bugos.firewall.policy' \
         "Firewall: polkit action org.bugos.firewall.$actie"
 done
+# The screen reader, in your session and on the sign-in screen (bugos-signin-reader, in the sddm account).
+klopt '[ -x /usr/bin/orca ] && [ -x /usr/bin/speech-dispatcher ] && [ -x /usr/bin/busctl ] && [ -x /usr/lib64/speech-dispatcher-modules/sd_espeak-ng ]' \
+    "Screen reader: Orca, speech-dispatcher and its espeak-ng voice are installed"
+for unit in bugos-signin-reader-switch.path bugos-signin-reader-switch.service; do
+    klopt '[ "$(systemctl --global is-enabled $unit 2>/dev/null)" = enabled ] && grep -qx ConditionUser=sddm /usr/lib/systemd/user/$unit' \
+        "Screen reader: $unit is enabled, for the account of the sign-in screen only"
+done
 # Phone Link and Nearby sharing (Settings > Mobile devices, Settings > System > Nearby sharing): KDE Connect's daemon
 # is in the image, starts only through bugos-phone-link.service, and has its own firewalld service.
 klopt '[ -x /usr/bin/kdeconnectd ] && rpm -q kde-connect kdeconnectd fuse-sshfs >/dev/null' \

@@ -1,5 +1,5 @@
 // The switches behind the accessibility button of the sign-in screen and the lock screen: large text, high contrast and the on-screen
-// keyboard. This file and OnScreenKeyboard.qml are the same in both (tools/test_lockscreen.py checks that): each has its own folder,
+// keyboard, and on the sign-in screen the screen reader. This file and OnScreenKeyboard.qml are the same in both (tools/test_lockscreen.py checks that): each has its own folder,
 // and must work without the other.
 import QtQuick
 import QtQuick.Shapes
@@ -10,6 +10,8 @@ Rectangle {
     property bool largeText: false
     property bool contrast: false
     property bool screenKeys: false
+    property bool screenReader: false
+    property bool offersReader: false   // (the lock screen is read by the screen reader of your own session)
     signal switched(string name, bool on)
     signal closed()
 
@@ -28,7 +30,8 @@ Rectangle {
     readonly property var paths: ({
         "largeText": "M2.5 18.5L8 5.5L13.5 18.5M4.4 14H11.6M15.5 18.5L18.5 11.5L21.5 18.5M16.6 16.2H20.4",
         "contrast": "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0M12 3.5V20.5M12 8H19.5M12 12H20.5M12 16H19.5",
-        "screenKeys": "M4.5 6.5h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM6.5 10.3h.01M10.2 10.3h.01M13.8 10.3h.01M17.5 10.3h.01M8.5 14h7"
+        "screenKeys": "M4.5 6.5h15a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM6.5 10.3h.01M10.2 10.3h.01M13.8 10.3h.01M17.5 10.3h.01M8.5 14h7",
+        "screenReader": "M3.5 9.5H7L11.5 5.5v13L7 14.5H3.5zM15 9a4.2 4.2 0 0 1 0 6M17.6 6.4a7.9 7.9 0 0 1 0 11.2"
     })
 
     visible: false
@@ -78,7 +81,7 @@ Rectangle {
                 { name: "largeText", words: panel.tr("Grote tekst", "Large text") },
                 { name: "contrast", words: panel.tr("Hoog contrast", "High contrast") },
                 { name: "screenKeys", words: panel.tr("Schermtoetsenbord", "On-screen keyboard") }
-            ]
+            ].concat(panel.offersReader ? [{ name: "screenReader", words: panel.tr("Schermlezer", "Screen reader") }] : [])
             delegate: Rectangle {
                 id: option
                 required property int index

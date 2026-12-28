@@ -1,0 +1,16 @@
+# Orca on the sign-in screen, while its switch is on. After signing in, your own session has its own (Settings > Accessibility).
+[Unit]
+Description=Screen reader of the sign-in screen
+ConditionUser=sddm
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/libexec/bugos-signin-reader run
+ExecStopPost=/usr/libexec/bugos-signin-reader stopped
+# Always: signing out soon after signing in gives a new screen in the same user manager. (3: no screen came at all.)
+Restart=always
+RestartSec=2
+SuccessExitStatus=3
+RestartPreventExitStatus=3
+TimeoutStopSec=5

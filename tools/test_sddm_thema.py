@@ -23,6 +23,7 @@ from __future__ import annotations
 import configparser
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -679,9 +680,19 @@ klopt(choices() == [False] * 3 and not part("accessPanel").isVisible() and not p
 klik(_v, part("knop-toegankelijk"))
 klopt(part("accessPanel").isVisible() and part("access-largeText").property("activeFocus")
       and accessible(part("knop-toegankelijk")).text(QAccessible.Text.Name) in ("Toegankelijkheid", "Accessibility"),
-      "accessibility: the button opens the three switches, and the keyboard is on the first")
+      "accessibility: the button opens the switches, and the keyboard is on the first")
 klik(_v, part("naam"))
 klopt(not part("accessPanel").isVisible() and part("wachtwoord").property("activeFocus"), "accessibility: a click next to it closes it")
+
+# The screen reader (tools below: bugos-signin-reader): the same keys as after signing in, because you cannot look for the button.
+QTest.keyClick(_v, Qt.Key.Key_Return, Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ControlModifier)
+wacht()
+_reader = _r.property("screenReader"), "screenReader=true" in _config.read_text().splitlines()
+press(part("access-screenReader"))
+_reader += _r.property("screenReader"), "screenReader=false" in _config.read_text().splitlines()
+klopt(_reader == (True, True, False, True), f"screen reader: Win+Ctrl+Enter and its switch are the same choice, and it is written down ({_reader})")
+klopt(_v.title() in ("Sign in to BugOS", "Inloggen bij BugOS"), f"screen reader: the window has a name to read ({_v.title()!r})")
+klopt(accessible(part("wachtwoord")).text(QAccessible.Text.Description) == "Jan", "screen reader: the password field says whose password it is")
 
 # Without a mouse: Tab to the button, Enter, the arrows, space, Escape.
 for _ in range(12):
@@ -803,6 +814,48 @@ klopt(not _over, f"on-screen keyboard: nothing is cut off or over something else
 def bright(colour) -> float:
     return sum(w * (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
                for w, c in zip((0.2126, 0.7152, 0.0722), (colour.redF(), colour.greenF(), colour.blueF())))
+
+
+# The screen reader's other half: /usr/libexec/bugos-signin-reader starts and stops Orca, as that file says.
+_reader_dir = tempfile.TemporaryDirectory()
+_rd = Path(_reader_dir.name)
+_rtools = _rd / "bin"
+_rtools.mkdir()
+for _name in ("systemctl", "busctl", "orca"):
+    (_rtools / _name).write_text(f'#!/bin/sh\necho "{_name} $* $WAYLAND_DISPLAY" >>"{_rd}/log"\n')
+    (_rtools / _name).chmod(0o755)
+
+
+def reader(*args: str, wait: str = "1") -> tuple[int, list[str]]:
+    (_rd / "log").unlink(missing_ok=True)
+    env = {"PATH": f"{_rtools}:/usr/bin:/bin", "HOME": str(_rd), "XDG_RUNTIME_DIR": str(_rd), "BUGOS_READER_WAIT": wait}
+    done = subprocess.run([str(ROOT / "system_files/usr/libexec/bugos-signin-reader"), *args], env=env, capture_output=True, timeout=30)
+    return done.returncode, [x.strip() for x in (_rd / "log").read_text().splitlines()] if (_rd / "log").exists() else []
+
+
+_unit = "--no-block bugos-signin-reader.service"
+_file = _rd / ".config/bugos-sign-in.conf"
+_none = reader("apply")
+_file.parent.mkdir()
+_file.write_text("[General]\nlargeText=true\nscreenReader=true\n")
+_on = reader("apply")
+_file.write_text("[General]\nlargeText=true\nscreenReader=false\n")
+_off = reader("apply")
+klopt((_none, _on, _off) == ((0, [f"systemctl --user stop {_unit}"]), (0, [f"systemctl --user start {_unit}"]), (0, [f"systemctl --user stop {_unit}"])),
+      f"screen reader: the file starts it and stops it, and without a file it is off ({_none}, {_on}, {_off})")
+_early = reader("run")
+_socket = socket.socket(socket.AF_UNIX)
+_socket.bind(str(_rd / "wayland-7"))
+(_rd / "wayland-7.lock").touch()
+_later = reader("run")
+klopt(_early == (3, []) and _later[0] == 0 and _later[1][-1] == "orca --replace wayland-7"
+      and [x.split()[-3:] for x in _later[1][:-1]] == [["IsEnabled", "b", "true"], ["ScreenReaderEnabled", "b", "true"]],
+      f"screen reader: it waits for the screen, switches the accessibility bus on and is Orca then ({_early}, {_later})")
+_socket.close()
+_units = {p.name: p.read_text() for p in (ROOT / "system_files/usr/lib/systemd/user").glob("bugos-signin-reader*")}
+klopt(len(_units) == 3 and all("\nConditionUser=sddm\n" in x for x in _units.values())
+      and "systemctl --global enable bugos-signin-reader-switch.path bugos-signin-reader-switch.service" in (ROOT / "build_files/build.sh").read_text(),
+      f"screen reader: its services are for the account of the sign-in screen only ({sorted(_units)})")
 
 
 # High contrast: 7:1 for what you read, and the colours are those of our contrast theme.

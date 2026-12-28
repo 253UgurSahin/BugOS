@@ -175,6 +175,9 @@ kf6-kcmutils
 # De standaard (build.sh); Plasma Login blijft als reserve. Terug naar het oude: sudo bugos-inlogscherm plasma.
 sddm
 sddm-wayland-plasma
+# The screen reader, also on the sign-in screen (bugos-signin-reader). The base usually has it already; it brings
+# speech-dispatcher with espeak-ng, the voice.
+orca
 
 # --- Android-apps: Waydroid (Android in een container, elke app in een eigen venster; docs/STANDALONE.md). ---
 # Staat klaar maar is nog leeg: Android zelf (ongeveer 1 GB) haalt bugos-android pas als je erom vraagt.

@@ -621,6 +621,8 @@ systemctl --global enable bugos-vscode-host.service
 systemctl --global enable bugos-phone-link.service
 # Game mode and HDR per game: watches for games starting and ending (Settings > Apps and gaming > Gaming).
 systemctl --global enable bugos-game-watch.service
+# The screen reader on the sign-in screen (Beta): its switch starts Orca in the sddm account (the units' ConditionUser).
+systemctl --global enable bugos-signin-reader-switch.path bugos-signin-reader-switch.service
 # Downloaded apps (Beta): when an app's installer finishes downloading into Downloads, a notification offers the app
 # from the Store (bugos-download-watch: inotify on the XDG Downloads folder, which a .path unit cannot resolve).
 systemctl --global enable bugos-download-watch.service

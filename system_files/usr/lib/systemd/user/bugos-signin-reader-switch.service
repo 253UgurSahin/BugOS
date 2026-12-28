@@ -1,0 +1,12 @@
+# Also once when the sign-in screen starts: the choice of the last time.
+[Unit]
+Description=Start or stop the screen reader of the sign-in screen
+ConditionUser=sddm
+After=bugos-signin-reader-switch.path
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-signin-reader apply
+
+[Install]
+WantedBy=default.target

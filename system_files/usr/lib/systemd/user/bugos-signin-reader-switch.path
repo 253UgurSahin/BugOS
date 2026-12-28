@@ -1,0 +1,11 @@
+# The switch "Screen reader" on the sign-in screen (only there: the sddm account). See /usr/libexec/bugos-signin-reader.
+[Unit]
+Description=Screen reader switch of the sign-in screen
+ConditionUser=sddm
+
+[Path]
+PathChanged=%h/.config/bugos-sign-in.conf
+Unit=bugos-signin-reader-switch.service
+
+[Install]
+WantedBy=default.target
