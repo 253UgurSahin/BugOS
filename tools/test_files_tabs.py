@@ -40,6 +40,7 @@ def check(ok: object, what: str) -> None:
 
 
 import bugos_files_open  # noqa: E402
+import bugos_ui  # noqa: E402
 from bugos_files_dbus import luister_venster, vensters_map, vraag_venster  # noqa: E402
 from bugos_files_venster import Bestanden  # noqa: E402
 from bugos_ui import maak_app  # noqa: E402
@@ -87,8 +88,19 @@ def keys(key, mods=Qt.KeyboardModifier.ControlModifier) -> None:
 CTRL, SHIFT = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
 
 # ------------------------------------------------------------------------------------------------- one and two tabs
-check(names() == ["Downloads"] and win.tab_row.isHidden(), f"one folder: no row of tabs ({names()})")
-check(win.new_tab_button.isVisible() and "New tab" in win.new_tab_button.toolTip(), "the + in the title bar is there")
+def closers() -> list[bool]:
+    return [bar.tabButton(i, bar.ButtonPosition.RightSide).isVisible() for i in range(bar.count())]
+
+
+def spot(widget) -> QPoint:
+    return widget.mapTo(win, QPoint(0, 0))
+
+
+check(names() == ["Downloads"] and win.tab_row.isVisible() and closers() == [False], f"one folder: one tab, without an x ({names()}, {closers()})")
+_plus = win.new_tab_button
+check(_plus.isVisible() and "New tab" in _plus.toolTip() and 0 <= spot(_plus).x() - (spot(bar).x() + bar.width()) <= 12,
+      "the + is there, right after the last tab")
+check(bar.icons == ["download"], f"the tab has the icon of the folder in the sidebar ({bar.icons})")
 rows = [win.sorteer.mapFromSource(win.model.index(str(DOWN / f"file {n}.txt"))) for n in ("40", "41")]
 check(wait(lambda: all(r.isValid() for r in rows)), "the folder is read")
 win.selecteer(DOWN / "file 60.txt")
@@ -98,6 +110,22 @@ place = win.weergave().verticalScrollBar().value()
 keys(Qt.Key.Key_T)
 check(names() == ["Downloads", "Home"] and win.huidig == HOME and win.tab_row.isVisible() and bar.currentIndex() == 1,
       f"Ctrl+T: a second tab, with Home ({names()}, {win.huidig})")
+check(closers() == [True, True] and bar.icons == ["download", "huis"], f"two tabs: each has its own x and icon ({closers()}, {bar.icons})")
+_picture = win.grab().toImage()
+_scale = _picture.devicePixelRatio()
+
+
+def colour(x: float, y: float):
+    return _picture.pixelColor(round(x * _scale), round(y * _scale)).name().upper()
+
+
+_open, _other, _end = (bar.tabRect(i).translated(spot(bar)) for i in (1, 0, 1))
+_page, _bottom = bugos_ui.K["achter"], _open.bottom()
+check(colour(_open.center().x(), _bottom - 2) == colour(_open.center().x(), _bottom) == colour(_open.center().x(), _bottom + 4) == _page,
+      f"the open tab goes on into the folder under it ({colour(_open.center().x(), _bottom)})")
+check(colour(_open.center().x(), _open.top() + 1) == bugos_ui.K["accent"], f"the open tab has an accent line on top ({colour(_open.center().x(), _open.top() + 1)})")
+check(colour(_other.center().x(), _other.top() + 3) != _page and colour(_other.center().x(), _bottom) == bugos_ui.K["rand_sterk"],
+      "the other tab lies on the strip, with a line under it")
 check(win.windowTitle() == "Home" and not win.terug_knop.isEnabled(), "the window has its name, and it has no Back yet")
 win.ga_naar(DOCS)
 win.ga_naar(DOCS / "work")
@@ -169,7 +197,7 @@ check(names() == ["deep", "Documents", "Downloads"] and [t.place for t in win.op
 win.duplicate_tab(2)
 check(names()[-1] == "Downloads" and bar.count() == 4 and win.huidig == DOWN, "Duplicate tab")
 win.close_other_tabs(1)
-check(names() == ["Documents"] and win.huidig == DOCS and win.tab_row.isHidden(), f"Close other tabs ({names()})")
+check(names() == ["Documents"] and win.huidig == DOCS and closers() == [False], f"Close other tabs ({names()})")
 win.new_tab(Path("::prullenbak"))
 check(names() == ["Documents", "Trash"] and win.in_prullenbak, "the trash in a tab")
 win.new_tab(Path("::computer"))

@@ -5363,7 +5363,7 @@ _name708, _low708 = _look708(_long708), _look708(_long708, 330)
 klopt(_name708 == (1, "", True, True), f"B708: a long name goes on in the next line there ({_name708})")
 bugos_ui.SCHAAL = 1.5
 app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
-_large708 = _look708("b.txt", 620), _look708(_long708, 560)
+_large708 = _look708("b.txt", 680), _look708(_long708, 560)
 bugos_ui.SCHAAL = 1.0
 app.setStyleSheet(bugos_ui._stijlblad(bugos_ui.K))
 klopt([look[1:] for look in (_low708, *_large708)] == [("Vertical", True, True), ("", True, True), ("Vertical", True, True)],

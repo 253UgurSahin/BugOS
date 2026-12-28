@@ -1196,6 +1196,7 @@ class TitleTabBar(QTabBar):
         self.gap = px(TITLE_BAR["gap"] if spacing is None else spacing)
         self.close_mode = close
         self.close_alone = close_alone
+        self.under = "achter"          # the colour behind the tabs when they are not in a TitleBar (a token of K)
         self.ink_inactive = "tekst3"   # the name on the other tabs (the PDF reader's canvas draws them in tekst2)
         self._extra: list[dict] = []
         self.tabMoved.connect(self._verschoven)
@@ -1497,7 +1498,7 @@ class TitleTabBar(QTabBar):
         bar = self.parentWidget()
         while bar is not None and not isinstance(bar, TitleBar):
             bar = bar.parentWidget()
-        achter = bar.bar_colour() if bar is not None else _kleur("achter", self)
+        achter = bar.bar_colour() if bar is not None else _kleur(self.under, self)
         if achter is not None:
             p.fillRect(r, achter)
         if not k.isEnabled():

@@ -94,7 +94,7 @@ image.save(str(DOCS / "photo.png"))
 (DOCS / "work").mkdir()
 
 win = Bestanden(DOWN)
-win.resize(1000, 640)
+win.resize(1000, 680)
 win.show()
 win.activateWindow()
 tiles, rows = win.lijst, win.details

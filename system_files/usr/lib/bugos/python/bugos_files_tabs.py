@@ -1,8 +1,8 @@
-"""Tabs in Files, like the File Explorer of Windows 11: Ctrl+T (or the + in the title bar), Ctrl+W, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+T
+"""Tabs in Files, like the File Explorer of Windows 11: Ctrl+T (or the + after the tabs), Ctrl+W, Ctrl+Tab, Ctrl+1 to 9, Ctrl+Shift+T
 for the one that you closed last, a middle click on a folder.
 
 There is one view and one model in a window. A tab is what that view has to show: the place, its own Back and Forward, what you searched
-for, the filter, what was chosen and how far you had scrolled. The row of tabs is there from the second one on.
+for, the filter, what was chosen and how far you had scrolled. The row of tabs is always there, also with one.
 """
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ from bugos_base import start
 from bugos_files_appdata import is_appdata
 from bugos_files_drive import is_drive_level
 from bugos_files_links import gone_text
-from bugos_files_plekken import thuis
+from bugos_files_plekken import plekken, schijf_van, thuis
+from bugos_files_programs import level_signs
 from bugos_files_silent import ask, is_folder, silent
-from bugos_titlebar import TitleTabBar
-from bugos_ui import for_once, lijn_icoon, platte_tip, t
-from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
+from bugos_titlebar import BarButton, TitleTabBar, draw_text
+from bugos_ui import for_once, lijn_icoon, platte_tip, px, ring_zichtbaar, t
+from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QWidget
 
 TRASH, STORAGE = "::prullenbak", "::computer"     # (Navigeren.plek_nu)
@@ -42,31 +43,107 @@ class Tab:
 
 
 class FilesTabBar(TitleTabBar):
-    """The tabs above the files."""
+    """The tabs above the files: all of the same width, with the icon of the place and an x of their own. The open one is a part of
+    the folder under it, with an accent line on top."""
+
+    X_GLYPH = 8
+    X_BUTTON = 22
+    TAB = 200        # the width of a tab; with many tabs they get narrower, down to MIN_TAB, and then they scroll
+    MIN_TAB = 120
+    ICON = 16
 
     def __init__(self) -> None:
-        super().__init__(height=30, close="active")
+        super().__init__(height=32, radius=8, spacing=0, close="active", close_alone=False)
         self.setObjectName("files_tabs")
         self.ink_inactive = "tekst2"
+        self.icons: list[str] = []      # the line icon of each tab
+        self.tabMoved.connect(lambda a, b: self.icons.insert(b, self.icons.pop(a)))
         self.setMovable(True)
         self.setAcceptDrops(True)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
-    def minimumSizeHint(self):  # noqa: N802  (many tabs scroll: they are never what makes the window wide)
+    def tabInserted(self, i: int) -> None:  # noqa: N802
+        self.icons.insert(i, "map")
+        super().tabInserted(i)
+
+    def tabRemoved(self, i: int) -> None:  # noqa: N802
+        del self.icons[i]
+        super().tabRemoved(i)
+
+    def set_icon(self, i: int, name: str) -> None:
+        if self.icons[i] != name:
+            self.icons[i] = name
+            self.update()
+
+    def reserves_x(self, i: int) -> bool:
+        return self.count() > 1
+
+    def _knoppen(self) -> None:
+        super()._knoppen()
+        for i in range(self.count()):
+            x = self.tabButton(i, self.ButtonPosition.RightSide)
+            if x is not None:
+                x.soft_on = "knop" if i == self.currentIndex() and bugos_ui.CONTRAST else None
+
+    def tabSizeHint(self, i: int) -> QSize:  # noqa: N802
+        return QSize(px(self.TAB), self.tab_h)
+
+    def minimumTabSizeHint(self, i: int) -> QSize:  # noqa: N802
+        return QSize(px(self.MIN_TAB), self.tab_h)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802  (many tabs scroll: they are never what makes the window wide)
         hint = super().minimumSizeHint()
         hint.setWidth(0)
         return hint
 
+    def _paint_scroll_button(self, k) -> None:
+        super()._paint_scroll_button(k)     # (it covers the tabs that go on under it, and the line under them)
+        p = QPainter(k)
+        p.fillRect(QRect(0, k.height() - 1, k.width(), 1), QColor(bugos_ui.K["rand_sterk"]))
+        p.end()
+
+    def icon_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
+        r = self.tile_rect(i, rect)
+        return QRectF(r.x() + px(12), r.y() + (r.height() - px(self.ICON)) / 2, px(self.ICON), px(self.ICON))
+
+    def label_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
+        r = self.tile_rect(i, rect)
+        left = self.icon_rect(i, rect).right() + px(8)
+        right = self.close_rect(QRectF(self.tabRect(i)) if rect is None else rect).x() - px(4) if self.reserves_x(i) else r.right() - px(12)
+        return QRectF(left, r.y(), max(0.0, right - left), r.height())
+
+    def close_rect(self, rect: QRectF) -> QRectF:
+        k = px(self.X_BUTTON)
+        return QRectF(round(rect.right() - px(6) - k), round(rect.center().y() - k / 2), k, k)
+
     def paint_tab(self, p, opt) -> None:
-        """The other tabs have an outline: you see where each one ends."""
-        if 0 <= opt.tabIndex != self.currentIndex():
-            p.save()
-            p.setRenderHint(p.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(bugos_ui.K["rand"]), 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(self.tile_rect(opt.tabIndex, QRectF(opt.rect)).adjusted(0.5, 0.5, -0.5, -0.5), self.radius, self.radius)
-            p.restore()
-        super().paint_tab(p, opt)
+        i = opt.tabIndex if opt.tabIndex >= 0 else self.currentIndex()
+        open_ = i == self.currentIndex()
+        k, r = bugos_ui.row_colors(open_), self.tile_rect(i, QRectF(opt.rect))
+        p.save()
+        p.setRenderHint(p.RenderHint.Antialiasing)
+        shape = QPainterPath()      # round at the top; the bottom goes on into the folder
+        shape.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, 2 * self.radius), self.radius, self.radius)
+        p.setClipRect(r)
+        if open_:
+            p.setPen(QPen(QColor(bugos_ui.K["rand_sterk"]), 1))
+            p.setBrush(QColor(k["knop" if bugos_ui.CONTRAST else "achter"]))
+            p.drawPath(shape)
+            if not bugos_ui.CONTRAST:
+                p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
+                p.fillRect(QRectF(r.x(), r.y(), r.width(), px(3)), QColor(k["accent"]))
+                p.setClipRect(r)
+        elif i == self._onder:
+            p.fillPath(shape, QColor(k["knop_hover"]))
+            p.fillRect(QRectF(r.x(), r.bottom() - 1, r.width(), 1), QColor(k["rand_sterk"]))
+        elif i > 0 and i - 1 not in (self.currentIndex(), self._onder):
+            p.fillRect(QRectF(r.x(), r.y() + px(8), 1, r.height() - 2 * px(8)), QColor(k["rand_sterk"]))
+        if open_ and ring_zichtbaar(self):
+            bugos_ui.paint_ring(p, r.adjusted(px(3), px(5), -px(3), -px(2)), self.radius - px(2), QColor(k["accent"]))
+        ink = "tekst" if open_ else self.ink_inactive
+        lijn_icoon(self.icons[i], QColor(k[ink]), self.ICON, gekozen=None).paint(p, self.icon_rect(i, QRectF(opt.rect)).toRect())
+        draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), QColor(k[ink]), 600 if open_ else 400)
+        p.restore()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         i = self.tile_at(e.position().toPoint())
@@ -74,6 +151,32 @@ class FilesTabBar(TitleTabBar):
             self.tabCloseRequested.emit(i)
             return
         super().mouseReleaseEvent(e)
+
+
+class FilesTabRow(QWidget):
+    """The strip with the tabs and the + after them, as wide as the folder under it."""
+
+    def __init__(self, bar: FilesTabBar, new_tab: Callable[[], None]) -> None:
+        super().__init__()
+        self.setFixedHeight(bar.tab_h + px(6))
+        self.new = BarButton("plus", t("Nieuw tabblad (Ctrl+T)", "New tab (Ctrl+T)"), "tab")
+        self.new.setObjectName("new_tab")
+        self.new.rest_ink = "tekst"
+        self.new.clicked.connect(lambda _c=False: new_tab())
+        self.bar = bar
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(px(12), 0, px(12), 0)
+        lay.setSpacing(px(6))
+        lay.addWidget(bar, 0, Qt.AlignmentFlag.AlignBottom)
+        self.new.setFixedHeight(bar.tab_h)
+        lay.addWidget(self.new, 0, Qt.AlignmentFlag.AlignBottom)
+        lay.addStretch(1)
+
+    def paintEvent(self, _e) -> None:  # noqa: N802
+        self.bar.under = "achter" if bugos_ui.CONTRAST else "vlak_hover" if bugos_ui.DONKER else "knop"
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(bugos_ui.K[self.bar.under]))
+        p.fillRect(QRect(0, self.height() - 1, self.width(), 1), QColor(bugos_ui.K["rand_sterk"]))
 
 
 class Tabs:
@@ -97,11 +200,8 @@ class Tabs:
         self._tab_hold = QTimer(self, singleShot=True, interval=HOLD)
         self._tab_hold.timeout.connect(self._held)
         self._held_tab: Tab | None = None
-        self.tab_row = QWidget()
-        lay = QHBoxLayout(self.tab_row)
-        lay.setContentsMargins(4, 0, 4, 0)
-        lay.addWidget(self.tab_bar, 1)
-        self.tab_row.hide()
+        self.tab_row = FilesTabRow(self.tab_bar, self.new_tab)
+        self.new_tab_button = self.tab_row.new
         for keys, action in (("Ctrl+T", self.new_tab), ("Ctrl+W", self.close_tab), ("Ctrl+F4", self.close_tab),
                              ("Ctrl+Shift+T", self.reopen_tab),
                              ("Ctrl+Tab", lambda: self.step_tab(1)), ("Ctrl+PgDown", lambda: self.step_tab(1)),
@@ -123,7 +223,18 @@ class Tabs:
         name = self.place_title(place)
         if self.tab_bar.tabText(i) != name:
             self.tab_bar.setTabText(i, name)
+        self.tab_bar.set_icon(i, self.place_icon(place))
         self.tab_bar.setTabToolTip(i, "" if self._is_level(place) else platte_tip(str(place)))
+
+    def place_icon(self, place: Path) -> str:
+        """The line icon of this place: the one that it has in the sidebar."""
+        fixed = {TRASH: "prullenbak", STORAGE: "taart", **level_signs(), **{str(p): icon for _k, _n, icon, p in plekken()}}
+        if str(place) in fixed:
+            return fixed[str(place)]
+        if is_drive_level(place):
+            return "systeemschijf"
+        drive = schijf_van(place, self.lijst_schijven)
+        return drive.icoon if drive is not None and Path(drive.wortel) == place else "map"
 
     @staticmethod
     def _is_level(place: Path) -> bool:
@@ -224,7 +335,6 @@ class Tabs:
         self.open_tabs.insert(i, tab)
         self.tab_bar.insertTab(i, " ")
         self._name_tab(i)
-        self.tab_row.setVisible(len(self.open_tabs) > 1)
 
     def open_in_tabs(self, places: list[Path]) -> None:
         for place in places[:MOST]:
@@ -252,7 +362,6 @@ class Tabs:
         self.tab_bar.removeTab(i)
         self.tab_bar.blockSignals(False)
         self.tab_bar._gekozen(self.tab_bar.currentIndex())
-        self.tab_row.setVisible(len(self.open_tabs) > 1)
         if self._shown is None:
             self._show(self.open_tabs[self.tab_bar.currentIndex()])
 

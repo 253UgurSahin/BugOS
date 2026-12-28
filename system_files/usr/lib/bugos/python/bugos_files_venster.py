@@ -196,8 +196,11 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         # had is in the menu of the empty area (right-click) and has its shortcut. Under it the sidebar and the
         # tiles; at the bottom a thin status line ("6 items · 1 selected", the free space).
         HOOGTE = px(26)   # the controls in the bar
-        rechts = QVBoxLayout(rechts_w)
-        rechts.setContentsMargins(20, 12, 20, 8)
+        around = QVBoxLayout(rechts_w)     # the tabs, over the full width, and the folder under them
+        around.setContentsMargins(0, 0, 0, 0)
+        around.setSpacing(0)
+        rechts = QVBoxLayout()
+        rechts.setContentsMargins(20, 10, 20, 8)
         rechts.setSpacing(8)
         bar = self.titlebar
         bar.set_window_button_gap(4)   # (step 3 lays this bar out with a 4 px gap, also between the window buttons)
@@ -235,8 +238,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         bar.add_left(self.pad_invoer, px(8), fill=True)
         self.zoek = bar.set_search(t("Zoek in deze map", "Search this folder"), 320)
         self.zoek.textChanged.connect(self.zoeken)
-        self.new_tab_button = bar.add_action("plus", t("Nieuw tabblad (Ctrl+T)", "New tab (Ctrl+T)"), self.new_tab)
-        self.new_tab_button.setObjectName("new_tab")
         # Safely remove, only on a drive that you can unplug; then the view. What you do with files is in the command bar (bugos_files_bar).
         self.uitwerp_knop = bar.add_action(GLYPHS["uitwerpen"], t("Veilig verwijderen", "Safely remove"),
                                            self.uitwerpen_hier)
@@ -262,7 +263,8 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         self.status_lay.addWidget(self.vrij)
 
         self.melding = Melding()
-        rechts.addWidget(self.tabs_setup())   # (bugos_files_tabs)
+        around.addWidget(self.tabs_setup())   # (bugos_files_tabs)
+        around.addLayout(rechts, 1)
         rechts.addWidget(self.commands_setup())       # New, Cut, Copy, ... (bugos_files_bar)
         rechts.addWidget(self.melding)
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
@@ -579,9 +581,7 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
 
     def pas_knoppen(self) -> None:
         """The buttons at the top are icons with their name as a tip and for the screen reader (canvas step 3), so
-        nothing has to be fitted any more; the bar lays itself out again. In a small window with large letters the path needs the
-        place of 'New tab' (Ctrl+T and the menu of the folder do the same)."""
-        self.new_tab_button.setVisible(self.width() >= px(520))
+        nothing has to be fitted any more; the bar lays itself out again."""
         self.titlebar.updateGeometry()
 
     def event(self, e) -> bool:
