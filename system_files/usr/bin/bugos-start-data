@@ -9,7 +9,15 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --open <pad>    -> open een bestand
   bugos-start-data --find <text>   -> your files and folders with these words (JSON: text, files; bugos_find_files)
   bugos-start-data --show <path>   -> Files, in the folder of this file, with the file chosen
-  bugos-start-data --aan-uit <x>   -> uitloggen | herstarten | uitzetten | slot
+  bugos-start-data --aan-uit <x>   -> uitloggen | herstarten | uitzetten | slaap | slot (done at once; an app with unsaved work asks)
+                                   | kiezen (the screen with every choice)
+  bugos-start-data --store <app-id>   -> the Store, on this app
+  bugos-start-data --store-search <text> -> the Store, searching for this
+  bugos-start-data --web <text>    -> look this up on the web, or open it when it is an address
+  bugos-start-data --bin           -> the recycle bin, in Files
+  bugos-start-data --forget <path> -> take a file off Recommended (and then the data, like without options)
+  bugos-start-data --order <id>... -> the pinned apps in this order (idem)
+  bugos-start-data --folders <json> -> the folders among the pinned apps: [{"name", "ids"}] (idem)
   bugos-start-data --snel          -> status voor het snelmenu
   bugos-start-data --tray          -> korte status voor een taakbalk-icoontje (internet, volume, batterij)
   bugos-start-data --zet <wat> <waarde>  -> snelmenu-knop omzetten
@@ -36,6 +44,7 @@ import functools
 import getpass
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import pwd
@@ -50,10 +59,10 @@ import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
-from datetime import datetime
+from datetime import datetime, timezone
 from itertools import islice
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 # The Qt-free helpers of the quick menu: next to this script in the repository, /usr/lib/bugos/python when installed.
 _HELPERS = Path(__file__).resolve().parent.parent / "lib" / "bugos" / "python"
@@ -61,6 +70,7 @@ sys.path.insert(0, str(_HELPERS) if (_HELPERS / "bugos_quick_tiles.py").exists()
 import bugos_audio_devices as audio  # noqa: E402
 import bugos_brightness as brightness  # noqa: E402
 import bugos_quick_tiles as qt  # noqa: E402
+import bugos_start_search as start_search  # noqa: E402
 from bugos_base import is_damaged, kde_write, nmcli_fields, note_text, visible_name  # noqa: E402
 from bugos_desktop import quarantine_can_start  # noqa: E402
 from bugos_file_kinds import icon_name  # noqa: E402
@@ -115,13 +125,13 @@ CATEGORIE = [
 # (pagina, nl, en, icoon, extra zoekwoorden)
 # Only the pages with an icon or words of their own here: every other page comes from the index (instellingen_apps).
 INSTELLINGEN = [
-    ("wifi", "Wifi en internet", "Wi-Fi and internet", "network-wireless", "wifi wlan internet netwerk wachtwoord network wifi wi-fi wlan internet network wireless password cable ethernet connection"),
+    ("wifi", "Wifi en internet", "Wi-Fi and internet", "network-wireless", "wifi wlan internet netwerk wachtwoord network wifi wi-fi wlan internet network wireless password cable ethernet connection ip address ip-adres mac address dns proxy"),
     ("bluetooth", "Bluetooth", "Bluetooth", "network-bluetooth", "bluetooth koptelefoon muis toetsenbord headphones bluetooth headphones earbuds mouse keyboard phone pair pairing wireless"),
     ("printers", "Printers en scannen", "Printers and scanning", "printer", "printer printen afdrukken scanner scannen print scan printers printing print scanner scanning scan queue test page ink paper"),
     ("geluid", "Geluid", "Sound", "audio-volume-high", "geluid volume luidspreker speaker koptelefoon sound audio sound audio volume speaker speakers headphones hdmi tv mute silent microphone mic microfoon"),
     ("scherm", "Scherm", "Display", "video-display", "scherm beeldscherm helderheid nachtlicht groot grootte display brightness display screen monitor brightness night light night color blue light size bigger smaller scale scaling text"),
     ("energie", "Energie", "Power", "battery", "energie batterij accu slaapstand zuinig snel power battery sleep power battery energy saver performance sleep suspend charging lid screen off"),
-    ("uiterlijk", "Uiterlijk", "Appearance", "preferences-desktop-color", "uiterlijk licht donker thema achtergrond wallpaper taakbalk startmenu snelmenu onlangs gebruikt raster dark light appearance light dark theme dark mode color colour background desktop wallpaper picture taskbar start menu quick menu recently used grid"),
+    ("uiterlijk", "Uiterlijk", "Appearance", "preferences-desktop-color", "uiterlijk licht donker thema achtergrond wallpaper taakbalk startmenu snelmenu onlangs gebruikt raster dark light appearance light dark theme dark mode color colour background desktop wallpaper picture taskbar start menu quick menu recently used grid desktop icons bureaubladpictogrammen"),
     ("meldingen", "Meldingen", "Notifications", "preferences-desktop-notification", "meldingen berichtjes niet storen notifications notifications notification popups do not disturb dnd quiet silent sounds games movies"),
     ("muis", "Muis en touchpad", "Mouse and touchpad", "input-mouse", "dubbelklikken dubbelklik muis touchpad aanwijzer cursor scrollen linkshandig mouse mouse touchpad trackpad pointer cursor speed left-handed left handed scrolling scroll direction natural scrolling tap click double click"),
     ("zien", "Toegankelijkheid", "Accessibility", "preferences-desktop-accessibility", "lettergrootte tekstgrootte vergroten zien grote letters vergrootglas muisaanwijzer toegankelijkheid zoom kleurfilter kleurenblind ondertiteling schermtoetsenbord easier to see accessibility eyes vision big large text letters font size mouse pointer cursor magnifier zoom sticky keys slow keys bounce keys mouse keys screen reader read aloud orca colour filters color blind grayscale invert mono audio live captions on-screen keyboard"),
@@ -132,9 +142,9 @@ INSTELLINGEN = [
     ("programmas", "Standaard-apps", "Default apps", "preferences-desktop-default-applications", "standaardapps standaardprogramma standaard programma browser e-mail openen met default apps default programs apps applications browser web email mail photos music video pdf open with file type"),
     ("spelen", "Gamen en programmeren", "Gaming and coding", "applications-games", "game spel spelen gamen game-modus fps steam ontwikkelaar ontwikkelaarsmodus programmeren code containers lichte stand game mode gaming games fps counter developer developer mode coding programming vscode containers docker light mode old computer"),
     ("updates", "Updates", "Updates", "system-software-update", "updates bijwerken versie terug vorige versie taakbeheer back-up updates update upgrade version roll back rollback previous version task manager backup"),
-    ("over", "Over deze computer", "About this computer", "computer", "opslag schijfruimte computernaam over versie processor geheugen systeem info about about this computer version processor cpu memory ram name computer system info information"),
+    ("over", "Over deze computer", "About this computer", "computer", "opslag schijfruimte computernaam over versie processor geheugen systeem info about about this computer version processor cpu memory ram name computer system info information device manager apparaatbeheer hardware dxdiag winver"),
     # Not in the index: it lists the settings of KDE.
-    ("geavanceerd", "Geavanceerd", "Advanced", "systemsettings", "geavanceerde instellingen alle instellingen kde systeeminstellingen advanced settings all settings kde system settings"),
+    ("geavanceerd", "Geavanceerd", "Advanced", "systemsettings", "geavanceerde instellingen alle instellingen kde systeeminstellingen advanced settings all settings kde system settings registry regedit registereditor group policy gpedit services"),
 ]
 
 
@@ -890,6 +900,40 @@ def favorieten(apps: list[dict], ids: list[str], pins: Iterator) -> list[dict]:
     return uit
 
 
+def folders_file() -> Path:
+    return HOME / ".config/bugos/start-folders"
+
+
+def start_folders(pinned: set[str]) -> list[dict]:
+    """The folders in Pinned: {name, ids} of apps that are pinned. A folder keeps its place in the list, also when what is in it
+    is not installed now, so the number of a folder is the same here and in the file."""
+    try:
+        data = json.loads(folders_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for f in data if isinstance(data, list) else []:
+        if isinstance(f, dict) and isinstance(f.get("ids"), list):
+            out.append({"name": visible_name(str(f.get("name") or ""))[:40], "ids": [i for i in f["ids"] if i in pinned]})
+    return out
+
+
+def save_folders(text: str) -> bool:
+    """The folders as Start has them now (dragged together, renamed, taken apart). An app is in one folder at most."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    out, seen = [], set()
+    for f in data if isinstance(data, list) else []:
+        ids = [i for i in f.get("ids", []) if isinstance(i, str) and (is_pin_path(i) or DESKTOP_ID_VORM.match(i)) and i not in seen] \
+            if isinstance(f, dict) and isinstance(f.get("ids", []), list) else []
+        if len(ids) > 1:
+            seen.update(ids)
+            out.append({"name": str(f.get("name") or "")[:40], "ids": ids})
+    return schrijf_json(folders_file(), out)
+
+
 def zelfde_namen(app_id: str) -> list[str]:
     """De app zelf en zijn andere naam (rpm of Flatpak, zie ZELFDE_APP): Firefox staat vast, welke naam ook."""
     return [app_id] + ZELFDE_APP.get(app_id, [])
@@ -1060,6 +1104,65 @@ def start_actie(pad: str, actie_id: str) -> bool:
     return los_starten(*cmd, app=Path(pad).stem)
 
 
+FLATPAK_APPS = (Path("/var/lib/flatpak/app"), HOME / ".local/share/flatpak/app")
+
+
+def can_sleep() -> bool:
+    """Can this PC sleep, and may it? (Start asks each time it opens: files only, no program.)"""
+    try:
+        states = Path(os.environ.get("BUGOS_POWER_STATE", "/sys/power/state")).read_text().split()
+    except OSError:
+        return False
+    masked = os.path.realpath("/etc/systemd/system/suspend.target") == "/dev/null"
+    return bool({"mem", "freeze", "standby"} & set(states)) and not masked
+
+
+def store_installed(app_id: str) -> bool:
+    """Is this app of the Store on this computer (a Flatpak for everyone or for you, or one from its maker)?"""
+    data = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+    return any(os.path.lexists(folder / app_id) for folder in (*FLATPAK_APPS, data / "bugos/direct"))
+
+
+def recently_added(apps: list[dict], pinned: set[str], days: int = 3) -> list[str]:
+    """Desktop ids of apps you installed in the last days, newest first: Start puts them under Recommended until you have
+    opened them (the shell knows that). The folder of the architecture is made when the app comes, not when it is updated."""
+    out = []
+    for a in apps:
+        if a["id"] in pinned or not APP_ID_VORM.match(a["verwijder"]):
+            continue
+        for folder in FLATPAK_APPS:
+            with contextlib.suppress(OSError):
+                made = os.stat(folder / a["verwijder"] / os.uname().machine).st_mtime
+                if 0 <= time.time() - made < days * 86400:
+                    out.append((made, a["id"]))
+                break
+    return [i for _made, i in sorted(out, reverse=True)]
+
+
+def search_extra(apps: list[dict], sleep: bool) -> list[dict]:
+    """What search in Start finds besides apps, files and settings (bugos_start_search)."""
+    names = start_search.other_names()
+    start_search.add_names(apps, names)
+    ids = {a["id"].lower() for a in apps}
+    catalogue = settings_index_path().with_name("store.json")
+    return start_search.actions(sleep) + start_search.store_apps(
+        catalogue, lambda i: f"{i.lower()}.desktop" in ids or store_installed(i), names)
+
+
+# An address you can type in Start: "youtube.com", "https://example.org/page", "192.168.1.1".
+WEB_ADDRESS = re.compile(r"^(https?://\S+|localhost(:\d+)?(/\S*)?|\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?"
+                         r"|([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(:\d+)?(/\S*)?)$", re.IGNORECASE)
+
+
+def web_url(text: str) -> str:
+    """Where 'Search the web' in Start goes: the address itself, or DuckDuckGo with what you typed."""
+    text = " ".join(text.split())
+    if WEB_ADDRESS.match(text):
+        return text if text.lower().startswith(("http://", "https://")) else ("http://" if text[0].isdigit() or
+                                                                              text.startswith("localhost") else "https://") + text
+    return "https://duckduckgo.com/?q=" + quote(text, safe="")
+
+
 def gegevens() -> dict:
     """Alles voor het startmenu. Per app ook of hij vastgezet is op Start ('vastgezet') en op de taakbalk
     ('op_taakbalk'), zodat het menu van de rechtermuisknop 'Vastmaken' of 'Losmaken' kan zeggen."""
@@ -1075,8 +1178,13 @@ def gegevens() -> dict:
     for a in apps:
         a["vastgezet"] = a["id"] in vast
         a["op_taakbalk"] = bool(taakbalk) and any(n in taakbalk for n in zelfde_namen(a["id"]))
+    sleep = can_sleep()
     return {
+        "extra": search_extra(apps, sleep),   # (before the apps: it gives those their other names)
         "apps": apps + instellingen_apps() + instellingen_los(),
+        "can_sleep": sleep,
+        "added": recently_added(apps, vast),
+        "folders": start_folders(vast),
         "favorieten": favs,
         "kinds": kind_words(),   # words that ask for files (search in Start)
         "recent": recente_bestanden(recent),
@@ -1146,7 +1254,7 @@ def recent_looks() -> Iterator:
         eigen = sorted(e.path for e in os.scandir(HOME / ".var" / "app"))
         silent = not_answering(p for p in eigen if os.path.islink(p))
         lijsten += [Path(p, "data", "recently-used.xbel") for p in eigen if p not in silent]
-    items = set()
+    items: dict[str, tuple[str, int]] = {}   # path -> (last used, how often)
     for xbel in lijsten:
         try:
             bookmarks = list(ET.parse(xbel).getroot().iter("bookmark"))
@@ -1154,10 +1262,61 @@ def recent_looks() -> Iterator:
             continue
         for b in bookmarks:
             url = urlparse(b.get("href", ""))
-            if url.scheme == "file":
-                items.add((b.get("modified") or b.get("visited") or "", str(Path(unquote(url.path)))))
+            if url.scheme != "file":
+                continue
+            path, when = str(Path(unquote(url.path))), b.get("modified") or b.get("visited") or ""
+            times = sum(int(e.get("count", "")) for e in b.iter() if e.tag.endswith("}application") and e.get("count", "").isdigit())
+            before = items.get(path, ("", 0))
+            items[path] = (max(before[0], when), before[1] + times)
+    hidden = hidden_recent()
+    skip = set(favoriet_ids()) | {p for p, when in hidden.items() if p in items and items[p][0] <= when}   # (pinned: already in view)
     mimetypes.init()   # once here, not in every thread that looks
-    return look_in_time([(recent_file, p) for p in dict.fromkeys(p for _, p in sorted(items, reverse=True))])
+    # Sorted by date first: what weighs the same keeps the newest on top.
+    order = sorted((p for p in items if p not in skip), key=lambda p: items[p][0], reverse=True)
+    return look_in_time([(recent_file, p) for p in sorted(order, key=lambda p: recent_weight(*items[p]), reverse=True)])
+
+
+def recent_weight(when: str, times: int) -> float:
+    """How likely you want this file again: used today counts twice as much as yesterday, and a file you open often stays
+    longer than one you looked at once. 0 without a date."""
+    try:
+        age = max(0.0, time.time() - datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp()) / 86400
+    except (ValueError, OverflowError):
+        return 0.0
+    return (1 + min(math.log2(max(1, times)), 5)) / (1 + age)
+
+
+def hidden_file() -> Path:
+    return HOME / ".config/bugos/start-hidden-files"
+
+
+def hidden_recent() -> dict[str, str]:
+    """The files you took off Recommended -> when. One comes back when you open it again after that."""
+    try:
+        data = json.loads(hidden_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def forget_recent(path: str) -> bool:
+    """'Remove from list' on a file under Recommended. Only Start forgets it: the file and the lists of the apps stay."""
+    if not is_pin_path(path):
+        return False
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return schrijf_json(hidden_file(), dict(list((hidden_recent() | {path: now}).items())[-200:]))
+
+
+def pin_order(order: list[str]) -> bool:
+    """The pinned apps in a new order (dragged in Start). `order` has the ones Start shows; one it does not show (an app that
+    is not installed now) keeps its place."""
+    ids = favoriet_ids()
+    names = {n: i for i in ids for n in zelfde_namen(i)}   # (Start may show an app under its other name)
+    moved = list(dict.fromkeys(names[i] for i in order if i in names))
+    slots = [n for n, i in enumerate(ids) if i in moved]
+    for slot, i in zip(slots, moved, strict=True):
+        ids[slot] = i
+    return schrijf_json(favorieten_bestand(), ids)
 
 
 def recente_bestanden(found: Iterator | None = None, max_aantal: int = 8) -> list[dict]:
@@ -2196,20 +2355,48 @@ def main(args: list[str]) -> int:
         los_starten("bugos-files", "--kies", args[1])
         return 0
     if len(args) == 2 and args[0] == "--aan-uit":
+        # Straight to what you chose, like Windows: Plasma's own shutdown first asks the open apps, and one with unsaved
+        # work can stop it. Only `kiezen` (Alt+F4 on the desktop, the power key) shows the screen with every choice.
+        shutdown = ("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown")
         acties = {
-            "uitloggen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptLogout"),
-            "herstarten": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptReboot"),
-            "uitzetten": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptShutDown"),
-            # Alt+F4 on the desktop: every choice at once (Sleep, Restart, Shut down, Sign out).
-            "kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll"),
-            "slot": ("loginctl", "lock-session"),
+            "uitloggen": (*shutdown, "logout"),
+            "herstarten": (*shutdown, "logoutAndReboot"),
+            "uitzetten": (*shutdown, "logoutAndShutdown"),
+            "kiezen": ("org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptAll"),
         }
         if args[1] in acties:
-            cmd = acties[args[1]]
-            if cmd[0] == "qdbus6" and not shutil.which("qdbus6"):
-                cmd = ("gdbus", "call", "--session", "--dest", cmd[1], "--object-path", cmd[2], "--method",
-                       f"org.kde.LogoutPrompt.{cmd[3]}")
-            los_starten(*cmd)
+            dest, path, interface, method = acties[args[1]]
+            los_starten("gdbus", "call", "--session", "--dest", dest, "--object-path", path, "--method",
+                        f"{interface}.{method}")
+        elif args[1] == "slot":
+            los_starten("loginctl", "lock-session")
+        elif args[1] == "slaap":
+            los_starten("systemctl", "suspend")
+        return 0
+    if len(args) == 2 and args[0] == "--store":
+        if APP_ID_VORM.match(args[1]):
+            los_starten("bugos-store", f"appstream://{args[1]}")
+        return 0
+    if len(args) == 2 and args[0] == "--store-search":
+        los_starten("bugos-store", "--zoek", args[1])
+        return 0
+    if len(args) == 2 and args[0] == "--web":
+        los_starten("xdg-open", web_url(args[1]))
+        return 0
+    if args == ["--bin"]:
+        los_starten("bugos-files", "shell:RecycleBinFolder")
+        return 0
+    if len(args) == 2 and args[0] == "--forget":
+        forget_recent(args[1])
+        print(as_json(gegevens()))
+        return 0
+    if len(args) == 2 and args[0] == "--folders":
+        save_folders(args[1])
+        print(as_json(gegevens()))
+        return 0
+    if len(args) >= 2 and args[0] == "--order":
+        pin_order(args[1:])
+        print(as_json(gegevens()))
         return 0
     if args == ["--snel"]:
         print(json.dumps(snel_status()))

@@ -3060,8 +3060,16 @@ startmenu.start.emit("instelling:wifi")
 wacht()
 _bewaard = json.loads(_recent_bestand.read_text()) if _recent_bestand.exists() else None
 klopt(_bewaard == [_ff] and _var(root.property("recentApps")) == [_ff]
-      and [r["apps"][0]["naam"] for r in _var(startmenu.property("belowRows"))] == ["Firefox"],
-      f"Recently used: an app opened from Start comes first (a Settings page does not count) ({_bewaard})")
+      and _var(startmenu.property("belowRows")) == [],
+      f"Recently used: an app opened from Start is kept (a Settings page does not count), and one that is pinned is not "
+      f"shown a second time under Pinned ({_bewaard})")
+_learned = json.loads((TMP / "config" / "bugos" / "start-learned").read_text())
+klopt(_learned["used"].get(_ff, 0) >= 1 and all(k.endswith(".desktop") for k in _learned["used"]),
+      f"search in Start learns which apps you use ({_learned})")
+startmenu.picked.emit("mail", "/usr/share/applications/app1.desktop")
+wacht()
+klopt(_var(startmenu.property("learned"))["picks"] == {"mail": "/usr/share/applications/app1.desktop"},
+      "search in Start: what you opened after typing something is remembered")
 # Not only Start: the taskbar tells the shell when you start a pinned app or a window of an app opens (Takenlijst.qml,
 # appOpened -> rememberLauncher). Only real apps that Start lists count: not a window without a .desktop file Start
 # knows (a dialog, a helper, a NoDisplay app), not a Settings page.
@@ -3095,8 +3103,8 @@ _lijst15 = _var(root.property("recentApps"))
 _verwacht15 = ["/usr/share/applications/app5.desktop"] + [f"/usr/share/applications/app{i}.desktop"
                                                           for i in range(19, 5, -1)]
 klopt(_lijst15 == _verwacht15 and json.loads(_recent_bestand.read_text()) == _verwacht15
-      and len(_var(startmenu.property("belowRows"))) == 15,
-      f"Recently used: at most 15 apps are kept and shown, newest first, each once ({len(_lijst15)})")
+      and [len(r["apps"]) for r in _var(startmenu.property("belowRows"))] == [6, 6],
+      f"Recently used: at most 15 apps are kept, newest first, each once ({len(_lijst15)}), and two full rows of them shown")
 # "Remember the files you opened" off (Settings > Privacy; bugos-start-data: onthoud_recent): the list is cleared at
 # once and nothing is recorded until it is on again.
 root.setProperty("gegevens", dict(GEGEVENS, apps=GEGEVENS["apps"] + _extra, onthoud_recent=False))
@@ -3105,7 +3113,8 @@ _onthoud("applications:app1.desktop")
 startmenu.start.emit(_ff)
 root.setProperty("open", "")
 wacht()
-klopt(_var(root.property("recentApps")) == [] and _recent_bestand.read_text() == "[]",
+klopt(_var(root.property("recentApps")) == [] and _recent_bestand.read_text() == "[]"
+      and (TMP / "config" / "bugos" / "start-learned").read_text() == "{}",
       "Recently used while 'Remember the files you opened' is off: the list is cleared and nothing is recorded")
 root.setProperty("gegevens", GEGEVENS)
 wacht()
@@ -3172,9 +3181,9 @@ roep(root, "sluitAlles")
 roep(root, "toon", "start", None)
 wacht()
 klopt(_var(root.property("recentApps")) == [_chrome_eigen, _ff]
-      and [r["apps"][0]["naam"] for r in _var(startmenu.property("belowRows"))] == ["Google Chrome", "Firefox"],
+      and [a["naam"] for r in _var(startmenu.property("belowRows")) for a in r["apps"]] == ["Google Chrome"],
       f"Recently used: Start reads the saved list when it opens, and finds Chrome by its desktop id "
-      f"({[r['apps'][0]['naam'] for r in _var(startmenu.property('belowRows'))]})")
+      f"({[a['naam'] for r in _var(startmenu.property('belowRows')) for a in r['apps']]})")
 roep(root, "sluitAlles")
 opdracht.gegevens = None
 root.setProperty("gegevens", GEGEVENS)
@@ -4028,7 +4037,7 @@ wacht()
 klopt(not _start_f4.isVisible() and root.property("open") == "" and _bb_f4.isVisible() and _pn_f4.isVisible()
       and not opdracht.uitgevoerd, "Alt+F4 in the start menu: the menu closes, nothing else")
 _start_data_f4 = (ROOT / "system_files/usr/bin/bugos-start-data").read_text()
-klopt('"kiezen": ("qdbus6", "org.kde.LogoutPrompt", "/LogoutPrompt", "promptAll")' in _start_data_f4,
+klopt('"kiezen": ("org.kde.LogoutPrompt", "/LogoutPrompt", "org.kde.LogoutPrompt", "promptAll")' in _start_data_f4,
       "bugos-start-data --aan-uit kiezen: Plasma's shut-down screen with every choice")
 
 # A monitor with a notification on it goes away (the dock, a TV that goes off): KWin closes the window of the cards. It has

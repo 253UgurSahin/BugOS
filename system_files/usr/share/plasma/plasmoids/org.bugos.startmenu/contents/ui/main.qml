@@ -46,7 +46,7 @@ PlasmoidItem {
     signal filesFound(var answer)   // of the search in Start (StartMenu.findFiles)
     function voerUit(cmd) { opdracht.connectSource(cmd) }
     function geeftGegevens(bron) {
-        return bron === "bugos-start-data" || /^bugos-start-data --(vastzetten|losmaken|taakbalk) /.test(bron)
+        return bron === "bugos-start-data" || /^bugos-start-data --(vastzetten|losmaken|taakbalk|forget|order|folders) /.test(bron)
     }
     function aanhalen(tekst) { return "'" + String(tekst).replace(/'/g, "'\\''") + "'" }
 
@@ -228,6 +228,14 @@ PlasmoidItem {
         onTaakbalk: (id, aan) => root.voerUit("bugos-start-data --taakbalk " + (aan ? "vastmaken " : "losmaken ") + root.aanhalen(id))
         onVerwijderApp: flatpak => root.voerUit("bugos-start-data --verwijder " + root.aanhalen(flatpak))
         onQuarantaine: pad => root.voerUit("bugos-start-data --quarantaine " + root.aanhalen(pad))
+        onOpenStore: appId => root.voerUit("bugos-start-data --store " + root.aanhalen(appId))
+        onSearchStore: text => root.voerUit("bugos-start-data --store-search " + root.aanhalen(text))
+        onSearchWeb: text => root.voerUit("bugos-start-data --web " + root.aanhalen(text))
+        onOpenBin: root.voerUit("bugos-start-data --bin")
+        onOpenCalendar: root.voerUit("bugos-start-data --start instelling:tijd")   // (Plasma's own calendar is not ours to open)
+        onForgetFile: path => root.voerUit("bugos-start-data --forget " + root.aanhalen(path))
+        onPinOrder: ids => root.voerUit("bugos-start-data --order " + ids.map(root.aanhalen).join(" "))
+        onSaveFolders: folders => root.voerUit("bugos-start-data --folders " + root.aanhalen(JSON.stringify(folders)))
         onSluiten: root.expanded = false
         Connections {
             target: root

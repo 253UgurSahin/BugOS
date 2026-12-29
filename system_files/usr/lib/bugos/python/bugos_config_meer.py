@@ -338,8 +338,10 @@ def _schil_bestand(naam: str, tekst: str) -> bool:
 
 
 def _vergeet_recente_apps() -> bool:
-    """Empty Recently used in Start (bugos-shell keeps it in ~/.config/bugos/start-recent-apps and re-reads it)."""
-    return _schil_bestand("start-recent-apps", "[]")
+    """Empty Recently used in Start, and what its search learned (bugos-shell keeps them in ~/.config/bugos/start-recent-apps
+    and start-learned, and re-reads them)."""
+    ok = _schil_bestand("start-learned", "{}")
+    return _schil_bestand("start-recent-apps", "[]") and ok
 
 
 def _forget_in_apps() -> bool:

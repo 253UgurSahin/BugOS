@@ -234,6 +234,7 @@ Houder {
         kiesAchtergrond()
         leesTaakbalkStijl()
         readRecentApps()
+        readLearned()
         readStartMenu()   // after the list: a list left from before "Recently used" was switched off is cleared
     }
     // Every choice of the taskbar with its values; the first is the default (the same as TAAKBALK_KEUZES in
@@ -313,7 +314,7 @@ Houder {
             instellingen.bewaar("start-recent-apps", "[]")
         }
     }
-    onRememberRecentChanged: forgetRecentAppsIfOff()
+    onRememberRecentChanged: { forgetRecentAppsIfOff(); if (!rememberRecent) forgetLearned() }
     function readRecentApps() {
         let list = []
         try {
@@ -330,6 +331,8 @@ Houder {
     // (.desktop files), never a page of Settings or a file, and nothing at all unless Start shows "Recently used" and
     // remembering is on.
     function rememberStarted(pad) {
+        if (typeof pad === "string" && pad.endsWith(".desktop") && pad.indexOf("/") === 0)
+            learn(pad)
         if (startMenuStyle.below_pinned !== "recent" || !rememberRecent || typeof pad !== "string"
                 || !pad.endsWith(".desktop") || pad.indexOf("/") !== 0)
             return
@@ -345,6 +348,49 @@ Houder {
         recentApps = list
         instellingen.bewaar("start-recent-apps", JSON.stringify(list))
     }
+    // What search in Start learns (startLearned, ~/.config/bugos/start-learned): how often you start an app, and what you opened
+    // after typing something. Only on this computer, only while remembering is on, and emptied with Recently used.
+    // { used: { path: times }, picks: { typed: path } }.
+    property var startLearned: ({ used: {}, picks: {} })
+    readonly property int learnedMax: 200
+    function readLearned() {
+        let l = null
+        try {
+            const text = instellingen.lees("start-learned")
+            l = text !== "" ? JSON.parse(text) : null
+        } catch (e) {
+            console.warn("BugOS shell: start-learned unreadable", e)
+        }
+        const map = m => m && typeof m === "object" && !Array.isArray(m) ? m : {}
+        startLearned = { used: map(l && l.used), picks: map(l && l.picks) }
+    }
+    function learn(pad, typed) {
+        if (!rememberRecent || typeof pad !== "string" || pad === "")
+            return
+        const used = Object.assign({}, startLearned.used), picks = Object.assign({}, startLearned.picks)
+        if (typed) {
+            delete picks[typed]   // (the newest is last)
+            picks[typed] = pad
+        } else {
+            used[pad] = (Number(used[pad]) || 0) + 1
+        }
+        // The least used apps and the oldest searches make room. Halving everything now and then lets an old favourite go.
+        const top = Object.keys(used).sort((a, b) => used[b] - used[a]).slice(0, learnedMax)
+        const halve = top.length > 0 && used[top[0]] > 500
+        const last = Object.keys(picks).slice(-learnedMax)
+        const kept = { used: {}, picks: {} }
+        top.forEach(k => { kept.used[k] = halve ? Math.ceil(used[k] / 2) : used[k] })
+        last.forEach(k => { kept.picks[k] = picks[k] })
+        startLearned = kept
+        instellingen.bewaar("start-learned", JSON.stringify(startLearned))
+    }
+    function forgetLearned() {
+        if (Object.keys(startLearned.used).length + Object.keys(startLearned.picks).length === 0)
+            return
+        startLearned = { used: {}, picks: {} }
+        instellingen.bewaar("start-learned", "{}")
+    }
+
     // An app was used from the taskbar: a pinned app clicked, or a window of an app opened (Takenlijst.qml,
     // appOpened). launcher: 'applications:<id>.desktop'. Only a real app counts, one that Start lists itself
     // (appWithId: installed, not NoDisplay or Hidden, no Settings page); a window KWin cannot match to such a .desktop
@@ -394,6 +440,8 @@ Houder {
                 root.readStartMenu()
             else if (naam === "start-recent-apps")
                 root.readRecentApps()
+            else if (naam === "start-learned")
+                root.readLearned()
             else if (naam === "contrast")
                 root.contrast = root.leesContrast()
             else if (naam === "remember-recent")
@@ -727,6 +775,7 @@ Houder {
             { tekst: tr("Probleemoplossing", "Troubleshoot"), icoon: "bugos-help", doe: () => startApp("bugos-help.desktop") },
             { scheiding: true },
             { tekst: tr("Vergrendelen", "Lock"), icoon: "system-lock-screen", doe: () => startData(["--aan-uit", "slot"]) },
+            ...(gegevens.can_sleep ? [{ tekst: tr("Slaapstand", "Sleep"), icoon: "system-suspend", doe: () => startData(["--aan-uit", "slaap"]) }] : []),
             { tekst: tr("Afmelden", "Sign out"), icoon: "system-log-out", doe: () => startData(["--aan-uit", "uitloggen"]) },
             { tekst: tr("Opnieuw opstarten", "Restart"), icoon: "system-reboot", doe: () => startData(["--aan-uit", "herstarten"]) },
             { tekst: tr("Uitzetten", "Shut down"), icoon: "system-shutdown", doe: () => startData(["--aan-uit", "uitzetten"]) }
@@ -1015,6 +1064,7 @@ Houder {
             belowPinned: root.startMenuStyle.below_pinned
             allAppsView: root.startMenuStyle.all_apps_view
             recentApps: root.recentApps
+            learned: root.startLearned
             radius: 12
             border.color: root.o.rand
             onStart: pad => { root.rememberStarted(pad); root.openData(["--start", pad]); root.sluitAlles() }
@@ -1027,6 +1077,15 @@ Houder {
             onTaakbalk: (id, aan) => root.zetVast("applications:" + id, aan)
             onVerwijderApp: flatpak => root.openData(["--verwijder", flatpak])
             onQuarantaine: pad => root.openData(["--quarantaine", pad])
+            onPicked: (text, pad) => root.learn(pad, text)
+            onOpenStore: appId => root.openData(["--store", appId])
+            onSearchStore: text => root.openData(["--store-search", text])
+            onSearchWeb: text => root.openData(["--web", text])
+            onOpenBin: root.openData(["--bin"])
+            onOpenCalendar: root.toon("kalender", root.menuScherm)
+            onForgetFile: path => root.startData(["--forget", path], "gegevens")
+            onPinOrder: ids => root.startData(["--order"].concat(ids), "gegevens")
+            onSaveFolders: folders => root.startData(["--folders", JSON.stringify(folders)], "gegevens")
             onSluiten: root.sluitAlles()
         }
         Shortcut { sequence: "Escape"; onActivated: root.sluitAlles() }

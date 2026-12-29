@@ -5,7 +5,7 @@
 // same scrolling page: the apps you used last (the default), "All apps" from A
 // to Z under letter headers (or as a grid), or nothing (belowPinned /
 // allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
-// you, Lock, and one power button with a small menu (Sign out, Restart, Shut down).
+// you, Lock, and one power button with a small menu (Sleep, Sign out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
 // getest kan worden. main.qml koppelt het aan de taakbalk.
@@ -34,7 +34,10 @@ Rectangle {
     // whose window opened. bugos-shell keeps this list, and only while "recent" is chosen.
     property var recentApps: []
     // How many of them "Recently used" shows at most.
-    readonly property int recentAppsShown: 15
+    readonly property int recentAppsShown: 2 * columns
+    // What you use most and what you picked in search, kept by bugos-shell (Shell.qml, startLearned) while remembering is on:
+    // { used: { path of an app: how often }, picks: { what you typed: what you opened } }.
+    property var learned: ({ used: {}, picks: {} })
     // "Remember the files you opened" (Settings > Privacy, kdeglobals [RecentDocuments] UseRecent, which
     // bugos-start-data reports as onthoud_recent): off, and "Recently used" shows no apps either.
     readonly property bool rememberRecent: gegevens.onthoud_recent !== false
@@ -69,6 +72,15 @@ Rectangle {
     signal taakbalk(string id, bool aan)         // Vastmaken aan taakbalk (aan) of Losmaken van taakbalk
     signal verwijderApp(string flatpak)          // de Winkel openen op die app (daar staat 'Verwijderen')
     signal quarantaine(string pad)               // de app openen in quarantaine (bugos-quarantaine)
+    signal picked(string text, string pad)       // you opened this from search, after typing this
+    signal openStore(string appId)               // the Store, on an app you do not have yet
+    signal searchStore(string text)
+    signal searchWeb(string text)                // look it up in the browser, or go to the address you typed
+    signal openBin()                             // the recycle bin, in Files
+    signal openCalendar()
+    signal forgetFile(string path)               // take a file off Recommended
+    signal pinOrder(var ids)                     // the pinned apps in a new order
+    signal saveFolders(var folders)              // the folders among them: [{ name, ids }]
 
     // Huisstijl
     readonly property bool donker: palette.window.hslLightness < 0.5
@@ -87,7 +99,8 @@ Rectangle {
     readonly property string shownBelow: allAppsOpened ? "all"
         : (["all", "recent", "none"].indexOf(belowPinned) >= 0 ? belowPinned : "recent")
     // All apps as a grid: each row of the list below Pinned holds up to 'columns' apps (A to Z, no letter headers).
-    readonly property bool gridRows: shownBelow === "all" && allAppsView === "grid"
+    // Recently used is always a grid.
+    readonly property bool gridRows: shownBelow === "recent" || shownBelow === "all" && allAppsView === "grid"
     // Pinned and the grid: 6 in a row, like Windows 11, and fewer when the screen is too narrow for that.
     readonly property int columns: Math.max(1, Math.min(6, Math.floor((implicitWidth - 36) / 96)))
     // The rows below Pinned (the model of the start page): { apps: [one app, or up to 'columns' in the grid], letter }.
@@ -121,14 +134,40 @@ Rectangle {
         const naam = zoeksleutel(a.naam).replace(/-/g, "")   // "Wi-Fi" telt als "wifi"
         const typed = zoekTekst.replace(/-/g, ""), words = woorden.map(w => w.replace(/-/g, ""))
         const parts = naam.split(/[\s()]+/)
-        const place = naam.indexOf(typed) === 0 ? 0
+        let place = naam.indexOf(typed) === 0 ? 0
             : words.every(w => parts.some(d => d.indexOf(w) === 0)) ? 1
             : naam.indexOf(words[0]) >= 0 ? 2 : 3
-        if (a.soort !== "instelling")
-            return place * 7 + (naam === typed ? 0 : 2) + (String(a.id || "").indexOf("bugos-") === 0 ? 0 : 1)
+        let exact = naam === typed
+        // Its other names: "word" is Writer, "paint" the paint program you have (bugos_start_search.py).
+        for (const other of a.names || []) {
+            if (other === typed) {
+                place = 0
+                exact = exact || a.soort === "actie"
+            } else if (other.indexOf(typed) === 0) {
+                place = Math.min(place, 1)
+            }
+        }
+        if (place === 3) {   // only a search word: one that starts like this is a better one than one with it in the middle
+            const key = " " + String(a.zoek || "").replace(/[^a-z0-9\u0080-\uffff]+/g, " ")
+            place = words.every(w => key.indexOf(" " + w) >= 0) ? 3 : 4
+        }
+        if (a.soort === "actie")
+            return place * 7 + (exact ? 0 : 3)
+        if (a.soort === "winkel")
+            return place * 7 + (exact ? 4 : 6)
+        if (a.soort !== "instelling")   // the more you use an app, the higher it is among what fits as well
+            return place * 7 + (exact ? 0 : 2 + (String(a.id || "").indexOf("bugos-") === 0 ? 0 : 1) - Math.min(1.9, 0.4 * Math.log2(1 + (learned.used[a.pad] || 0))))
         if (String(a.pad || "").indexOf("#") < 0)
             return place * 7 + 4
         return (place === 0 && words.length === 1 ? 1 : place) * 7 + (place === 0 ? 5 : 6)
+    }
+    // What you opened before after typing this (or after typing more than this): that is what you mean now too.
+    function pickedBefore() {
+        const picks = learned.picks || {}
+        if (picks[zoekTekst])
+            return picks[zoekTekst]
+        const longer = Object.keys(picks).filter(t => t.indexOf(zoekTekst) === 0)
+        return longer.length > 0 ? picks[longer[longer.length - 1]] : ""   // (the newest is last)
     }
     // The apps and pages of Settings that fit, with how well (score(); below 21: by name, not only by a search word).
     function matches() {
@@ -136,8 +175,11 @@ Rectangle {
             return []
         const woorden = zoekTekst.split(/\s+/)
         const key = a => a.zoek || zoeksleutel(a.naam)
-        const pick = fits => gegevens.apps.filter(fits).map((a, i) => ({ a: a, s: score(a, woorden), i: i }))
-            .sort((x, y) => x.s - y.s || x.i - y.i)
+        const before = pickedBefore()
+        // An app you do not have only counts from three letters on, else every letter fills the list with the Store.
+        const all = gegevens.apps.concat((gegevens.extra || []).filter(a => a.soort !== "winkel" || zoekTekst.length > 2))
+        const pick = fits => withoutDoubles(all.filter(fits).map((a, i) => ({ a: a, s: a.pad === before ? -1 : score(a, woorden), i: i }))
+            .sort((x, y) => x.s - y.s || x.i - y.i))
         const found = pick(a => woorden.every(w => key(a).indexOf(w) >= 0))
         if (found.length > 0 || !woorden.some(w => w.length > 3))
             return found
@@ -146,6 +188,76 @@ Rectangle {
         return pick(a => nearly.every(w => w.test(key(a))))
     }
     function gevonden() { return matches().map(x => x.a) }
+    // A single setting that is called what its page is called ("Wi-Fi" on "Wi-Fi and internet") says the same twice.
+    function withoutDoubles(found) {
+        const words = a => zoeksleutel(a.naam).replace(/-/g, "").split(/[^a-z0-9\u0080-\uffff]+/)
+        const pages = {}
+        for (const x of found)
+            if (x.a.soort === "instelling" && String(x.a.pad).indexOf("#") < 0)
+                pages[x.a.pad] = words(x.a)
+        return found.filter(x => {
+            const page = pages[String(x.a.pad).split("#")[0]]
+            return x.a.soort !== "instelling" || String(x.a.pad).indexOf("#") < 0 || !page || !words(x.a).every(w => page.indexOf(w) >= 0)
+        })
+    }
+    // A sum: "12*7", "(3 + 4) / 2", "15% van 80" is not one. The answer as text in your notation, or "" when it is no sum.
+    function sum(text) {
+        const t = String(text).replace(/\s+/g, "").replace(/=$/, "").replace(/[x×]/gi, "*").replace(/[÷:]/g, "/").replace(/−/g, "-")
+        if (!/^[-+(]*[\d.,]+[)%]*([-+*\/^][-+(]*[\d.,]+[)%]*)+$/.test(t) && !/^\(.*\)$/.test(t))
+            return ""
+        // A date, a phone number or a version is not a sum: 06-12345678, 12-08-2026.
+        if (/^\d+(-\d+)+$/.test(t) && !/\s/.test(text) && (t.split("-").length > 2 || t.charAt(0) === "0"))
+            return ""
+        let i = 0
+        const number = () => {
+            const m = /^\d*[.,]?\d+|^\d+[.,]?/.exec(t.slice(i))
+            if (!m)
+                throw "no number"
+            i += m[0].length
+            return Number(m[0].replace(",", "."))
+        }
+        const factor = () => {
+            if (t[i] === "-") { i++; return -factor() }
+            if (t[i] === "+") { i++; return factor() }
+            let v
+            if (t[i] === "(") {
+                i++
+                v = terms()
+                if (t[i++] !== ")")
+                    throw "no )"
+            } else {
+                v = number()
+            }
+            while (t[i] === "%") { i++; v /= 100 }
+            if (t[i] === "^") { i++; v = Math.pow(v, factor()) }
+            return v
+        }
+        const product = () => {
+            let v = factor()
+            while (t[i] === "*" || t[i] === "/")
+                v = t[i++] === "*" ? v * factor() : v / factor()
+            return v
+        }
+        const terms = () => {
+            let v = product()
+            while (t[i] === "+" || t[i] === "-")
+                v = t[i++] === "+" ? v + product() : v - product()
+            return v
+        }
+        try {
+            const v = terms()
+            if (i !== t.length || !isFinite(v))
+                return ""
+            const out = String(Number(v.toPrecision(12)))
+            return nederlands ? out.replace(".", ",") : out
+        } catch (e) {
+            return ""
+        }
+    }
+    // An address of a website, that opens as it is (the same rule as WEB_ADDRESS of bugos-start-data).
+    function isAddress(text) {
+        return /^(https?:\/\/\S+|(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/\S*)?|([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(:\d+)?(\/\S*)?)$/i.test(text)
+    }
     // A word with one letter wrong, missing, too many or swapped, at the start of a word. Short words must be right.
     // The same rule as one_mistake() in bugos_find_files.py.
     function oneMistake(word) {
@@ -206,24 +318,47 @@ Rectangle {
     function searchRows() {
         const found = matches()
         const files = foundFiles.text === typed && typed.length > 1 ? foundFiles.files : []
-        const setting = x => x.a.soort === "instelling"
+        const setting = x => x.a.soort === "instelling", store = x => x.a.soort === "winkel"
         const byName = found.some(x => x.s < 21)
         const filesFirst = files.length > 0 && filesLead(found)
-        const best = filesFirst ? files[0] : found.length > 0 ? found[0].a : files[0]
-        if (!best)
-            return []
+        const answer = sum(typed)
+        const address = isAddress(typed)
+        const web = { soort: "web", pad: typed, naam: address ? tr("Openen in je browser", "Open in your browser")
+                                                              : tr("Zoeken op internet", "Search the web"), uitleg: typed, icoon: "internet-web-browser" }
+        const best = answer !== "" ? { soort: "som", pad: answer, naam: answer, icoon: "bugos-rekenmachine",
+                                       uitleg: tr("Enter kopieert het antwoord", "Press Enter to copy the answer") }
+            : address ? web : filesFirst ? files[0] : found.length > 0 ? found[0].a : files[0]
+        // Always a way on: what is not here can be in the Store or on the web.
+        const further = typed.length < 2 || answer !== "" ? [] : [
+            ...(found.some(x => x.s < 21 && !setting(x)) || address ? []
+                : [{ soort: "winkelzoek", pad: typed, naam: tr("Zoeken in de Winkel", "Search the Store"), uitleg: typed, icoon: "bugos-store" }]),
+            web].filter(a => a !== best).map(a => ({ app: a, heading: tr("Verder zoeken", "Search further") }))
+        if (!best)   // nothing here at all: the web first, that is what Enter does then
+            return further.reverse()
         const shown = byName || filesFirst ? found.filter(x => x.s < 21) : found
-        const apps = [tr("Apps", "Apps"), shown.filter(x => !setting(x)).map(x => x.a)]
+        const apps = [tr("Apps", "Apps"), shown.filter(x => !setting(x) && !store(x)).map(x => x.a)]
         const own = [tr("Bestanden en mappen", "Files and folders"), files]
         const settings = [tr("Instellingen", "Settings"), shown.filter(setting).map(x => x.a)]
-        const rows = [{ app: best, heading: tr("Beste resultaat", "Best match") }], more = []
-        for (const [heading, group] of filesFirst ? [own, apps, settings] : [apps, own, settings]) {
-            const rest = group.filter(a => a !== best)
-            rest.slice(0, perHeading).forEach(a => rows.push({ app: a, heading: heading }))
-            more.push(...rest.slice(perHeading))
+        const inStore = [tr("In de Winkel", "In the Store"), shown.filter(store).map(x => x.a)]
+        const rows = [{ app: best, heading: answer !== "" ? tr("Antwoord", "Answer") : tr("Beste resultaat", "Best match") }], more = []
+        for (const [heading, group] of [...(filesFirst ? [own, apps, settings] : [apps, own, settings]), inStore]) {
+            const rest = group.filter(a => a !== best), most = group === inStore[1] ? 3 : perHeading
+            rest.slice(0, most).forEach(a => rows.push({ app: a, heading: heading }))
+            if (most === perHeading)
+                more.push(...rest.slice(most))
         }
-        more.push(...found.filter(x => shown.indexOf(x) < 0).map(x => x.a))
-        return rows.concat(more.map(a => ({ app: a, heading: tr("Meer resultaten", "More results") })))
+        // What only has your word somewhere in its search words: not when something is called that, or it hides the rest.
+        more.push(...found.filter(x => shown.indexOf(x) < 0 && x.s < 28 && !store(x)).slice(0, perHeading).map(x => x.a))
+        return rows.concat(more.map(a => ({ app: a, heading: tr("Meer resultaten", "More results") })), further)
+    }
+    // Recommended: an app you just installed and did not open yet, then the files you use most and last.
+    readonly property var recommended: {
+        const used = p => recentApps.indexOf(p) >= 0 || (learned.used || {})[p] > 0
+        const added = (gegevens.added || []).map(id => gegevens.apps.find(a => a.id === id)).filter(a => a && !used(a.pad))
+            .slice(0, 2).map(a => ({ naam: a.naam, map: tr("Net geïnstalleerd", "Recently added"), icoon: a.icoon, app: a }))
+        const files = gegevens.recent.map(f => ({ naam: f.naam, map: f.map, icoon: f.icoon, app: {
+            id: f.pad, pad: f.pad, naam: f.naam, icoon: f.icoon, soort: "bestand", gevonden: true, recent: true } }))
+        return added.concat(files).slice(0, 6)
     }
     // The letter header an app goes under in All apps: 'É' and 'é' under E (the same key as search), digits and
     // signs under '#', a script without capitals (Chinese, Japanese) under its own first sign.
@@ -253,16 +388,23 @@ Rectangle {
             const id = String(pad).substring(String(pad).lastIndexOf("/") + 1)
             const a = gegevens.apps.find(x => x.pad === pad && x.soort !== "instelling")
                 || gegevens.apps.find(x => x.id === id && x.soort !== "instelling")
-            if (a && out.indexOf(a) < 0)
+            if (a && out.indexOf(a) < 0 && !gegevens.favorieten.some(f => f.id === a.id))
                 out.push(a)
             if (out.length >= recentAppsShown)
                 break
         }
         return out
     }
+    // An app that is pinned is in view already, right above: Recently used is for the others.
+    function rowsOf(apps) {
+        const rows = []
+        for (let i = 0; i < apps.length; i += columns)
+            rows.push({ apps: apps.slice(i, i + columns), letter: "" })
+        return rows
+    }
     function rowsBelow() {
         if (shownBelow === "recent")
-            return recentAppList().map(a => ({ apps: [a], letter: "" }))
+            return rowsOf(recentAppList())
         if (shownBelow !== "all")
             return []
         const lijst = alleAppsLijst()
@@ -270,10 +412,7 @@ Rectangle {
             return lijst.map(x => ({ apps: [x.app], letter: x.letter }))
         // The grid is dense, like Windows 11: no letter headers (a letter with one app would leave a row nearly
         // empty), just A to Z in rows of 'columns'.
-        const rows = []
-        for (let i = 0; i < lijst.length; i += columns)
-            rows.push({ apps: lijst.slice(i, i + columns).map(x => x.app), letter: "" })
-        return rows
+        return rowsOf(lijst.map(x => x.app))
     }
     function rowLength(i) {
         const r = belowRows[i]
@@ -439,12 +578,11 @@ Rectangle {
     function openEerste() {
         const rows = searchRows()
         // A file can be what you mean, and those come a moment later.
-        if (!filesKnown && filesLead(matches())) {
+        if (!filesKnown && !(rows[0] && rows[0].app.soort === "som") && !isAddress(typed) && filesLead(matches())) {
             openWhenFound = true
             askFiles()
         } else if (rows.length > 0) {
-            openApp(rows[0].app)
-            sluiten()
+            openFound(rows[0].app)
         }
     }
     // ------------------------------------------- menu van de rechtermuisknop ---
@@ -470,27 +608,57 @@ Rectangle {
     function isPadPin(app) { return !!app && (app.soort === "map" || app.soort === "bestand") }
     function openApp(app) {
         if (isPadPin(app)) openBestand(app.pad)
+        else if (app.soort === "groep") folderPopup.show(app)
+        else if (app.soort === "actie") doAction(app.pad)
+        else if (app.soort === "winkel") openStore(app.pad)
+        else if (app.soort === "winkelzoek") searchStore(app.pad)
+        else if (app.soort === "web") searchWeb(app.pad)
+        else if (app.soort === "som") { copyBox.text = app.pad; copyBox.selectAll(); copyBox.copy() }
         else start(app.pad)
     }
+    function doAction(what) {
+        if (what === "bin") openBin()
+        else if (what === "calendar") openCalendar()
+        else if (what.indexOf("power:") === 0) aanUit(what.slice(6))
+    }
+    // Opened from search: next time it comes first for what you typed.
+    function openFound(app) {
+        if (["web", "winkelzoek", "som"].indexOf(app.soort) < 0)
+            picked(zoekTekst, app.pad)
+        openApp(app)
+        // (the calendar opens in the place of Start; closing after that would close it again)
+        if (app.pad !== "calendar")
+            sluiten()
+    }
+    TextEdit { id: copyBox; visible: false }   // puts the answer of a sum on the clipboard
 
     // Wat er in het menu staat, voor deze app. Apart van toonAppMenu, zodat de test het kan nagaan.
     function appMenuVoor(app) {
-        const regels = [{ soort: "open", tekst: tr("Openen", "Open"), icoon: app.icoon || "" }]
+        const regels = [{ soort: "open", tekst: app.soort === "som" ? tr("Kopiëren", "Copy") : tr("Openen", "Open"),
+                          icoon: app.soort === "som" ? "edit-copy" : app.icoon || "" }]
+        if (app.soort === "groep") {
+            regels.push({ soort: "ungroup", tekst: tr("Map opheffen", "Ungroup"), icoon: "folder", lijn: true })
+            return regels
+        }
         // A file or folder that search found, and a pinned one: open it or (un)pin it; it has no actions, taskbar or uninstall.
         if (app.gevonden) {
             const pinned = gegevens.favorieten.some(f => f.id === app.id)
             regels.push({ soort: "folder", tekst: tr("Tonen in map", "Show in folder"), icoon: "folder-open" })
             regels.push({ soort: "start", tekst: pinned ? tr("Losmaken van Start", "Unpin from Start") : tr("Vastmaken aan Start", "Pin to Start"),
                           icoon: pinned ? "window-unpin" : "window-pin", lijn: true })
+            if (app.recent)
+                regels.push({ soort: "forget", tekst: tr("Uit deze lijst halen", "Remove from list"), icoon: "edit-clear-history" })
             return regels
         }
         if (isPadPin(app)) {
+            regels.push({ soort: "folder", tekst: tr("Tonen in map", "Show in folder"), icoon: "folder-open" })
+            regels.push(...placeLines(app))
             regels.push({ soort: "start", tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", lijn: true })
             return regels
         }
         // Een pagina van Instellingen (in de zoekresultaten) kun je alleen openen: hij staat niet in 'Alle apps'
         // en kan niet op Start of de taakbalk.
-        if (app.soort === "instelling")
+        if (["instelling", "actie", "winkel", "winkelzoek", "web", "som"].indexOf(app.soort) >= 0)
             return regels
         // Eerst veilig proberen: in quarantaine kan de app niet bij je bestanden (niet voor BugOS zelf).
         if (app.quarantaine)
@@ -502,6 +670,7 @@ Rectangle {
         for (let i = 0; i < acties.length; i++)
             regels.push({ soort: "actie", tekst: acties[i].naam, icoon: acties[i].icoon || app.icoon || "", id: acties[i].id,
                           lijn: i === 0 })
+        regels.push(...placeLines(app))
         regels.push(app.vastgezet
             ? { soort: "start", tekst: tr("Losmaken van Start", "Unpin from Start"), icoon: "window-unpin", lijn: true }
             : { soort: "start", tekst: tr("Vastmaken aan Start", "Pin to Start"), icoon: "window-pin", lijn: true })
@@ -514,6 +683,82 @@ Rectangle {
         if (app.verwijder)
             regels.push({ soort: "verwijder", tekst: tr("Verwijderen", "Uninstall"), icoon: "edit-delete", lijn: true })
         return regels
+    }
+
+    // For a pinned app: to the front, and out of the folder it is in (dragging does the same).
+    function placeLines(app) {
+        const place = gegevens.favorieten.findIndex(f => f.id === app.id)
+        const lines = []
+        if (place > 0)
+            lines.push({ soort: "front", tekst: tr("Vooraan zetten", "Move to front"), icoon: "go-first", lijn: true })
+        if (place >= 0 && folders.some(f => f.ids.indexOf(app.id) >= 0))
+            lines.push({ soort: "leaveFolder", tekst: tr("Uit de map halen", "Remove from folder"), icoon: "folder", lijn: lines.length === 0 })
+        return lines
+    }
+
+    // --------------------------------------------- the order of Pinned, and folders in it ---
+    // Drag a tile between two others to move it, or onto another one to put them in a folder. bugos-start-data keeps both: the
+    // order in the list of pinned apps itself, the folders next to it ({ name, ids }; one with a single app left is no folder).
+    readonly property var folders: gegevens.folders || []
+    readonly property var pinnedTiles: {
+        const out = [], seen = {}
+        for (const app of gegevens.favorieten) {
+            const i = folders.findIndex(f => f.ids.indexOf(app.id) >= 0)
+            const apps = i < 0 ? [] : gegevens.favorieten.filter(f => folders[i].ids.indexOf(f.id) >= 0)
+            if (apps.length < 2)
+                out.push(app)
+            else if (!seen[i])
+                seen[i] = out.push({ soort: "groep", id: "folder-" + i, folder: i, naam: folders[i].name || tr("Map", "Folder"), apps: apps, icoon: "folder" })
+        }
+        return out
+    }
+    property int dragged: -1                         // the tile you drag, in pinnedTiles
+    property var dropAt: ({ index: -1, into: false })   // where it goes: before this tile, or into it
+    // What is under the pointer at p (in the grid of Pinned): the middle of a tile means into it, the sides beside it.
+    function dropPlace(p) {
+        const rep = begin.headerItem.pinned
+        for (let i = 0; i < rep.count; i++) {
+            const t = rep.itemAt(i)
+            if (!t || p.x < t.x - 2 || p.x > t.x + t.width + 2 || p.y < t.y || p.y > t.y + t.height)
+                continue
+            if (i === dragged)
+                return { index: -1, into: false }
+            const part = (p.x - t.x) / t.width
+            if (part > 0.28 && part < 0.72 && pinnedTiles[dragged] && pinnedTiles[dragged].soort !== "groep")
+                return { index: i, into: true }
+            return { index: part >= 0.5 ? i + 1 : i, into: false }
+        }
+        const last = rep.itemAt(rep.count - 1)
+        return { index: last && p.y >= last.y && p.x > last.x ? rep.count : -1, into: false }
+    }
+    function idsOf(tile) { return tile.soort === "groep" ? tile.apps.map(a => a.id) : [tile.id] }
+    function movePinned(from, to) {   // to: the tile it comes in front of; the length of the list = the end
+        const tiles = pinnedTiles.slice()
+        const moved = tiles.splice(from, 1)[0]
+        if (!moved)
+            return
+        tiles.splice(to > from ? to - 1 : to, 0, moved)
+        const ids = tiles.reduce((all, t) => all.concat(idsOf(t)), [])
+        if (ids.join("\n") !== pinnedTiles.reduce((all, t) => all.concat(idsOf(t)), []).join("\n")) {
+            bewaarPlek()
+            pinOrder(ids)
+        }
+    }
+    function putTogether(from, into) {
+        const a = pinnedTiles[from], b = pinnedTiles[into]
+        if (!a || !b || a === b || a.soort === "groep")
+            return
+        const list = folders.map(f => ({ name: f.name, ids: f.ids.slice() }))
+        if (b.soort === "groep")
+            list[b.folder].ids.push(a.id)
+        else
+            list.push({ name: "", ids: [b.id, a.id] })
+        bewaarPlek()
+        saveFolders(list)
+    }
+    function leaveFolder(id) {
+        bewaarPlek()
+        saveFolders(folders.map(f => ({ name: f.name, ids: f.ids.filter(i => i !== id) })).filter(f => f.ids.length > 1))
     }
 
     // Het menu openen bij een app. bron: het item waar je klikte (tegel of regel), x/y: de plek daarin.
@@ -553,6 +798,14 @@ Rectangle {
         } else if (r.soort === "start") {
             // Het startmenu blijft open (zoals Windows): je ziet de tegel er meteen bij komen of verdwijnen.
             bewaarPlek(); vastzetten(app.id, app.gevonden ? !gegevens.favorieten.some(f => f.id === app.id) : !app.vastgezet)
+        } else if (r.soort === "front") {
+            bewaarPlek(); pinOrder([app.id].concat(gegevens.favorieten.map(f => f.id).filter(i => i !== app.id)))
+        } else if (r.soort === "leaveFolder") {
+            leaveFolder(app.id)
+        } else if (r.soort === "ungroup") {
+            bewaarPlek(); saveFolders(folders.filter((f, i) => i !== app.folder))
+        } else if (r.soort === "forget") {
+            bewaarPlek(); forgetFile(app.pad)
         } else if (r.soort === "folder") {
             showInFolder(app.pad); sluiten()
         } else if (r.soort === "taakbalk") {
@@ -592,6 +845,7 @@ Rectangle {
 
     function terugNaarBegin() {
         appMenu.close()
+        folderPopup.close()
         aanUitMenu.close()
         zoekveld.text = ""
         allAppsOpened = false
@@ -720,9 +974,10 @@ Rectangle {
                 bottomPadding: 4
                 leftPadding: 12
                 Accessible.role: Accessible.Heading
-                Rectangle {   // your files in search are new: Beta until the owner says that they work
+                Rectangle {   // new in search: Beta until the owner says that it works
                     objectName: "filesBeta"
-                    visible: parent.section === menu.tr("Bestanden en mappen", "Files and folders")
+                    visible: [menu.tr("Bestanden en mappen", "Files and folders"), menu.tr("Antwoord", "Answer"),
+                              menu.tr("In de Winkel", "In the Store"), menu.tr("Verder zoeken", "Search further")].indexOf(parent.section) >= 0
                     x: parent.contentWidth + parent.leftPadding + 8
                     y: parent.topPadding + (parent.contentHeight - height) / 2
                     width: betaText.implicitWidth + 12
@@ -866,7 +1121,7 @@ Rectangle {
                     columnSpacing: 4
                     Repeater {
                         id: pinnedRepeater
-                        model: menu.gegevens.favorieten
+                        model: menu.pinnedTiles
                         delegate: AppTegel {
                             objectName: "tegel" + index   // voor tools/qml-test.py (rechtermuisknop)
                             app: modelData
@@ -881,7 +1136,7 @@ Rectangle {
                 Kopje {
                     text: menu.tr("Aanbevolen", "Recommended")
                     Layout.topMargin: 8
-                    visible: menu.gegevens.recent.length > 0
+                    visible: menu.recommended.length > 0
                 }
                 GridLayout {
                     Layout.fillWidth: true
@@ -890,7 +1145,7 @@ Rectangle {
                     columnSpacing: 6
                     Repeater {
                         id: filesRepeater
-                        model: menu.gegevens.recent.slice(0, 6)
+                        model: menu.recommended
                         delegate: BestandRegel {
                             bestand: modelData
                             headerIndex: index
@@ -904,12 +1159,13 @@ Rectangle {
                     id: belowKop
                     objectName: "belowKop"
                     text: menu.shownBelow === "recent" ? menu.tr("Onlangs gebruikt", "Recently used") : menu.tr("Alle apps", "All apps")
-                    visible: menu.shownBelow !== "none"
+                    // (no heading above nothing: every app you used is pinned)
+                    visible: menu.shownBelow === "all" || menu.shownBelow === "recent" && (menu.belowRows.length > 0 || menu.recentApps.length === 0)
                     Layout.topMargin: 8
                 }
                 Label {
                     objectName: "recentLeeg"
-                    visible: menu.shownBelow === "recent" && menu.belowRows.length === 0
+                    visible: menu.shownBelow === "recent" && menu.belowRows.length === 0 && menu.recentApps.length === 0
                     // A fresh install: nothing used yet. Or remembering is off in Settings > Privacy.
                     text: menu.rememberRecent ? menu.tr("De apps die je opent, verschijnen hier.", "Apps you open will appear here.")
                         : menu.tr("BugOS onthoudt niet wat je opent (Instellingen > Privacy).",
@@ -1002,7 +1258,7 @@ Rectangle {
                 implicitHeight: 40
                 // Only as wide as avatar and name: the space next to it is not a button.
                 Layout.fillWidth: false
-                Layout.maximumWidth: onderRij.width - 2 * 36 - 3 * onderRij.spacing
+                Layout.maximumWidth: onderRij.width - 2 * 40 - 3 * onderRij.spacing
                 implicitWidth: ikRij.implicitWidth + 16
                 hoverEnabled: true
                 Accessible.name: menu.tr("Account-instellingen", "Account settings")
@@ -1134,7 +1390,7 @@ Rectangle {
         property string pijl: "›"
         property bool pijlVoor: false
         signal geklikt()
-        implicitHeight: 26
+        implicitHeight: 32
         implicitWidth: rij.implicitWidth
         hoverEnabled: true
         onClicked: geklikt()
@@ -1171,7 +1427,11 @@ Rectangle {
         implicitHeight: Math.round(84 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
-        onClicked: { menu.openApp(app); menu.sluiten() }
+        onClicked: {
+            menu.openApp(app)
+            if (app.soort !== "groep")
+                menu.sluiten()
+        }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         // Het menu van deze app: Menu-toets / Shift+F10 (met het toetsenbord op de tegel), of lang ingedrukt houden
@@ -1186,7 +1446,42 @@ Rectangle {
             begin.currentIndex = -1
             menu.ensureVisible(tegel, headerIndex < menu.columns)
         }
-        onPressAndHold: menu.toonAppMenu(app, tegel, tegel.width / 2, tegel.height / 2, false)
+        onPressAndHold: if (menu.dragged < 0) menu.toonAppMenu(app, tegel, tegel.width / 2, tegel.height / 2, false)
+        // Drag a pinned tile with the mouse: between two tiles, or onto one (a folder). Not with a finger: that scrolls the page.
+        DragHandler {
+            id: tileDrag
+            enabled: tegel.headerSection === "pinned"
+            target: null
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+            grabPermissions: PointerHandler.CanTakeOverFromAnything
+            onActiveChanged: {
+                if (active) {
+                    menu.dragged = tegel.headerIndex
+                    return
+                }
+                const from = menu.dragged, to = menu.dropAt
+                menu.dragged = -1
+                menu.dropAt = { index: -1, into: false }
+                if (from >= 0 && to.index >= 0)
+                    to.into ? menu.putTogether(from, to.index) : menu.movePinned(from, to.index)
+            }
+            onCentroidChanged: if (active) menu.dropAt = menu.dropPlace(tegel.mapToItem(tegel.parent, centroid.position.x, centroid.position.y))
+        }
+        opacity: menu.dragged >= 0 && menu.dragged === headerIndex && headerSection === "pinned" ? 0.45 : 1
+        z: tileDrag.active ? 2 : 0
+        transform: Translate { x: tileDrag.active ? tileDrag.activeTranslation.x : 0; y: tileDrag.active ? tileDrag.activeTranslation.y : 0 }
+        // Where it lands: a line in front of this tile (behind it, for the last place), or a ring around it.
+        Rectangle {
+            readonly property int at: tegel.headerSection === "pinned" && menu.dragged >= 0 ? menu.dropAt.index : -1
+            readonly property bool last: at === menu.pinnedTiles.length && tegel.headerIndex === at - 1
+            visible: at >= 0 && !menu.dropAt.into && (at === tegel.headerIndex || last)
+            x: last ? tegel.width : -4
+            y: 8
+            width: 3
+            height: tegel.height - 16
+            radius: 2
+            color: menu.rood
+        }
         // De rechtermuisknop. Een MouseArea die de klik echt aanneemt: dan gaat hij niet door naar Plasma, die er
         // anders het menu van de Start-knop zelf (Taakbeheer, Instellingen, ...) van maakte. Alleen de rechterknop:
         // links blijft van de tegel zelf (openen).
@@ -1197,8 +1492,9 @@ Rectangle {
         }
         background: Rectangle {
             radius: menu.o.rKaart
-            color: tegel.hovered || tegel.activeFocus || tegel.gemarkeerd || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
-            border.width: tegel.ring || tegel.activeFocus || (menu.contrast !== "" && tegel.gemarkeerd) ? 2 : 0   // (U135, B691)
+            readonly property bool dropInto: menu.dragged >= 0 && menu.dropAt.into && tegel.headerSection === "pinned" && menu.dropAt.index === tegel.headerIndex
+            color: dropInto || tegel.hovered || tegel.activeFocus || tegel.gemarkeerd || (appMenu.visible && menu.appMenuApp === tegel.app) ? menu.zweef : "transparent"
+            border.width: dropInto || tegel.ring || tegel.activeFocus || (menu.contrast !== "" && tegel.gemarkeerd) ? 2 : 0   // (U135, B691)
             border.color: menu.rood
         }
         contentItem: ColumnLayout {
@@ -1208,8 +1504,32 @@ Rectangle {
                 Layout.topMargin: 7
                 Layout.preferredWidth: Math.round(40 * menu.schaal)
                 Layout.preferredHeight: Math.round(40 * menu.schaal)
-                sourceComponent: menu.icoonTekenaar
-                onLoaded: { item.naam = Qt.binding(() => tegel.app.icoon); if (tegel.app.soort !== "bestand") menu.lijnIcoon(item) }
+                sourceComponent: tegel.app.soort === "groep" ? folderIcon : menu.icoonTekenaar
+                onLoaded: if (tegel.app.soort !== "groep") { item.naam = Qt.binding(() => tegel.app.icoon); if (tegel.app.soort !== "bestand") menu.lijnIcoon(item) }
+                // A folder shows the first four apps in it.
+                Component {
+                    id: folderIcon
+                    Rectangle {
+                        radius: menu.o.rKnop
+                        color: menu.vlak
+                        border.width: 1
+                        border.color: menu.lijnkleur
+                        Grid {
+                            anchors.centerIn: parent
+                            columns: 2
+                            spacing: 3
+                            Repeater {
+                                model: (tegel.app.apps || []).slice(0, 4)
+                                delegate: Loader {
+                                    required property var modelData
+                                    width: Math.round(14 * menu.schaal); height: width
+                                    sourceComponent: menu.icoonTekenaar
+                                    onLoaded: { item.naam = modelData.icoon; if (modelData.soort !== "bestand") menu.lijnIcoon(item) }
+                                }
+                            }
+                        }
+                    }
+                }
                 scale: tegel.pressed ? 0.92 : 1.0
                 Behavior on scale { NumberAnimation { duration: Math.round(90 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)) } }
             }
@@ -1239,7 +1559,14 @@ Rectangle {
         hoverEnabled: true
         Accessible.name: app.naam
         Accessible.description: app.uitleg || ""
-        onClicked: { menu.openApp(app); menu.sluiten() }
+        onClicked: {
+            if (!regel.inBegin) {
+                menu.openFound(app)
+            } else {
+                menu.openApp(app)
+                menu.sluiten()
+            }
+        }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         // Het menu van deze app, net als bij AppTegel: Menu-toets / Shift+F10, lang indrukken, rechtermuisknop.
@@ -1297,10 +1624,19 @@ Rectangle {
         implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: bestand.naam
-        onClicked: { menu.openBestand(bestand.pad); menu.sluiten() }
+        onClicked: { menu.openApp(bestand.app); menu.sluiten() }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
-        Keys.onPressed: event => { if (menu.moveInHeader("files", bregel.headerIndex, event.key)) event.accepted = true }
+        Keys.onPressed: event => {
+            if (menu.isMenuToets(event)) { menu.toonAppMenu(bestand.app, bregel, 24, bregel.height / 2, true); event.accepted = true }
+            else if (menu.moveInHeader("files", bregel.headerIndex, event.key)) event.accepted = true
+        }
+        onPressAndHold: menu.toonAppMenu(bestand.app, bregel, 24, bregel.height / 2, false)
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onClicked: mouse => menu.toonAppMenu(bregel.bestand.app, bregel, mouse.x, mouse.y, false)
+        }
         onActiveFocusChanged: if (activeFocus) { begin.currentIndex = -1; menu.ensureVisible(bregel, false) }
         background: Rectangle {
             radius: menu.o.rKaart
@@ -1319,7 +1655,7 @@ Rectangle {
                     anchors.centerIn: parent
                     width: 24; height: 24
                     sourceComponent: menu.icoonTekenaar
-                    onLoaded: item.naam = Qt.binding(() => bregel.bestand.icoon || "text-x-generic")
+                    onLoaded: { item.naam = Qt.binding(() => bregel.bestand.icoon || "text-x-generic"); if (bregel.bestand.app.soort === "app") menu.lijnIcoon(item) }
                 }
             }
             ColumnLayout {
@@ -1338,8 +1674,8 @@ Rectangle {
         property bool vlakErachter: false   // a filled square behind the icon (the power button), else only on hover
         property bool doorToets: false      // true while Enter/Return clicks it: a menu it opens then marks its first line
         signal geklikt()
-        implicitWidth: 36
-        implicitHeight: 36
+        implicitWidth: 40
+        implicitHeight: 40
         hoverEnabled: true
         Accessible.name: tekst
         ToolTip.visible: hovered
@@ -1356,7 +1692,7 @@ Rectangle {
         contentItem: Item {
             Loader {
                 anchors.centerIn: parent
-                width: 18; height: 18
+                width: 20; height: 20
                 sourceComponent: menu.icoonTekenaar
                 onLoaded: { item.naam = knop.icoon; menu.lijnIcoon(item) }
             }
@@ -1487,7 +1823,7 @@ Rectangle {
                                 item.naam = Qt.binding(() => keuze.modelData.icoon || "")
                                 // Pin, unpin, uninstall and quarantine are line icons; open and the app's own actions
                                 // show the app icon.
-                                if (["start", "taakbalk", "verwijder", "quarantaine"].indexOf(keuze.modelData.soort) >= 0)
+                                if (["start", "taakbalk", "verwijder", "quarantaine", "front", "leaveFolder", "ungroup", "forget", "folder"].indexOf(keuze.modelData.soort) >= 0)
                                     menu.lijnIcoon(item)
                             }
                         }
@@ -1500,6 +1836,83 @@ Rectangle {
                             color: keuze.modelData.soort === "verwijder" ? menu.o.fout : menu.tekst
                             font.pixelSize: Math.round(14 * menu.schaal)
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------ a folder of Pinned ---
+    Popup {
+        id: folderPopup
+        objectName: "folderPopup"
+        parent: menu
+        modal: true
+        dim: false
+        focus: true
+        padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property int folder: -1
+        readonly property var tile: menu.pinnedTiles.find(t => t.folder === folder) || null
+        readonly property int across: Math.min(4, menu.columns)
+        width: across * Math.round(100 * menu.schaal) + 2 * padding
+        x: (menu.width - width) / 2
+        y: Math.max(16, (menu.height - height) / 3)
+        function show(app) {
+            folder = app.folder
+            folderName.text = menu.folders[app.folder].name
+            open()
+        }
+        onTileChanged: if (tile === null) close()   // the last apps left it
+        onOpened: folderTiles.count > 0 && folderTiles.itemAt(0).forceActiveFocus()
+        onClosed: { rename(); zoekveld.forceActiveFocus() }
+        function rename() {
+            const now = menu.folders[folder]
+            if (now && tile !== null && now.name !== folderName.text.trim())
+                menu.saveFolders(menu.folders.map((f, i) => ({ name: i === folder ? folderName.text.trim() : f.name, ids: f.ids })))
+        }
+        background: Rectangle {
+            radius: menu.o.rKaart
+            color: menu.o.vlak
+            border.width: 1
+            border.color: menu.o.randSterk
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            TextField {
+                id: folderName
+                objectName: "folderName"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.round(36 * menu.schaal)
+                leftPadding: 12
+                placeholderText: menu.tr("Naam van de map", "Folder name")
+                placeholderTextColor: menu.tekst2
+                color: menu.tekst
+                font.pixelSize: Math.round(14 * menu.schaal)
+                maximumLength: 40
+                Accessible.name: placeholderText
+                onAccepted: folderPopup.close()
+                background: Rectangle {
+                    radius: menu.o.rKnop
+                    color: menu.vlak
+                    border.width: folderName.activeFocus ? 2 : 1
+                    border.color: folderName.activeFocus ? menu.rood : menu.o.randSterk
+                }
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: folderPopup.across
+                rowSpacing: 2
+                columnSpacing: 4
+                Repeater {
+                    id: folderTiles
+                    model: folderPopup.tile ? folderPopup.tile.apps : []
+                    delegate: AppTegel {
+                        required property var modelData
+                        app: modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.round(100 * menu.schaal)
+                        Layout.minimumHeight: implicitHeight
                     }
                 }
             }
@@ -1522,6 +1935,7 @@ Rectangle {
         height: padding * 2 + aanUitRegels.length * appMenu.regelHoogte
         property bool viaToetsenbord: false
         readonly property var aanUitRegels: [
+            ...(menu.gegevens.can_sleep ? [{ actie: "slaap", tekst: menu.tr("Slaapstand", "Sleep"), icoon: "system-suspend" }] : []),
             { actie: "uitloggen", tekst: menu.tr("Afmelden", "Sign out"), icoon: "system-log-out" },
             { actie: "herstarten", tekst: menu.tr("Opnieuw opstarten", "Restart"), icoon: "system-reboot" },
             { actie: "uitzetten", tekst: menu.tr("Uitzetten", "Shut down"), icoon: "system-shutdown" }
@@ -1597,5 +2011,10 @@ Rectangle {
         }
     }
 
-    Component.onCompleted: zoekveld.forceActiveFocus()
+    Component.onCompleted: {
+        // The mouse drags tiles, not the page (Qt 6.9 can tell them apart); the wheel, the scroll bar and a finger scroll it.
+        if (begin.acceptedButtons !== undefined)
+            begin.acceptedButtons = Qt.NoButton
+        zoekveld.forceActiveFocus()
+    }
 }

@@ -88,6 +88,11 @@ def als_lijst(waarde):
     return waarde.toVariant() if hasattr(waarde, "toVariant") else waarde
 
 
+def namen(start: QQuickView) -> list[str]:
+    """What the search in Start shows, from top to bottom."""
+    return [r["app"]["naam"] for r in als_lijst(kind(start, "zoekLijst").property("model"))]
+
+
 def teksten(regels) -> list[str]:
     return [r["tekst"] for r in (als_lijst(regels) or [])]
 
@@ -163,12 +168,12 @@ def test_app_menu(app: QGuiApplication, start: QQuickView) -> None:
     app.processEvents()
     klopt(vast == [("a.desktop", True)] and not dicht,
           f"app-menu: 'Vastmaken aan Start' zet de app vast en het startmenu blijft open ({vast})")
-    # A folder or a file pinned in Files (bugos-start-data path_pin): Open and Unpin only; it opens as a file.
+    # A folder or a file pinned in Files (bugos-start-data path_pin): no actions of an app; it opens as a file.
     geopend = []
     wortel.openBestand.connect(lambda p: geopend.append(p))
     for pin in (MAP_PIN, BESTAND_PIN):
-        klopt(teksten(roep(wortel, "appMenuVoor", pin)) == ["Openen", "Losmaken van Start"],
-              f"pinned {pin['soort']}: the menu has only Open and Unpin from Start")
+        klopt(teksten(roep(wortel, "appMenuVoor", pin)) == ["Openen", "Tonen in map", "Losmaken van Start"],
+              f"pinned {pin['soort']}: the menu has Open, Show in folder and Unpin from Start")
     gestart.clear()
     roep(wortel, "toonAppMenu", MAP_PIN, None, 0, 0, False)
     app.processEvents()
@@ -179,7 +184,7 @@ def test_app_menu(app: QGuiApplication, start: QQuickView) -> None:
     vast.clear()
     roep(wortel, "toonAppMenu", BESTAND_PIN, None, 0, 0, False)
     app.processEvents()
-    QMetaObject.invokeMethod(wortel, "kiesAppMenu", Q_ARG("QVariant", 1))
+    QMetaObject.invokeMethod(wortel, "kiesAppMenu", Q_ARG("QVariant", 2))
     app.processEvents()
     klopt(vast == [("/home/x/plan.pdf", False)], f"pinned file: Unpin from Start passes its path ({vast})")
     wortel.setProperty("gegevens", dict(GEGEVENS, favorieten=[MAP_PIN, APP]))
@@ -265,10 +270,10 @@ def main() -> int:
         klopt(kind(start, "begin").property("count") == 1, "startmenu: 'Alle apps' laat alleen echte apps zien (geen instellingen)")
         kind(start, "zoekveld").setProperty("text", "wifi")
         app.processEvents()
-        klopt(kind(start, "zoekLijst").property("count") == 1, "startmenu: zoeken op 'wifi' vindt de pagina 'Wifi en internet'")
+        klopt(namen(start)[0] == "Wifi en internet", f"startmenu: zoeken op 'wifi' vindt de pagina 'Wifi en internet' ({namen(start)})")
         kind(start, "zoekveld").setProperty("text", "fire")
         app.processEvents()
-        klopt(kind(start, "zoekLijst").property("count") == 1, "startmenu: zoeken op 'fire' vindt Firefox")
+        klopt(namen(start) == ["Firefox", "Zoeken op internet"], f"startmenu: zoeken op 'fire' vindt Firefox ({namen(start)})")
         kind(start, "zoekveld").setProperty("text", "")
         app.processEvents()
         klopt(kind(start, "accountName").property("text") == "Bugie", "startmenu: your name is at the bottom")
