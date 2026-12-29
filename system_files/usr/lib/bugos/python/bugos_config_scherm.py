@@ -31,6 +31,17 @@ class Uitgang:
     naam: str           # technische naam (voor pactl)
     omschrijving: str   # wat je ziet, bv. "Ingebouwde luidsprekers"
     standaard: bool
+    icoon: str = "geluid"   # the line icon: speakers, headphones or a TV
+
+
+def output_icon(s: dict) -> str:
+    """The line icon of this sink of pactl: what it says about itself, or about the connector that is in use."""
+    own = s.get("properties") if isinstance(s.get("properties"), dict) else {}
+    text = " ".join(str(x) for x in (s.get("name"), s.get("description"), s.get("active_port"), own.get("device.form_factor"),
+                                     own.get("device.icon_name"))).lower()
+    if re.search(r"hdmi|displayport|\btv\b", text):
+        return "tv"
+    return "koptelefoon" if re.search(r"head(phone|set)|koptelefoon|earbud|\bbuds\b|airpods", text) else "geluid"
 
 
 def _aangesloten(s: dict, standaard: str) -> bool:
@@ -50,7 +61,7 @@ def lees_uitgangen(json_tekst: str, standaard: str) -> list[Uitgang]:
         return []
     if not isinstance(data, list):
         return []
-    return [Uitgang(s.get("name", ""), s.get("description") or s.get("name", ""), s.get("name") == standaard)
+    return [Uitgang(s.get("name", ""), s.get("description") or s.get("name", ""), s.get("name") == standaard, output_icon(s))
             for s in data if isinstance(s, dict) and s.get("name") not in (None, "", "auto_null")
             and _aangesloten(s, standaard)]
 
@@ -74,8 +85,8 @@ def geluid() -> tuple[int, bool, list[Uitgang] | None]:
     if _c.VOORBEELD:
         return _c._VB["volume"], _c._VB["stil"], [
             Uitgang("speakers", "Built-in speakers", _c._VB["uitgang"] == "speakers"),
-            Uitgang("hdmi", "TV (HDMI)", _c._VB["uitgang"] == "hdmi"),
-            Uitgang("headset", "Bugie's headphones", _c._VB["uitgang"] == "headset")]
+            Uitgang("hdmi", "TV (HDMI)", _c._VB["uitgang"] == "hdmi", "tv"),
+            Uitgang("headset", "Bugie's headphones", _c._VB["uitgang"] == "headset", "koptelefoon")]
     standaard = _c.draai("pactl", "get-default-sink", timeout=5)[1].strip()
     code, uit = _c.draai("pactl", "-f", "json", "list", "sinks", timeout=5)
     if code != 0:
@@ -285,8 +296,8 @@ def niveau(data: bytes) -> int:
 
 # ---------------------------------------------------- apps die geluid maken ---
 
-def lees_apps(json_tekst: str) -> list[tuple[int, str, int]]:
-    """Uit: pactl -f json list sink-inputs -> [(nummer, naam, volume)]. Niet: gepauzeerd of meldingsgeluidjes."""
+def lees_apps(json_tekst: str) -> list[tuple[int, str, int, str]]:
+    """Uit: pactl -f json list sink-inputs -> [(nummer, naam, volume, icon)]. Niet: gepauzeerd of meldingsgeluidjes."""
     try:
         data = json.loads(json_tekst or "[]")
     except ValueError:
@@ -302,17 +313,19 @@ def lees_apps(json_tekst: str) -> list[tuple[int, str, int]]:
                    if isinstance(v, dict)]
         procent = [int(k) for k in kanalen if k.isdigit()]
         naam = eigen.get("application.name") or eigen.get("application.process.binary") or t("Onbekende app", "Unknown app")
-        uit.append((int(s["index"]), str(naam), min(100, round(sum(procent) / len(procent))) if procent else 0))
+        icon = next((str(eigen[k]) for k in ("application.icon_name", "pipewire.access.portal.app_id", "application.id",
+                                             "application.process.binary") if eigen.get(k)), "")
+        uit.append((int(s["index"]), str(naam), min(100, round(sum(procent) / len(procent))) if procent else 0, icon))
     return uit
 
 
 _c._VB.setdefault("apps_geluid", None)
 
 
-def apps_geluid() -> list[tuple[int, str, int]]:
+def apps_geluid() -> list[tuple[int, str, int, str]]:
     if _c.VOORBEELD:
         if _c._VB["apps_geluid"] is None:
-            _c._VB["apps_geluid"] = [(1, "Firefox", 80), (2, t("Muziek", "Music"), 45)]
+            _c._VB["apps_geluid"] = [(1, "Firefox", 80, "firefox"), (2, t("Muziek", "Music"), 45, "bugos-muziek")]
         return list(_c._VB["apps_geluid"])
     code, uit = _c.draai("pactl", "-f", "json", "list", "sink-inputs", timeout=5)
     return lees_apps(uit) if code == 0 else []
@@ -320,7 +333,7 @@ def apps_geluid() -> list[tuple[int, str, int]]:
 
 def zet_app_volume(nummer: int, procent: int) -> bool:
     if _c.VOORBEELD:
-        _c._VB["apps_geluid"] = [(n, a, procent if n == nummer else v) for n, a, v in apps_geluid()]
+        _c._VB["apps_geluid"] = [(n, a, procent if n == nummer else v, i) for n, a, v, i in apps_geluid()]
         return True
     return _c.draai("pactl", "set-sink-input-volume", str(int(nummer)), f"{max(0, min(int(procent), 100))}%",
                     timeout=5)[0] == 0

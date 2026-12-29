@@ -1177,6 +1177,30 @@ wacht_ms(200)
 _next = [r.titel.text() for r in rijen_in(gp.lijst) if r.hasFocus()]
 klopt((_focus, _next) == (["TV"], ["Speakers"]),
       f"B311: the keyboard stays on the same output when the list changes, or goes to the nearest one ({_focus}, {_next})")
+# App volume (the volume mixer): the apps that play something, each with its own slider; nothing plays: no heading and no card.
+_inputs = json.dumps([
+    {"index": 7, "corked": False, "volume": {"l": {"value_percent": "40%"}}, "properties": {"application.name": "Firefox",
+                                                                                              "application.icon_name": "firefox"}},
+    {"index": 8, "corked": True, "volume": {}, "properties": {"application.name": "Paused"}},
+    {"index": 9, "corked": False, "volume": {}, "properties": {"application.name": "Ding", "media.role": "event"}}])
+klopt(bi.lees_apps(_inputs) == [(7, "Firefox", 40, "firefox")], f"App volume: only what plays now, without sounds of notifications ({bi.lees_apps(_inputs)})")
+_real_apps, _set_apps, _playing = (bi.apps_geluid, bi.zet_app_volume), [], [(7, "Firefox", 40, "firefox")]
+bi.apps_geluid, bi.zet_app_volume = lambda: list(_playing), lambda n, v: _set_apps.append((n, v))
+wacht_ms(200)
+_slider = gp.app_sliders.get(7)
+klopt(gp.apps_card.isVisibleTo(gp) and gp.apps_head.isVisibleTo(gp) and _slider is not None and _slider.balk.value() == 40
+      and _slider.balk.accessibleName() == "Firefox", "App volume: an app that plays has its own slider, with its name for a screen reader")
+if _slider is not None:
+    _slider.balk.setValue(25)
+    wacht_ms(300)
+klopt(_set_apps == [(7, 25)], f"App volume: the slider sets the volume of that app only ({_set_apps})")
+_playing.clear()
+wacht_ms(200)
+klopt(not gp.apps_card.isVisibleTo(gp) and not gp.apps_head.isVisibleTo(gp) and not gp.app_sliders, "App volume: hidden while nothing plays")
+bi.apps_geluid, bi.zet_app_volume = _real_apps
+klopt([bi.output_icon(s) for s in ({"name": "alsa_output.pci.hdmi-stereo"}, {"name": "bluez_output.1", "description": "WH-1000 Headphones"},
+                                   {"name": "alsa_output.analog", "active_port": "analog-output-headphones"}, {"name": "alsa_output.analog"})]
+      == ["tv", "koptelefoon", "koptelefoon", "geluid"], "Sound: a TV, headphones and speakers each have their own icon")
 gp.regelaar.balk.setSliderDown(True)
 _outside["volume"] = 10
 wacht_ms(200)

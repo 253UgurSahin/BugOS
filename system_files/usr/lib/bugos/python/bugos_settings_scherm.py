@@ -8,19 +8,20 @@ from pathlib import Path
 import bugos_battery_usage as bu
 import bugos_config as bi
 import bugos_display_hdr as hdr
+import bugos_pictures
 import bugos_settings_dependencies as deps
 import bugos_settings_power as bsp
 import bugos_ui
 from bugos_ui import (Chip, Groep, Kaart, KeuzeKaart, Knop, Rij, Voortgang, label, leeg_groep, lijn_icoon, platte_tip,
                       px, schermmaat, sectie, t, zet_label_icoon)
-from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_row,
-                                       in_order, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
+from bugos_settings_onderdelen import (Blad, Doorloop, Follow, Keuzes, KiesDialoog, Kolommen, Regelaar, beta_next_to,
+                                       beta_row, in_order, kaart_zonder_kop, keep_focus, log_hidden, niets_gekozen, op_achtergrond, schuifje, show_choice,
                                        tegelijk, run_dialog)
 from bugos_settings_outside import BATTERY, BRIGHTNESS, POWER_MODE, SCREENS, Outside
 from bugos_settings_systeem import Schakelaars
 from bugos_settings_taakbalk import VOORBEELD_STAND, samenvatting, taakbalk_stand
 from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
@@ -30,14 +31,6 @@ TEST_SECONDEN = 20              # de microfoontest stopt vanzelf
 BASIS_MONSTERS = 4000           # het eerste halve seconde (8000 per seconde): hoe stil de kamer is
 HOORDE_BOVEN, HOORDE_MIN = 20, 40   # 'gehoord': zoveel boven de stilte, en minstens zo hard (0..100, review I10)
 VB_NIVEAUS = (4, 6, 5, 3, 6, 4, 12, 35, 62, 48, 70, 30, 8, 55)   # voorbeeldstand: eerst stil, dan praten
-
-
-def kaart_zonder_kop(lay: QVBoxLayout) -> Groep:
-    """Een kaart met regels, zoals Pagina.kaart(), maar het kopje staat er los boven (dan kan het apart weg)."""
-    g = Groep()
-    g.lay.setContentsMargins(4, 4, 4, 4)
-    lay.addWidget(g)
-    return g
 
 
 # ================================================================ geluid ===
@@ -53,17 +46,27 @@ class GeluidPagina(Blad):
 
     def bouw(self) -> None:
         def lees():
-            geluid, mic = tegelijk(bi.geluid, bi.microfoon)   # tegelijk, niet na elkaar (zie tegelijk)
-            return (*geluid, mic)
-        self.follow = Follow(self, lees, self.toon, lambda: self.regelaar.held() or self.mic_regelaar.held())
+            geluid, mic, apps = tegelijk(bi.geluid, bi.microfoon, bi.apps_geluid)   # at the same time (see tegelijk)
+            return (*geluid, mic, apps)
+        self.follow = Follow(self, lees, self.toon, lambda: any(
+            r.held() for r in (self.regelaar, self.mic_regelaar, *self.app_sliders.values())))
+        self.app_sliders: dict[int, Regelaar] = {}   # number of the stream -> its slider
+        self.app_names: list = []
         self.outputs = self.inputs = ()   # what the lists show: made again only when that changed
         self.volume_card = g = self.kaart()
         self.regelaar = Regelaar()
         self.regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_volume(w)))
         g.voeg(Rij("geluid", t("Volume", "Volume"), "", self.regelaar))
         self.stil = schuifje(False, lambda aan: self.follow.change(lambda: bi.zet_stil(aan)))
-        g.voeg(Rij("kruis", t("Geluid uit", "Mute"), "", self.stil))
+        g.voeg(Rij("geluid_uit", t("Geluid uit", "Mute"), "", self.stil))
         self.lijst = self.kaart(t("Uitvoer", "Output"))
+        # The apps that play something now, each with its own volume (the volume mixer of Windows).
+        self.apps_head = sectie(t("Volume per app", "App volume"))
+        self.lay.addWidget(self.apps_head)
+        beta_next_to(self.apps_head, "geluid", "section-app-volume")
+        self.apps_card = kaart_zonder_kop(self.lay)
+        self.apps_head.hide()
+        self.apps_card.hide()
         # De microfoon, helemaal in BugOS (niet meer het geluidscherm van KDE). Een eigen kopje 'Microfoon', zodat
         # 'Volume' kort blijft en de regel ook op 150 % past (review I7); zoeken op 'microfoon' komt hier (U166).
         self.lay.addWidget(sectie(t("Microfoon", "Microphone"), wrap=True))
@@ -72,7 +75,7 @@ class GeluidPagina(Blad):
         self.mic_regelaar.veranderd.connect(lambda w: self.follow.change(lambda: bi.zet_microfoon_volume(w)))
         self.mic_kaart.voeg(Rij(MIC, t("Volume", "Volume"), "", self.mic_regelaar))
         self.mic_uit = schuifje(False, self.zet_mic_uit)
-        self.mic_kaart.voeg(Rij("kruis", t("Microfoon uit", "Microphone off"),
+        self.mic_kaart.voeg(Rij("microfoon_uit", t("Microfoon uit", "Microphone off"),
                                 t("Ook in gesprekken", "Also in calls"), self.mic_uit))
         test = QWidget()
         tl = QHBoxLayout(test)
@@ -84,7 +87,7 @@ class GeluidPagina(Blad):
         self.meter.setAccessibleName(t("Niveau van de microfoon", "Microphone level"))
         self.meter.hide()
         tl.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.test_knop = Knop(t("Testen", "Test"), "gewoon")
+        self.test_knop = Knop(t("Testen", "Test"), "gewoon", "lijn:afspelen")
         self.test_knop.clicked.connect(self.test_knop_geklikt)
         tl.addWidget(self.test_knop)
         self.test_rij = Rij(MIC, t("Test je microfoon", "Test your microphone"),
@@ -117,6 +120,25 @@ class GeluidPagina(Blad):
                 self.show_outputs(uitgangen)
         if rest:
             self.toon_microfoon(rest[0])
+            self.show_apps(next(iter(rest[1:]), None) or [])
+
+    def show_apps(self, apps: list[tuple[int, str, int, str]]) -> None:
+        self.apps_head.setVisible(bool(apps))
+        self.apps_card.setVisible(bool(apps))
+        names = [(number, name) for number, name, _volume, _icon in apps]
+        if names != self.app_names:
+            self.app_names = names
+            with keep_focus(self.apps_card):
+                leeg_groep(self.apps_card)
+                self.app_sliders = {}
+                for number, name, volume, icon in apps:
+                    slider = self.app_sliders[number] = Regelaar(volume)
+                    slider.veranderd.connect(lambda v, n=number: self.follow.change(lambda: bi.zet_app_volume(n, v)))
+                    picture = bugos_pictures.icon(icon) if icon else QIcon()
+                    slider.balk.setAccessibleName(name)
+                    self.apps_card.voeg(Rij("apps" if picture.isNull() else picture, name, "", slider))
+        for number, _name, volume, _icon in apps:
+            self.app_sliders[number].zet(volume)
 
     @staticmethod
     def no_answer(icoon: str) -> Rij:
@@ -131,9 +153,9 @@ class GeluidPagina(Blad):
             return
         for u in uitgangen:
             if u.standaard:
-                self.lijst.voeg(Rij("vink", u.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
+                self.lijst.voeg(Rij(u.icoon, u.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
             else:
-                rij = Rij("geluid", u.omschrijving, "", klikbaar=True, pijl=False)
+                rij = Rij(u.icoon, u.omschrijving, "", klikbaar=True, pijl=False)
                 rij.geklikt.connect(lambda x=u: self.follow.change(lambda: bi.kies_uitgang(x.naam)))
                 self.lijst.voeg(rij)
         if not uitgangen:
@@ -160,7 +182,7 @@ class GeluidPagina(Blad):
         else:
             for i in m.ingangen:
                 if i.standaard:
-                    self.mic_lijst.voeg(Rij("vink", i.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
+                    self.mic_lijst.voeg(Rij(MIC, i.omschrijving, "", Chip(t("In gebruik", "In use"), "goed")))
                 else:
                     rij = Rij(MIC, i.omschrijving, "", klikbaar=True, pijl=False)
                     rij.geklikt.connect(lambda x=i: self.kies_microfoon(x))
@@ -168,7 +190,7 @@ class GeluidPagina(Blad):
             # Een bluetooth-headset op 'muziek' heeft geen microfoon: niet 'Sluit een headset aan' zeggen (die zit er
             # al), maar één knop om hem op 'bellen' te zetten (review I6).
             for h in m.headsets:
-                knop = Knop(t("Gebruik voor bellen", "Use for calls"), "gewoon")
+                knop = Knop(t("Gebruik voor bellen", "Use for calls"), "gewoon", "lijn:telefoon")
                 knop.clicked.connect(lambda _c=False, x=h: self.headset_bellen(x))
                 self.mic_lijst.voeg(Rij(MIC, h.omschrijving, t("Nu alleen voor muziek", "Only for music now"), knop))
             if not m.ingangen and not m.headsets:
@@ -388,9 +410,9 @@ class HoudenDialoog(QDialog):
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
         knoppen.addStretch(1)
-        self.terug = Knop(t("Terugzetten", "Go back"), "stil")
+        self.terug = Knop(t("Terugzetten", "Go back"), "stil", "lijn:ongedaan")
         self.terug.clicked.connect(self.reject)
-        self.houden = Knop(t("Houden", "Keep"), "hoofd")
+        self.houden = Knop(t("Houden", "Keep"), "hoofd", "lijn:vink")
         self.houden.clicked.connect(self.accept)
         knoppen.addWidget(self.terug)
         knoppen.addWidget(self.houden)
@@ -519,7 +541,7 @@ class SchermPagina(Blad):
         hl = QHBoxLayout(hoofd)
         hl.setContentsMargins(0, 0, 0, 0)
         self.hoofd_chip = Chip(t("Dit is je hoofdscherm", "This is your main screen"), "goed")
-        self.hoofd_knop = Knop(t("Maak hoofdscherm", "Make main screen"), "gewoon")
+        self.hoofd_knop = Knop(t("Maak hoofdscherm", "Make main screen"), "gewoon", "lijn:computer")
         self.hoofd_knop.clicked.connect(self.maak_hoofd)
         hl.addWidget(self.hoofd_chip)
         hl.addWidget(self.hoofd_knop)
@@ -538,7 +560,7 @@ class SchermPagina(Blad):
         self.beeld_kaart.voeg(self.resolutie_rij)
         titel_hz = t("Verversing", "Refresh rate")
         self.hz = Wissel(keuzes_voor([(60, "60 Hz")], titel_hz, self.zet_hz))
-        self.hz_rij = Rij("klok", titel_hz, t("Hoger is vloeiender", "Higher is smoother"), self.hz)
+        self.hz_rij = Rij("meter", titel_hz, t("Hoger is vloeiender", "Higher is smoother"), self.hz)
         self.beeld_kaart.voeg(self.hz_rij)
         self.build_color_rows()
         titel_draai = t("Draaien", "Rotation")
@@ -555,7 +577,7 @@ class SchermPagina(Blad):
         # Advanced scaling (Windows 11: Scale > Advanced scaling): apps that do not scale well by themselves.
         from bugos_settings_app_scaling import AppScaling
         self.app_scaling = AppScaling(self, self.beeld_kaart)
-        aanzetten = Knop(t("Aanzetten", "Turn on"), "gewoon")
+        aanzetten = Knop(t("Aanzetten", "Turn on"), "gewoon", "lijn:aan")
         aanzetten.clicked.connect(self.zet_aan)
         self.uit_rij = Rij("computer", t("Dit scherm staat uit", "This screen is off"),
                            t("Je gebruikt nu alleen het andere scherm", "You only use the other screen now"), aanzetten)
@@ -1393,10 +1415,7 @@ class UiterlijkPagina(Schakelaars, Blad):
         self.deps.attach("appearance-true-black-contrast", self.zwart_rij)
         self.deps.refresh()
         # Background: the pictures, a dashed '+' tile for your own photo, and the same as a red text link.
-        self.eigen = QPushButton(t("Eigen foto kiezen…", "Choose your own photo…"))
-        self.eigen.setObjectName("tekstlink")
-        bugos_ui.ring_around(self.eigen, 4)
-        self.eigen.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.eigen = Knop(t("Foto kiezen…", "Choose a photo…"), "stil", "lijn:foto")
         self.eigen.clicked.connect(lambda _c=False: self.kies_foto())
         achter_kaart = kaart_met_kop(t("Achtergrond", "Background"), self.eigen)
         # In a Doorloop: when they do not fit next to each other (150 % with big text, or a narrow window), a picture
@@ -1435,8 +1454,7 @@ class UiterlijkPagina(Schakelaars, Blad):
         # Rows: the taskbar (a page of its own), and the new desktop.
         g = Groep()
         g.lay.setContentsMargins(4, 4, 4, 4)
-        # The taskbar page also has what Start shows (All apps, Recently used): say so, or nobody looks for it there.
-        self.taakbalk_rij = Rij("", t("Taakbalk en Start", "Taskbar and Start"),
+        self.taakbalk_rij = Rij("", t("Taakbalk", "Taskbar"),
                                 samenvatting({**VOORBEELD_STAND, **bi.taakbalkstijl()}),
                                 klikbaar=True)
         self.taakbalk_rij.icoon.hide()
