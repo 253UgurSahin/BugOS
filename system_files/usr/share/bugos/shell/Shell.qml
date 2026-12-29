@@ -276,7 +276,7 @@ Houder {
         }
         taakbalkStijl = leesKeuzes(stijl && typeof stijl === "object" ? stijl : {})
     }
-    // What Start shows below Pinned and how All apps looks. Settings > Appearance > Taskbar and Start keeps it in
+    // What Start shows below Pinned and how All apps looks. Settings > Display and appearance > Start menu keeps it in
     // ~/.config/bugos/start-menu (JSON); the shell sees a change at once (instellingen.veranderd), like the taskbar.
     // Without a choice (a fresh install, or no file) Start shows "Recently used"; a saved "all" or "none" stays.
     property var startMenuStyle: ({ below_pinned: "recent", all_apps_view: "list" })

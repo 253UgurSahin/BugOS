@@ -757,7 +757,7 @@ Rectangle {
                     MediaKnop {
                         objectName: "mediaVorige"
                         actie: "Previous"; icoon: "media-skip-backward"
-                        naam: snel.tr("Vorige", "Previous")
+                        label: snel.tr("Vorige", "Previous")
                         visible: snel.media !== null && snel.media.kan !== false
                         enabled: snel.media !== null && snel.media.vorige === true
                     }
@@ -765,13 +765,13 @@ Rectangle {
                         objectName: "mediaSpeel"
                         actie: "PlayPause"; groot: true
                         icoon: snel.speelt ? "media-playback-pause" : "media-playback-start"
-                        naam: snel.speelt ? snel.tr("Pauze", "Pause") : snel.tr("Afspelen", "Play")
+                        label: snel.speelt ? snel.tr("Pauze", "Pause") : snel.tr("Afspelen", "Play")
                         visible: snel.media !== null && snel.media.kan !== false
                     }
                     MediaKnop {
                         objectName: "mediaVolgende"
                         actie: "Next"; icoon: "media-skip-forward"
-                        naam: snel.tr("Volgende", "Next")
+                        label: snel.tr("Volgende", "Next")
                         visible: snel.media !== null && snel.media.kan !== false
                         enabled: snel.media !== null && snel.media.volgende === true
                     }
@@ -1438,15 +1438,15 @@ Rectangle {
         id: mk
         property string actie
         property string icoon
-        property string naam
+        property string label
         property bool groot: false
         implicitWidth: groot ? 38 : 32
         implicitHeight: implicitWidth
         Layout.alignment: Qt.AlignVCenter
         hoverEnabled: true
-        Accessible.name: naam
+        Accessible.name: label
         ToolTip.visible: hovered
-        ToolTip.text: naam
+        ToolTip.text: label
         ToolTip.delay: 500
         onClicked: snel.mediaDoe(actie)
         Keys.onReturnPressed: clicked()

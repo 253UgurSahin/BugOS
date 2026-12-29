@@ -719,6 +719,7 @@ QPushButton[soort="hoofd"] {{ border: 1px solid {k['knop_hoofd']}; }}
 QPushButton[ring="true"], QPushButton[soort="rand"][ring="true"] {{ border: 2px solid {k['accent']}; }}
 QFrame[kaart="true"], QPushButton#tegel, QPushButton#keuze, QLineEdit, QComboBox, QFrame#segment {{
   border: 1px solid {k['rand_sterk']}; }}
+QPushButton#tegel[ring="true"], QPushButton#keuze[ring="true"] {{ border: 2px solid {k['accent']}; }}
 /* The chosen part with the keyboard on it: a little smaller, so that the ring around it stands free (_ring_corner). */
 QFrame#segment QPushButton:checked[ring="true"] {{ border: 2px solid {k['achter']}; }}
 /* A round button that is on (Shuffle, Compare side by side): in light and dark only its icon has another colour. */

@@ -279,6 +279,7 @@ class Shell(QObject):
     snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
     closeKey = Signal()  # noqa: N815
     bureaublad = Signal(bool)
+    snapLayoutsAsked = Signal(str)  # noqa: N815
     hoofdSchermNaam = Property(str, lambda self: QGuiApplication.primaryScreen().name(), constant=True)
 
     @Slot(QObject, str, int, result=bool)

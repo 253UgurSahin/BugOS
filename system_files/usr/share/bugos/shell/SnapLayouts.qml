@@ -183,6 +183,7 @@ LaagVenster {
                                     anchors.centerIn: parent
                                     visible: !panel.byPointer
                                     text: part.modelData.number + 1
+                                    textFormat: Text.PlainText
                                     color: part.marked ? panel.r.o.accentTekst : panel.r.o.tekst
                                     font.pixelSize: Math.round(13 * panel.r.schaal)
                                 }
@@ -201,6 +202,7 @@ LaagVenster {
                 objectName: "snapName"
                 width: panel.width - 28
                 horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
                 text: panel.chosen >= 0 ? panel.parts[panel.chosen].name : panel.r.tr("Kies een plek", "Choose a place")
                 color: panel.r.o.tekst2
                 elide: Text.ElideRight

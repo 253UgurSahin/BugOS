@@ -831,17 +831,26 @@ _titel = _mq.findChild(QQuickItem, "mediaTitel")
 _sub = _mq.findChild(QQuickItem, "mediaArtiest")
 _speel = _mq.findChild(QQuickItem, "mediaSpeel")
 klopt(_kaart.isVisible() and _titel.property("text") == "Liedje" and _sub.property("text") == "A, B · Spotify"
-      and _speel.property("naam") in ("Pauze", "Pause"),
+      and _speel.property("label") in ("Pauze", "Pause"),
       f"media: the card shows the title, artist and player, and 'Pause' while it plays ({_sub.property('text')})")
+
+
+def _drawn(item) -> list[str]:
+    """The names of the icons in it."""
+    own = [item.property("naam")] if isinstance(item.property("naam"), str) else []
+    return own + [name for child in item.childItems() for name in _drawn(child)]
+
+
+klopt("media-playback-pause" in _drawn(_speel), f"media: the button has its icon ({_drawn(_speel)})")
 klopt(not _mq.findChild(QQuickItem, "mediaVorige").isEnabled() and _mq.findChild(QQuickItem, "mediaVolgende").isEnabled(),
       "media: 'previous' is grey when the player cannot go back")
 klik(_mv, _speel)
 klopt(_mzet[-1:] == [("media", "PlayPause:org.mpris.MediaPlayer2.spotify")]
-      and _speel.property("naam") in ("Afspelen", "Play"),
+      and _speel.property("label") in ("Afspelen", "Play"),
       f"media: play/pause goes to Spotify and shows 'Play' at once ({_mzet[-1:]})")
 _mq.setProperty("status", dict(_basis, media=dict(_lied, speelt=False)))
 wacht(80)
-klopt(_mq.property("speeltNu") is None and _speel.property("naam") in ("Afspelen", "Play"),
+klopt(_mq.property("speeltNu") is None and _speel.property("label") in ("Afspelen", "Play"),
       "media: once the status says 'paused' the card follows the status again")
 klik(_mv, _mq.findChild(QQuickItem, "mediaVolgende"))
 klopt(_mzet[-1:] == [("media", "Next:org.mpris.MediaPlayer2.spotify")], "media: next goes to Spotify")

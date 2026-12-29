@@ -351,6 +351,19 @@
    }
   },
   {
+   "page": "vpn",
+   "anchor": "home-wireguard",
+   "kind": "row",
+   "title": {
+    "en": "Home (WireGuard)",
+    "nl": "Thuis (WireGuard)"
+   },
+   "description": {
+    "en": "Not connected",
+    "nl": "Niet verbonden"
+   }
+  },
+  {
    "page": "bluetooth",
    "anchor": "section-your-devices",
    "kind": "section",
@@ -3379,7 +3392,7 @@
    "kind": "action",
    "title": {
     "en": "Restore defaults",
-    "nl": "Standaardinstellingen herstellen"
+    "nl": "Standaard terugzetten"
    },
    "keywords": "reset firewall terugzetten"
   },

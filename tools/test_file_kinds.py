@@ -218,7 +218,12 @@ view.show()
 def shown_rows() -> list[tuple[str, str]]:
     model = results_list.property("model")
     model = model.toVariant() if hasattr(model, "toVariant") else model
-    return [(r["heading"], r["app"]["naam"]) for r in model or []]
+    rows = [(r["heading"], r["app"]["naam"]) for r in model or []]
+    further.append([row for row in rows if row[0] == "Search further"])   # the web and the Store: under everything
+    return [row for row in rows if row[0] != "Search further"]
+
+
+further: list[list] = []
 
 
 def search(text: str, *names: str) -> list[tuple[str, str]]:
@@ -231,10 +236,12 @@ def search(text: str, *names: str) -> list[tuple[str, str]]:
 
 
 got = search("zip", "a.zip", "b.zip")
-check(got == [("Best match", "a.zip"), ("Files and folders", "b.zip"), ("Settings", "Zip files"), ("More results", "Extract")],
+check(got == [("Best match", "a.zip"), ("Files and folders", "b.zip"), ("Settings", "Zip files"), ("More results", "Extract")]
+      and further[-1] == [("Search further", "Search the Store"), ("Search further", "Search the web")],
       f"Start: a type of file: your files first ({got})")
 got = search("firefox", "firefox.txt")
-check(got == [("Best match", "Firefox"), ("Files and folders", "firefox.txt")], f"Start: the app with that name before a file ({got})")
+check(got == [("Best match", "Firefox"), ("Files and folders", "firefox.txt")],
+      f"Start: the app with that name before a file ({got})")
 got = search("browser", "browser.txt")
 check(got[0] == ("Best match", "Firefox") and ("Files and folders", "browser.txt") in got, f"Start: what an app is for, too ({got})")
 got = search("project", "project.txt")

@@ -1,4 +1,4 @@
-"""BugOS Settings: Devices > Mobile devices (Phone Link, key 'telefoon') and Updates and system > Nearby sharing
+"""BugOS Settings: Devices > Mobile devices (Phone Link, key 'telefoon') and Devices > Nearby sharing
 (key 'nearby'), with the dialog that pairs a phone or a computer.
 
 Where Windows 11 puts them: Bluetooth & devices > Mobile devices, and System > Nearby sharing. The backend is KDE
@@ -245,7 +245,7 @@ class PhoneLinkPage(Blad):
 
 
 class NearbySharingPage(Blad):
-    """Updates and system > Nearby sharing."""
+    """Devices > Nearby sharing."""
 
     sleutel, icoon = "nearby", "delen"
     titel_nl, titel_en = "Dichtbij delen", "Nearby sharing"

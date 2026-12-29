@@ -52,11 +52,12 @@ USER_OPENED = {
     "www.strawberrymusicplayer.org": "Store: an app's website button",
     "www.protondb.com": "Store: a game's 'ProtonDB' link",
     "areweanticheatyet.com": "Store: a game's anti-cheat link",
+    "duckduckgo.com": "Start: Search the web, only when you click it",
     "claude.com": "Store: the maker's download page of a direct app",
     "claude.ai": "a comment in bugos-webapp (a web app's window class)",
     "drive.google.com": "Cloud backup: 'Open in browser'",
 }
-NOT_A_CONNECTION = {"www.w3.org", "www.freedesktop.org", "linux.duke.edu",   # XML namespaces and spec links
+NOT_A_CONNECTION = {"www.w3.org", "www.freedesktop.org", "freedesktop.org", "linux.duke.edu",   # XML namespaces and spec links
                     "schemas.microsoft.com"}                                # the Windows answer file's namespace
 
 URL = re.compile(r"\b(?:https?|docker)://([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")

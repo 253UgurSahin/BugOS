@@ -1,5 +1,5 @@
 """Phone Link and Nearby sharing: KDE Connect (kdeconnectd) as the backend of Settings > Devices > Mobile devices,
-Settings > Updates and system > Nearby sharing, the Share picker (bugos-nearby-share) and bugos-phone-link-agent.
+Settings > Devices > Nearby sharing, the Share picker (bugos-nearby-share) and bugos-phone-link-agent.
 
 What runs, and when:
   * kdeconnectd runs only while Phone Link is on or Nearby sharing is not Off: the user unit bugos-phone-link.service

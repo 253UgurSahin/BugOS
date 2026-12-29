@@ -1,5 +1,4 @@
-"""Settings > Updates and system > Multitasking (MultitaskingPage, key 'multitasking'), where Windows 11 has it
-(System > Multitasking > Snap windows).
+"""Settings > Display and appearance > Multitasking (MultitaskingPage, key 'multitasking').
 
   Snap windows             KWin's quick tiling by dragging: kwinrc [Windows] ElectricBorderTiling (KWin's default
                            is on). Drag a window to a screen edge for a half, to a corner for a quarter. Meta+arrow

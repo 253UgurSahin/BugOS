@@ -222,7 +222,7 @@ class FirewallPage(Blad):
         lay = QHBoxLayout(buttons)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.restore_button = Knop(t("Standaardinstellingen herstellen", "Restore defaults"), "gewoon", "lijn:ongedaan")
+        self.restore_button = Knop(t("Standaard terugzetten", "Restore defaults"), "gewoon", "lijn:ongedaan")
         self.restore_button.clicked.connect(self.restore)
         self.details_button = Knop(t("Details", "Details"), "stil", "lijn:info")
         self.details_button.setAccessibleDescription(t("Firewallactiviteit", "Firewall activity"))
@@ -383,7 +383,7 @@ class FirewallPage(Blad):
         if self.status is not None and not self.status.on:
             text = t("Dit zet de firewall aan en verwijdert elke firewallregel die jij of apps hebben toegevoegd.",
                      "This turns the firewall on and removes every firewall rule you or apps added.")
-        if not vraag_ja(self, t("Standaardinstellingen herstellen?", "Restore defaults?"), text,
+        if not vraag_ja(self, t("Standaard terugzetten?", "Restore defaults?"), text,
                         t("Herstellen", "Restore"), enter_is_nee=True):
             return
         self.restore_button.setEnabled(False)

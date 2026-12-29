@@ -99,6 +99,9 @@ fam.HELPER = "/bin/true"   # there, so that the Family page is there
 parts.Follow.EVERY_MS = 400
 _loader = importlib.machinery.SourceFileLoader("instellingen", str(BIN / "bugos-settings"))
 settings = importlib.util.module_from_spec(importlib.util.spec_from_loader("instellingen", _loader))
+import bugos_settings_often  # noqa: E402
+
+bugos_settings_often.STAYS_MS = 50   # a page counts for 'Often used' at once: that is no part of what is counted below
 sys.modules["instellingen"] = settings
 _loader.exec_module(settings)
 
@@ -224,6 +227,14 @@ NOWHERE = {
     "media": "the player's own buttons",
     "tiles": "the quick menu's own buttons",
     "verborgen": "the quick menu's own buttons",
+    "wifi_list": "looks and changes nothing",
+    "bluetooth_list": "looks and changes nothing",
+    "app_volumes": "looks and changes nothing",
+    "wifi_connect": "the Wi-Fi page asks again every few seconds (B325); this computer has no network to connect to",
+    "wifi_disconnect": "the same",
+    "bluetooth_connect": "the Bluetooth page asks again every few seconds (B311); this computer has no device to connect to",
+    "bluetooth_disconnect": "the same",
+    "app_volume": "the Sound page asks again every few seconds (B277); nothing plays on this computer",
     "keyboard": "Settings lists the layouts there are; the one in use stands next to the clock",
     "accessibility:magnifier": "KWin does not tell how far it is zoomed in; Settings has only buttons for closer and further",
 }

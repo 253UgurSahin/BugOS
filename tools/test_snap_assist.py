@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test of BugOS Snap Assist (system_files/usr/share/kwin/effects/bugos_snapassist) and its two settings
-(Settings > Updates and system > Multitasking: Snap windows, Show snap suggestions).
+(Settings > Display and appearance > Multitasking: Snap windows, Show snap suggestions).
 
 KWin is not here, so stand-ins take the place of its QML types, with the same names and shape as KWin 6.8
 (src/scripting/workspace_wrapper.h, scriptedquicksceneeffect.h, windowmodel.h, src/window.h, src/tiles/tile.h and

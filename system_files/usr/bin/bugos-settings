@@ -81,7 +81,7 @@ from bugos_settings_vpn import VpnPage  # noqa: E402
 import bugos_settings_often as often_used  # noqa: E402
 from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
     QColor, QFont, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut,
 )
@@ -236,16 +236,23 @@ class PageTile(QPushButton):
         self.setAccessibleName(name)
         self.setMinimumHeight(px(56))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        ring_around(self, 12)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(px(16), px(8), px(12), px(8))
         lay.setSpacing(px(14))
         picture = QLabel()
         zet_label_icoon(picture, lijn_icoon(icon, "tekst2", 22, gekozen=None), 22)
         lay.addWidget(picture)
-        words = label(name, "rij")
+        words = self.words = label(name, "rij")
         lay.addWidget(words, 1)
         for w in (picture, words):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802  (the name on one line; Kolommen puts fewer next to each other when it does not fit)
+        self.words.ensurePolished()
+        margins = self.layout().contentsMargins()
+        return QSize(margins.left() + px(22) + self.layout().spacing() + self.words.fontMetrics().horizontalAdvance(self.words.text()) + px(4)
+                     + margins.right(), px(56))
 
 
 class StartPagina(Blad):
@@ -710,7 +717,8 @@ class Instellingen(Venster):
         if isinstance(blad, Blad):
             blad.zorg_gebouwd()
         if sleutel != "start":   # a page you stay on for a moment counts for 'Often used' on Home
-            QTimer.singleShot(often_used.STAYS_MS, self, lambda k=sleutel: self.isVisible() and self.huidige() == k
+            QTimer.singleShot(often_used.STAYS_MS, self, lambda k=sleutel: self.isVisible() and not self.isMinimized()
+                              and self.huidige() == k
                               and op_achtergrond(self, lambda: often_used.remember(k), lambda _done: None))
         self.nav.zet_open(self.nav.ouder(sleutel))
         self.nav.scrollToItem(self.nav.item(rij))

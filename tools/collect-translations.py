@@ -31,6 +31,7 @@ FROM_FILES = {
     "bugos_download_apps.DownloadApp.display": (),
     "bugos_overstap_toepassen.suggesties": ("bugos/overstap-apps.json",),
     "bugos_settings_search.text_of": (),
+    "bugos_start_search.what_it_is": (),
     "bugos_store_aliases.Alias.name": (),
     "bugos_store_aliases.Target.text": ("bugos/windows-apps.json", "bugos/windows-names.json"),
     "bugos_ui.app_identity": ("applications/bugos-*.desktop",),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Phone Link (Settings > Mobile devices) and Nearby sharing (Settings > Updates and system > Nearby sharing,
+"""Tests for Phone Link (Settings > Mobile devices) and Nearby sharing (Settings > Devices > Nearby sharing,
 the Share picker, 'Share' in Files).
 
   1. bugos_phone_link without D-Bus: settings and the marker, pairing rules, the share plugin's save folder, the

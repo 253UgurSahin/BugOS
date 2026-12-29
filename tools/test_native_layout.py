@@ -84,7 +84,7 @@ ZELFDE_MAG = {
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
     # Toetscombinaties (Instellingen > Toetsenbord): die heten in elke taal hetzelfde.
-    "Win + ", "Ctrl + ", "Alt + ",
+    "Win + ", "Ctrl + ", "Alt + ", "Win, Alt+F1",
     # What is new in a version (Settings > Updates): commit subjects from the build, English in every language.
     "• ",
     # Settings > Graphics card: the sample card's name and its driver line (the driver's own name and the memory).
@@ -1059,7 +1059,7 @@ if _resultaat is not None:
     _resultaat.geklikt.emit()
     verwerk()
     klopt(w.huidige() == "printers" and _nav.sleutel(_nav.currentRow()) == "printers"
-          and _nav.zichtbare_delen() == ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts",
+          and _nav.zichtbare_delen() == ["bluetooth", "telefoon", "nearby", "printers", "muis", "toetsenbord", "shortcuts",
                                      "controllers", "headset", "lighting"],
           f"B-13: the search result opens Devices > Printers in the sidebar ({w.huidige()}, {_nav.zichtbare_delen()})")
 w.zoekveld.setText("")

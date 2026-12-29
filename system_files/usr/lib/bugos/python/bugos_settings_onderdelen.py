@@ -677,7 +677,7 @@ BETA_PAGES = frozenset({
     "lighting",          # Devices > Lighting (OpenRGB)
     "battery-usage",     # Power > Battery usage (the estimate of bugos_battery_usage)
     "telefoon",          # Devices > Mobile devices (Phone Link, KDE Connect)
-    "nearby",            # Updates and system > Nearby sharing (KDE Connect)
+    "nearby",            # Devices > Nearby sharing (KDE Connect)
     "contrast",          # Easier to see > Contrast themes
 })
 BETA_ROWS = frozenset({

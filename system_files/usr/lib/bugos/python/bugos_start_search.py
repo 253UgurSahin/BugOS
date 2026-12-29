@@ -76,6 +76,11 @@ def add_names(apps: list[dict], names: dict[str, list[str]]) -> None:
             a["zoek"] = " ".join([a.get("zoek", ""), *a["names"]])
 
 
+def what_it_is(row: dict) -> str:
+    """The line of the Store about an app: only searched in, never shown."""
+    return t(row.get("nl") or "", row.get("en") or "")
+
+
 def store_apps(catalogue: Path, installed: Callable[[str], bool], names: dict[str, list[str]]) -> list[dict]:
     """The apps in the Store's own list that are not on this computer. A damaged or missing list gives none."""
     try:
@@ -88,7 +93,7 @@ def store_apps(catalogue: Path, installed: Callable[[str], bool], names: dict[st
             app_id, name = row["id"], row["naam"]
             if "builtin" in row or installed(app_id):
                 continue
-            what = t(row.get("nl") or "", row.get("en") or "")
+            what = what_it_is(row)
         except (KeyError, TypeError, AttributeError):
             continue
         mine = keys(names.get(app_id.lower(), []))

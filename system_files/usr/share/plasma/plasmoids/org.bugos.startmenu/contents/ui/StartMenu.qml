@@ -4,7 +4,7 @@
 // "Recommended" (recently opened files) in two columns. Below that, in the
 // same scrolling page: the apps you used last (the default), "All apps" from A
 // to Z under letter headers (or as a grid), or nothing (belowPinned /
-// allAppsView, Settings > Appearance > Taskbar and Start). At the bottom:
+// allAppsView, Settings > Display and appearance > Start menu). At the bottom:
 // you, Lock, and one power button with a small menu (Sleep, Sign out, Restart, Shut down).
 //
 // Dit bestand gebruikt alleen gewone QtQuick, zodat het ook buiten Plasma
@@ -25,7 +25,7 @@ Rectangle {
     // Gegevens van bugos-start-data (apps, favorieten, recent, gebruiker).
     property var gegevens: ({ apps: [], favorieten: [], recent: [], gebruiker: { naam: "" }, taakbalk_kan: false })
     property bool nederlands: true
-    // What Start shows below Pinned (Settings > Appearance > Taskbar and Start; bugos-shell reads ~/.config/bugos/start-menu):
+    // What Start shows below Pinned (Settings > Display and appearance > Start menu; bugos-shell reads ~/.config/bugos/start-menu):
     // "recent" (the apps you used last, the default), "all" (every app from A to Z) or "none".
     property string belowPinned: "recent"
     // How All apps looks: "list" (one app per line under letter headers, the default) or "grid" (tiles like Pinned).
