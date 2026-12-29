@@ -119,6 +119,15 @@ for style in ("Basic", "Fusion"):
             todo.extend(it.childItems())
         return None
 
+    def slider_in(top: QQuickItem) -> QQuickItem | None:
+        todo = [top]
+        while todo:
+            it = todo.pop()
+            if it.property("stepSize") == 5:
+                return it
+            todo.extend(it.childItems())
+        return None
+
     # ---------------------------------------------------------------- sound output
     arrow = item("outputPicker")
     check(arrow is not None and arrow.isVisible(), f"[{style}] output: an arrow next to the volume slider (3 outputs)")
@@ -131,7 +140,7 @@ for style in ("Basic", "Fusion"):
           and rows[1].property("selected") is False and js(rows[1].property("modelData"))["name"] == "LG ULTRAGEAR",
           f"[{style}] output: every output with its name, the current one marked")
     click(view, rows[1])
-    check(sent == [("output", "58")], f"[{style}] output: a click makes it the default ({sent})")
+    check(sent == [("app_volumes", ""), ("output", "58")], f"[{style}] output: a click makes it the default ({sent})")
     rows = [item(f"row-{i}") for i in (51, 58, 77)]
     check(rows[1].property("selected") is True and rows[0].property("selected") is False,
           f"[{style}] output: the new choice shows at once")
@@ -171,9 +180,30 @@ for style in ("Basic", "Fusion"):
     check(q.property("page") == "" and item("volume").isVisible(), f"[{style}] output: back to the buttons")
     q.setProperty("status", dict(BASE, outputs=OUTPUTS[:1]))
     wait(50)
-    check(not item("outputPicker").isVisible(), f"[{style}] output: no arrow with only one output")
+    sent.clear()
+    click(view, item("outputPicker"))
+    check(sent == [("app_volumes", "")] and item("appVolumeEmpty").isVisible(), f"[{style}] app volume: read when the list opens; nothing plays ({sent})")
+    q.setProperty("status", dict(BASE, app_volumes=[{"id": 7, "name": "Firefox", "icon": "firefox", "volume": 80},
+                                                    {"id": 9, "name": "Music", "icon": "", "volume": 45}]))
+    wait(50)
+    slider = slider_in(item("app-0"))
+    check(item("app-1").isVisible() and slider.property("value") == 80 and accessible(slider, "name") == "Firefox"
+          and not item("appVolumeEmpty").isVisible(), f"[{style}] app volume: a slider for each app that plays")
+    sent.clear()
+    slider.forceActiveFocus()
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    wait(250)
+    check(sent == [("app_volume", "7:85")], f"[{style}] app volume: the slider sets that app ({sent})")
+    q.setProperty("page", "")
+    sent.clear()
     q.setProperty("status", dict(BASE))
     wait(50)
+
+    sent.clear()
+    slider_in(item("volume")).forceActiveFocus()
+    QTest.keyClick(view, Qt.Key.Key_Right)
+    wait(250)
+    check(sent == [("volume", "45")], f"[{style}] volume: an arrow key goes one step from where it is (40), not from 0 ({sent})")
 
     # ---------------------------------------------------------------- edit mode
     sent.clear()
@@ -283,11 +313,11 @@ for style in ("Basic", "Fusion"):
     q.setProperty("status", dict(BASE, tiles=tiles, outputs=[OUTPUTS[0], OUTPUTS[2]]))   # that screen is off
     wait(50)
     went.append(at())
-    q.setProperty("status", dict(BASE, tiles=tiles, outputs=OUTPUTS[:1]))   # the other one too: no arrow any more
+    q.setProperty("status", dict(BASE, tiles=tiles, outputs=OUTPUTS[:1]))   # the other one too: the arrow stays, for the apps
     wait(50)
     QMetaObject.invokeMethod(q, "back", Q_RETURN_ARG("QVariant"))
     went.append(at())
-    check(went == ["row-58 (ring)", "row-51 (ring)", "aanpassen (ring)"],
+    check(went == ["row-58 (ring)", "row-51 (ring)", "outputPicker (ring)"],
           f"[{style}] keyboard: a sound output that goes away hands it on, and so does the arrow ({went})")
     q.setProperty("status", dict(BASE, tiles=tiles))
     wait(50)

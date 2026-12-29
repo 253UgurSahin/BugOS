@@ -80,11 +80,12 @@ Rectangle {
         : status.tiles !== undefined && status.tiles !== null ? alsLijst(status.tiles)
         : defaultTiles.filter(w => alsLijst(status.verborgen).indexOf(w) < 0)
     // The arrow next to the volume slider: only with more than one sound output.
-    readonly property bool outputPickable: alsLijst(status.outputs).length > 1
+    readonly property bool outputPickable: typeof status.volume === "number"
     // The networks nearby and the paired devices (bugos-start-data --zet wifi_list | bluetooth_list): only an answer that was
     // asked for has them, so they are kept here. null: not read yet.
     property var networks: null
     property var devices: null
+    property var soundApps: []   // the apps that play sound now (--zet app_volumes)
     // Read when the list opens (what is known at once, then a search for networks), and now and then while it is open.
     function readList(first) {
         if (page === "wifi" && status.wifi === true) {
@@ -93,10 +94,12 @@ Rectangle {
             zet("wifi_list", "scan")
         } else if (page === "bluetooth" && status.bluetooth === true)
             zet("bluetooth_list", "")
+        else if (page === "outputs")
+            zet("app_volumes", "")
     }
     Timer {
         interval: 15000; repeat: true
-        running: snel.visible && (snel.page === "wifi" || snel.page === "bluetooth") && snel.pendingChoice === null
+        running: snel.visible && (snel.page === "wifi" || snel.page === "bluetooth" || snel.page === "outputs") && snel.pendingChoice === null
         onTriggered: snel.readList(false)
     }
     readonly property bool radioOn: page === "wifi" ? status.wifi === true : status.bluetooth === true
@@ -104,6 +107,8 @@ Rectangle {
     onStatusChanged: {
         if (status.wifi_list !== undefined)
             networks = alsLijst(status.wifi_list)
+        if (status.app_volumes !== undefined)
+            soundApps = alsLijst(status.app_volumes)
         if (status.bluetooth_list !== undefined)
             devices = alsLijst(status.bluetooth_list)
         if (radioOn && !radioWasOn)
@@ -797,9 +802,9 @@ Rectangle {
                     // Op het luidsprekertje klikken: geluid uit of weer aan (zoals Windows).
                     knopNaam: snel.status.stil ? snel.tr("Geluid aan", "Unmute") : snel.tr("Geluid uit", "Mute")
                     onIcoonGeklikt: snel.zet("stil", snel.status.stil ? "uit" : "aan")
-                    // The arrow of Windows 11: choose the sound output (only with more than one).
+                    // The arrow of Windows 11: choose the sound output, and the volume of each app.
                     hasList: snel.outputPickable
-                    listName: snel.tr("Geluidsuitvoer kiezen", "Select a sound output")
+                    listName: snel.tr("Geluidsuitvoer en volume per app", "Sound output and app volume")
                     onListClicked: arrow => snel.openList("outputs", arrow)
                 }
                 SchuifRij {
@@ -994,9 +999,65 @@ Rectangle {
                     }
                 }
             }
+            // The list of sound outputs: the volume of each app that plays sound now, under it.
+            Label {
+                objectName: "appVolumeTitle"
+                visible: snel.page === "outputs"
+                Layout.fillWidth: true
+                Layout.topMargin: 10
+                Layout.leftMargin: 10
+                text: snel.tr("Volume per app", "App volume")
+                Accessible.role: Accessible.Heading
+                color: snel.tekst
+                font.pixelSize: Math.round(13 * snel.schaal)
+                font.weight: Font.DemiBold
+            }
+            Repeater {
+                model: snel.page === "outputs" ? snel.soundApps.length : 0   // (the number: a new list keeps the sliders)
+                delegate: ColumnLayout {
+                    id: appVolume
+                    required property int index
+                    readonly property var app: snel.soundApps[index] || ({ id: 0, name: "", icon: "", volume: 0 })
+                    objectName: "app-" + index
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    Layout.rightMargin: 4
+                    spacing: 0
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        text: appVolume.app.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: snel.tekst2
+                        font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+                    }
+                    SchuifRij {
+                        visible: true
+                        wat: "app_volume"
+                        naam: appVolume.app.name
+                        icoon: appVolume.app.icon || "audio-volume-high"
+                        ownIcon: (appVolume.app.icon || "") !== ""
+                        now: appVolume.app.volume
+                        sendBefore: appVolume.app.id + ":"
+                        alignEnd: false
+                        naar: "geluid"
+                    }
+                }
+            }
+            Label {
+                objectName: "appVolumeEmpty"
+                visible: snel.page === "outputs" && snel.soundApps.length === 0
+                Layout.fillWidth: true
+                Layout.leftMargin: 10
+                Layout.bottomMargin: 6
+                text: snel.tr("Er speelt nu niets.", "Nothing is playing now.")
+                color: snel.tekst2
+                font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
+            }
             Label {
                 objectName: "listEmpty"
-                visible: listPage.rows.length === 0
+                visible: listPage.rows.length === 0 && snel.page !== "outputs"
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 Layout.bottomMargin: 6
@@ -1256,6 +1317,11 @@ Rectangle {
         property string meerNaam
         property string knopNaam: ""     // leeg: het pictogram is geen knop
         property int minimum: 0
+        property real now: snel.status[wat] || 0
+        property string sendAs: wat        // the setting that a new value goes to, and what stands before the value
+        property string sendBefore: ""
+        property bool ownIcon: false       // an app's own (coloured) icon
+        property bool alignEnd: true       // keep the room of the arrow, so the sliders line up
         property bool hasList: false       // an arrow at the end that opens a list (the sound outputs)
         property string listName: ""
         signal icoonGeklikt()
@@ -1294,7 +1360,10 @@ Rectangle {
                     anchors.centerIn: parent
                     width: 18; height: 18
                     sourceComponent: snel.icoonTekenaar
-                    onLoaded: item.naam = Qt.binding(() => rij.icoon)
+                    onLoaded: {
+                        item.naam = Qt.binding(() => rij.icoon)
+                        if (item.hasOwnProperty("eigen")) item.eigen = rij.ownIcon
+                    }
                 }
             }
         }
@@ -1316,9 +1385,11 @@ Rectangle {
             property real teSturen: 0
             property bool vasthouden: false
             onMoved: { teSturen = value; vasthouden = true; verzend.restart(); loslaten.restart() }
-            Binding { target: schuif; property: "value"; value: snel.status[rij.wat] || 0
-                      when: !schuif.pressed && !schuif.vasthouden }
-            Timer { id: verzend; interval: 150; onTriggered: snel.zet(rij.wat, String(Math.round(schuif.teSturen))) }
+            Binding { target: schuif; property: "value"; value: rij.now
+                      when: !schuif.pressed && !schuif.vasthouden
+                      // Keep the value when it lets go: an arrow key first presses the slider, and it jumped to 0.
+                      restoreMode: Binding.RestoreNone }
+            Timer { id: verzend; interval: 150; onTriggered: snel.zet(rij.sendAs, rij.sendBefore + Math.round(schuif.teSturen)) }
             Timer { id: loslaten; interval: 2500; onTriggered: schuif.vasthouden = false }
             background: Rectangle {
                 x: schuif.leftPadding
@@ -1357,7 +1428,7 @@ Rectangle {
             onClicked: rij.listClicked(listArrow)
         }
         Item {
-            visible: !rij.hasList && snel.outputPickable
+            visible: rij.alignEnd && !rij.hasList && snel.outputPickable
             implicitWidth: 30
         }
     }

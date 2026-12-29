@@ -2101,6 +2101,14 @@ def snel_zet(wat: str, waarde: str) -> None:
         set_accessibility(waarde)
     elif wat == "vpn":
         set_vpn(waarde)
+    elif wat == "app_volumes":
+        QUICK_LISTS[wat] = quick_app_volumes()
+    elif wat == "app_volume":   # "<number of the stream>:<percent>"
+        import bugos_config as bi
+        number, _, percent = waarde.partition(":")
+        if number.isdigit() and percent.isdigit() and not bi.zet_app_volume(int(number), int(percent)):
+            journal(f"app volume: stream {number} is gone")
+        QUICK_LISTS["app_volumes"] = quick_app_volumes()
     elif wat in ("wifi_list", "bluetooth_list"):
         QUICK_LISTS[wat] = quick_wifi_list(waarde == "scan") if wat == "wifi_list" else quick_bluetooth_list()
     elif wat in ("wifi_connect", "wifi_disconnect"):
@@ -2149,6 +2157,14 @@ def set_wifi_network(name: str, on: bool) -> None:
         los_starten("bugos-settings", "wifi", "--setting", f"network={name}")
     else:
         report_error(t("Verbinden met {name} lukte niet.", "Couldn't connect to {name}.").format(name=name))
+
+
+def quick_app_volumes() -> list[dict]:
+    """The apps that play sound now, with their volume (as on Settings > Sound)."""
+    if os.environ.get("BUGOS_SNEL_VOORBEELD"):
+        return [{"id": 1, "name": "Firefox", "icon": "firefox", "volume": 80}, {"id": 2, "name": "Music", "icon": "bugos-muziek", "volume": 45}]
+    import bugos_config as bi
+    return [{"id": number, "name": name, "icon": icon, "volume": volume} for number, name, volume, icon in bi.apps_geluid()]
 
 
 def quick_bluetooth_list() -> list[dict]:
