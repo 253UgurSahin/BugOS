@@ -207,16 +207,18 @@ TITLE_BAR = {
     "gap": 4,                     # between items in our own apps
     "gap_title_only": 10,         # between the icon and the title in other apps
     "icon": 16,                   # app icon in front of the title (other apps)
-    "menu_button": (28, 26),
-    "window_button": (32, 26),    # minimize, maximize, close: Windows order, flush right
-    "action_button": (32, 26),
+    # Big enough to hit without aiming (they were 28 and 32 x 26). A click right above, below or outside of one is for it
+    # too (TitleBar.near_button, and the padding in the KWin decoration): the corner of the screen closes the window.
+    "menu_button": (32, 30),
+    "window_button": (44, 30),    # minimize, maximize, close: Windows order, flush right, touching
+    "action_button": (36, 30),
     "button_radius": 6,
     "glyph": 12,                  # window button glyph size
     "menu_glyph": 14,
     "glyph_line": 1.6,            # real stroke width in logical px
     "title_px": 12.5,
     "title_weight": 500,          # Inter medium (docs/BRAND.md)
-    "tab_height": 26,
+    "tab_height": 28,
     "tab_radius": 6,
     "tab_pad": 10,
     "tab_gap": 8,
@@ -540,7 +542,7 @@ QPushButton#keuze:hover {{ border: 2px solid {k['rand_sterk']}; }}
 QPushButton#keuze:checked {{ border: 2px solid {k['accent']}; background: {k['vlak']}; }}
 QPushButton#keuze:checked:disabled {{ border: 2px solid {k['text_off']}; }}
 
-QPushButton#tekstlink {{ background: transparent; border: none; padding: 2px 0; color: {k['accent_gekozen']};
+QPushButton#tekstlink {{ background: transparent; border: none; padding: 5px 0; color: {k['accent_gekozen']};
   font-size: 13px; }}
 QPushButton#tekstlink:hover {{ text-decoration: underline; }}
 QPushButton#tekstlink:disabled {{ color: {k['text_off']}; }}
@@ -597,6 +599,7 @@ QProgressBar#dun[vol="true"]::chunk {{ background: {k['let_op']}; }}
 
 QFrame#rij {{ background: transparent; border-radius: 8px; }}
 QFrame#rij[klikbaar="true"]:hover {{ background: {k['knop']}; }}
+QFrame#rij[rowtarget="true"] {{ background: {k['vlak_hover']}; }}
 QFrame#rij[klikbaar="true"][ring="true"] {{ background: {k['knop']}; border: 2px solid {k['accent']}; }}
 QPushButton#rond {{ min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;
   background: {k['knop']}; border: none; padding: 0; }}
@@ -619,12 +622,12 @@ QPushButton#appmenu[ring="true"] {{ border: 2px solid {k['accent']}; min-width: 
 QPushButton#appmenu::menu-indicator {{ image: none; width: 0; }}
 QFrame#segment {{ background: {k['knop']}; border-radius: 8px; border: none; }}
 QFrame#segment QPushButton {{ background: transparent; border: none; border-radius: 6px; padding: 0 10px;
-  min-height: 24px; max-height: 24px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
+  min-height: 26px; max-height: 26px; font-size: 12px; font-weight: 500; color: {k['tekst2']}; }}
 QFrame#segment QPushButton:hover:!checked {{ color: {k['tekst']}; }}
 QFrame#segment QPushButton:checked {{ background: {k['segment_gekozen']}; color: {k['segment_tekst']}; font-weight: 600; }}
 QFrame#segment QPushButton:disabled {{ color: {k['text_off']}; }}
-QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 0 8px; min-height: 20px;
-  max-height: 20px; }}
+QFrame#segment QPushButton[ring="true"] {{ border: 2px solid {k['accent']}; padding: 0 8px; min-height: 22px;
+  max-height: 22px; }}
 /* A segment in the window title bar (canvas step 9, Task Manager): items padded 12, regular until chosen. */
 QFrame#segment[titlebar="true"] QPushButton {{ padding: 0 12px; font-weight: 400; }}
 QFrame#segment[titlebar="true"] QPushButton[ring="true"] {{ padding: 0 10px; }}
@@ -677,7 +680,7 @@ QMenu::separator {{ height: 1px; background: {k['rand']}; margin: 6px 8px; }}
 /* D-16: de tooltip volgt het thema (donker vlak in donker, licht in licht), met een rand zodat hij loskomt van wat
    eronder ligt. Eerst was hij omgekeerd (de tekstkleur als achtergrond): een fel licht vlak in het donkere thema. */
 QToolTip {{ background: {k['vlak']}; color: {k['tekst']}; border: 1px solid {k['rand_sterk']}; border-radius: 6px; padding: 5px 9px; }}
-QCheckBox, QRadioButton {{ spacing: 10px; font-size: 13px; }}
+QCheckBox, QRadioButton {{ spacing: 10px; font-size: 13px; min-height: 28px; }}
 /* The box and the circle: 18 px, as in the KDE apps (tools/kvantum/svg_theme.py). Fusion draws them a little darker than
    the window: on a dark window nothing was left of an empty one (B407). */
 QCheckBox::indicator, QRadioButton::indicator {{ width: 16px; height: 16px; border: 1px solid {k['tekst3']}; border-radius: 6px;
@@ -1621,6 +1624,8 @@ LIJN = {
     # Een envelop: e-mail (Haal alles van je oude pc: Thunderbird en Outlook).
     "mail": '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7.5 8 6 8-6"/>',
     "wifi": '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0M5.8 12.6a9 9 0 0 1 12.4 0M8.9 16a4.6 4.6 0 0 1 6.2 0M12 19.4h.01"/>',
+    "wifi_goed": '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0" opacity="0.3"/><path d="M5.8 12.6a9 9 0 0 1 12.4 0M8.9 16a4.6 4.6 0 0 1 6.2 0M12 19.4h.01"/>',
+    "wifi_zwak": '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0M5.8 12.6a9 9 0 0 1 12.4 0" opacity="0.3"/><path d="M8.9 16a4.6 4.6 0 0 1 6.2 0M12 19.4h.01"/>',
     # Een netwerkstekker met kabel: voor 'verbonden via de kabel' (A-09), zodat een pc zonder wifi geen wifi-teken krijgt.
     "kabel": '<rect x="7" y="3.5" width="10" height="9" rx="1.5"/><path d="M10 3.5v3M14 3.5v3M9.5 12.5v2.5h5v-2.5M12 15v5.5"/>',
     "bluetooth": '<path d="m7 7.5 10 9-5 4.5V3l5 4.5-10 9"/>',
@@ -1678,6 +1683,25 @@ LIJN = {
     "kruis": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     "uitroep": '<path d="M12 3.8 2.8 19.5h18.4z"/><path d="M12 9.5v4.5M12 16.8v.3"/>',
     "zoek": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    # Settings: the sidebar and rows that had the icon of something else.
+    "taakbalk": '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 15h18M9.5 17.3h.01M12 17.3h.01M14.5 17.3h.01"/>',
+    "sneltoets": '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="m8 14 4-4.5 4 4.5"/>',
+    "schild": '<path d="M12 3.5 5 6v5.5c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/>',
+    "sleutel": '<circle cx="8" cy="15.5" r="4"/><path d="m11 12.5 8.5-8.5M15.5 8l3 3"/>',
+    "standaard_app": '<rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/>'
+                     '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><path d="m13.5 17 2.3 2.3 4.2-4.6"/>',
+    "geschiedenis": '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.3l2.8 1.7"/>',
+    "microfoon_uit": '<path d="M9 9v2.5a3 3 0 0 0 4.7 2.5M15 11.2V6.5a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10.7 5M18.5 11.5a6.5 6.5 0 0 1-.6 2.7'
+                     'M12 18v2.5M9 20.5h6M4 3.5l16 17"/>',
+    "linkshandig": '<rect x="7" y="3.5" width="10" height="17" rx="5"/><path d="M12 3.5v7M7 10.5h10"/>'
+                   '<path d="M8.3 9.5V8.5A4 4 0 0 1 11 4.7v4.8z" fill="{k}" stroke="none"/>',
+    "scrollen": '<path d="M12 4v16M8 7.5 12 3.5l4 4M8 16.5l4 4 4-4"/>',
+    "tabel": '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/>',
+    "meter": '<path d="M5.2 18a9 9 0 1 1 13.6 0M12 13.5l4-4.5"/><path d="M12 13.5h.01"/>',
+    "winkel": '<path d="M5.5 8.5h13l-1 11.5h-11z"/><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/>',
+    "afmelden": '<path d="M13.5 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20h7M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5"/>',
+    "stop": '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    "tv": '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="m8.5 3.5 3.5 3.5 3.5-3.5"/>',
     "laptop": '<rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 19h19"/>',
     "kaart": '<path d="M9 3.5h7.5A1.5 1.5 0 0 1 18 5v14a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V6.5z"/>'
              '<path d="M10 7V9.5M13 7V9.5M16 7V9.5"/>',

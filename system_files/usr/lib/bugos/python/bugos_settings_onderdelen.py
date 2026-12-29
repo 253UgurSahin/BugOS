@@ -9,9 +9,10 @@ from contextlib import contextmanager, suppress
 from functools import cache
 
 from bugos_base import log_error
-from bugos_ui import (K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, for_once,
+from bugos_ui import (Groep, K, Chip, FilterList, Knop, Pagina, Rij, Schuif, StreepKnop, Venster, Zoekveld, button_text, for_once,
                       kde_instelling, label, lijn_icoon, ronde_knop, px, schaal_css, schermmaat, t, thread_run, zoeksleutel)
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QBoxLayout, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLayout,
     QLineEdit, QListWidgetItem, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget,
@@ -435,8 +436,10 @@ class Kolommen(QWidget):
     half scherm (640 px) werd de pagina daardoor breder dan het venster: een balk om opzij te schuiven en de kaart
     'Snel' half weg (B-02). Verborgen kaarten (geen wifi, geen bluetooth) tellen niet mee en laten geen gat achter."""
 
-    def __init__(self, ruimte: int = 12):
+    def __init__(self, ruimte: int = 12, at_most: int = 0):
+        """at_most: never more than this many next to each other (0: as many as fit)."""
         super().__init__()
+        self.at_most = at_most
         self._rooster = QGridLayout(self)
         self._rooster.setContentsMargins(0, 0, 0, 0)
         self._rooster.setSpacing(ruimte)
@@ -453,6 +456,14 @@ class Kolommen(QWidget):
         self._leg(self._aantal(self.width()) if self.width() > 0 else len(self.zichtbaar()) or 1)
         return w
 
+    def clear(self) -> None:
+        for w in self._items:
+            w.removeEventFilter(self)
+            self._rooster.removeWidget(w)
+            w.hide()   # at once: deleteLater only happens in the next round of the event loop
+            w.deleteLater()
+        self._items = []
+
     def zichtbaar(self) -> list[QWidget]:
         return [w for w in self._items if not verborgen(w)]
 
@@ -466,7 +477,7 @@ class Kolommen(QWidget):
         if n <= 1:
             return 1
         nodig, ruimte = self._smalst(), self._rooster.spacing()
-        for k in range(n, 0, -1):
+        for k in range(min(n, self.at_most or n), 0, -1):
             if 3 < n < 2 * k and n % k == 1:
                 continue      # 4 cards: 4 or 2 next to each other, not 3 + 1 (in a long list one may be alone, B718)
             if k == 1 or k * nodig + (k - 1) * ruimte <= breed:
@@ -602,6 +613,10 @@ class Regelaar(QWidget):
         self.wacht.timeout.connect(lambda: self.veranderd.emit(self.balk.value()))
         self.balk.valueChanged.connect(lambda w: (self.getal.setText(f"{w}%"), self.wacht.start()))
 
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Long enough to set 1 % with the mouse, where there is room."""
+        return QSize(px(340), super().sizeHint().height())
+
     def held(self) -> bool:
         """Somebody is moving it, or did just now: what was read must not move it back."""
         return self.balk.isSliderDown() or self.wacht.isActive()
@@ -621,18 +636,19 @@ def schuifje(aan: bool, omgezet) -> Schuif:
     return s
 
 
-def menu_bij(knop: QWidget, items: list[tuple[str, str, object]]) -> None:
-    """Een klein menu onder een knop: [(icoon, tekst, actie), ...]."""
+def menu_bij(knop: QWidget, items: list[tuple[str | QIcon, str, object]]) -> None:
+    """Een klein menu onder een knop: [(icoon, tekst, actie), ...]. icoon: a line icon by its name, or a picture (an app)."""
     m = for_once(QMenu(knop))
     for ic, tekst, actie in items:
-        a = m.addAction(lijn_icoon(ic, "tekst", 18, gekozen=None), button_text(tekst))
+        a = m.addAction(ic if isinstance(ic, QIcon) else lijn_icoon(ic, "tekst", 18, gekozen=None), button_text(tekst))
         a.triggered.connect(lambda _c=False, f=actie: f())
     m.exec(knop.mapToGlobal(knop.rect().bottomLeft()))
 
 
-def meer_knop(items_maker) -> QPushButton:
-    """Een '…'-knopje dat een menu opent (items_maker geeft de lijst voor menu_bij)."""
-    k = ronde_knop("meer", t("Meer", "More"), klein=True)
+def meer_knop(items_maker, icoon: str = "meer", tip: str = "") -> QPushButton:
+    """Een '…'-knopje dat een menu opent (items_maker geeft de lijst voor menu_bij). A click on its row opens the menu too."""
+    k = ronde_knop(icoon, tip or t("Meer", "More"), klein=True)
+    k.setProperty("row_opens", True)
     k.clicked.connect(lambda _c=False: menu_bij(k, items_maker()))
     return k
 
@@ -650,6 +666,7 @@ BETA_PAGES = frozenset({
     "console-mode",      # Apps and gaming > Console mode
     "captures",          # Apps and gaming > Captures
     "graphics-card",     # Apps and gaming > Graphics card (FSR 4 / DLSS upgrade, performance tuning)
+    "vpn",               # Network and internet > VPN (NetworkManager)
     "firewall",          # Account and privacy > Firewall
     "app-permissions",   # Account and privacy > App permissions (Flatpak permission store and overrides)
     "family",            # Account and privacy > Family (screen time, Family-safe DNS)
@@ -700,7 +717,9 @@ BETA_ROWS = frozenset({
     "console-mode/add-my-other-games-to-steam",   # non-Steam shortcuts for Heroic, Lutris, Flatpak and Windows games
     "multitasking/open-extracted-files",           # Files: this window, a tab or a new window (bugos_files_open)
     "multitasking/show-snap-suggestions",          # Snap Assist (the KWin effect bugos_snapassist)
-    "taakbalk/section-clock-and-quick-menu",       # the dock's tray next to the apps (Paneel.qml trayBijApps)
+    "start/section-often-used",      # Home: the pages you open the most
+    "geluid/section-app-volume",     # the volume of each app that plays something (pactl sink-inputs)
+    "taakbalk/clock-and-quick-menu",               # the dock's tray next to the apps (Paneel.qml trayBijApps)
 })
 
 
@@ -714,7 +733,7 @@ class BetaBadge(Chip):
 
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"background:{K['accent_zacht']};color:{K['accent_gekozen']};border-radius:8px;"
-                           f"padding:1px 7px;font-size:{px(11)}px;font-weight:600;")
+                           f"padding:1px 7px;font-size:{px(12)}px;font-weight:600;")
 
 
 def is_beta(page: str, anchor: str = "") -> bool:
@@ -813,6 +832,14 @@ SMAL_VANAF = 480
 def pagina_marge(breed: int) -> int:
     """De marge links en rechts van een pagina (en van de tabjes erboven) bij deze breedte (B-02)."""
     return PAGINA_MARGE_SMAL if breed < px(SMAL_VANAF) else PAGINA_MARGE
+
+
+def kaart_zonder_kop(lay: QVBoxLayout) -> Groep:
+    """Een kaart met regels, zoals Pagina.kaart(), maar het kopje staat er los boven (dan kan het apart weg)."""
+    g = Groep()
+    g.lay.setContentsMargins(4, 4, 4, 4)
+    lay.addWidget(g)
+    return g
 
 
 class Blad(Pagina):
@@ -1060,9 +1087,9 @@ class KiesDialoog(QDialog):
         lay.addWidget(self.niets)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         weg.clicked.connect(self.reject)
-        ok = Knop(t("Kiezen", "Choose"), "hoofd")
+        ok = Knop(t("Kiezen", "Choose"), "hoofd", "lijn:vink")
         ok.clicked.connect(self.accept)
         ok.setDefault(True)
         self.ok = ok
@@ -1138,9 +1165,9 @@ class WachtwoordDialoog(QDialog):
         lay.addWidget(self.oog, 0, Qt.AlignmentFlag.AlignLeft)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         weg.clicked.connect(self.reject)
-        self.ok = Knop(t("Wachtwoord instellen", "Set password"), "hoofd")
+        self.ok = Knop(t("Wachtwoord instellen", "Set password"), "hoofd", "lijn:slot")
         self.ok.setEnabled(False)
         self.ok.clicked.connect(self.accept)
         knoppen.addWidget(weg)

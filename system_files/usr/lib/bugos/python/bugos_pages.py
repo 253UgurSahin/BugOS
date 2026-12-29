@@ -147,7 +147,7 @@ def kop_met_icoon(icoon: str, tint: str, titel_tekst: str, sub: str) -> QWidget:
 
 VELD_HOOGTE = 32        # a search or input field (redesign 2026-12)
 ZIJBALK_REGEL = 34      # a row in the sidebar (redesign 2026-12)
-ZIJBALK_DEEL = 30       # a sub-page row under its section in the sidebar (Settings, 2026-12)
+ZIJBALK_DEEL = 32       # a sub-page row under its section in the sidebar (Settings, 2026-12)
 ZIJBALK_PIJL = 14       # the small chevron on the right of a section that has sub-pages
 ZIJBALK_FOLDED = 64     # the whole sidebar with only its icons (they do not grow with Large text)
 
@@ -155,12 +155,16 @@ ZIJBALK_FOLDED = 64     # the whole sidebar with only its icons (they do not gro
 _OUDER = Qt.ItemDataRole.UserRole + 1        # a sub-page row: the key of its section
 _DELEN = Qt.ItemDataRole.UserRole + 2        # a section row: the keys of its sub-pages
 _OPEN_ICOON = Qt.ItemDataRole.UserRole + 3   # a section row: its icon in the text colour, for when it is open
+_PART_ICON = Qt.ItemDataRole.UserRole + 4     # a sub-page row: the name of its line icon
+
+
+PART_INDENT = 14        # how much further to the right the icon of a sub-page is than that of its section
+PART_ICON = 16
 
 
 def _leeg_icoon(maat: int) -> QIcon:
-    """A transparent icon: a sub-page row has no icon of its own, but its text lines up with the text of its
-    section above it."""
-    pm = QPixmap(maat, maat)
+    """The room for the icon of a sub-page: _ZijbalkTekenaar draws it there, further to the right than that of a section."""
+    pm = QPixmap(maat + PART_INDENT, maat)
     pm.fill(Qt.GlobalColor.transparent)
     return QIcon(pm)
 
@@ -193,8 +197,16 @@ class _ZijbalkTekenaar(QStyledItemDelegate):
             vet = QFont(opt.font)
             vet.setWeight(QFont.Weight.DemiBold)
             opt.font = vet
+        part = index.data(_PART_ICON)
+        if part:
+            opt.decorationSize = QSize(opt.decorationSize.width() + PART_INDENT, opt.decorationSize.height())
         stijl = opt.widget.style() if opt.widget is not None else QApplication.style()
         stijl.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        if part:
+            room = stijl.subElementRect(QStyle.SubElement.SE_ItemViewItemDecoration, opt, opt.widget)
+            chosen = bool(opt.state & (QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_MouseOver))
+            lijn_icoon(part, "tekst" if chosen else "tekst2", PART_ICON, gekozen=None).paint(
+                painter, QRect(room.right() + 1 - PART_ICON, room.center().y() + 1 - PART_ICON // 2, PART_ICON, PART_ICON))
         if delen and not lijst.folded:
             maat = bugos_ui.px(ZIJBALK_PIJL)
             r = opt.rect
@@ -331,8 +343,8 @@ class Zijbalk(FilterList):
             announce(self, f"{self._item(page.data(_OUDER)).text()}, {page.text()}")
 
     # ------------------------------------------------------------------------------------- sub-pages ---
-    def voeg_deel(self, tekst: str, sleutel: str, ouder: str, plek: int | None = None) -> QListWidgetItem:
-        """A sub-page under the section 'ouder' (add it right after that section and its earlier sub-pages), or later as
+    def voeg_deel(self, tekst: str, sleutel: str, ouder: str, plek: int | None = None, icon: str = "") -> QListWidgetItem:
+        """A sub-page under the section 'ouder', with a line icon (add it right after that section and its earlier sub-pages), or later as
         number 'plek' of its sub-pages (B332)."""
         if not self._delen:
             self.setItemDelegate(_ZijbalkTekenaar(self))
@@ -344,6 +356,7 @@ class Zijbalk(FilterList):
         it = QListWidgetItem(_leeg_icoon(self.iconSize().width()), tekst)
         it.setData(Qt.ItemDataRole.UserRole, sleutel)
         it.setData(_OUDER, ouder)
+        it.setData(_PART_ICON, icon)
         it.setSizeHint(QSize(0, bugos_ui.px(ZIJBALK_DEEL)))
         self.insertItem(self.count() if plek is None else self.row(sectie_) + 1 + plek, it)
         it.setHidden(self.folded or ouder != self.open_groep)

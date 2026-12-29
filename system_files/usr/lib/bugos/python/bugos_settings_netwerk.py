@@ -41,6 +41,11 @@ def knoppenrij(*knoppen: QWidget) -> QHBoxLayout:
 
 # ================================================================== wifi ===
 
+def strength_icon(n: int) -> str:
+    """The waves of Wi-Fi: as many as the signal is strong, the others faint."""
+    return "wifi" if n >= 70 else "wifi_goed" if n >= 45 else "wifi_zwak"
+
+
 def sterkte_woord(n: int) -> str:
     return t("Sterk", "Strong") if n >= 70 else t("Goed", "Good") if n >= 45 else t("Zwak", "Weak")
 
@@ -226,9 +231,9 @@ class ZakelijkDialoog(QDialog):
         self.hint, self.hint_tekst = fout_regel()
         lay.addWidget(self.hint)
         lay.addSpacing(4)
-        self.weg = Knop(t("Annuleren", "Cancel"), "stil")
+        self.weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.weg.clicked.connect(self.reject)
-        self.ok = Knop(t("Verbinden", "Connect"), "hoofd")
+        self.ok = Knop(t("Verbinden", "Connect"), "hoofd", "lijn:wifi")
         self.ok.setDefault(True)
         self.ok.clicked.connect(self.verbind)
         lay.addLayout(knoppenrij(self.weg, self.ok))
@@ -558,7 +563,7 @@ class OpgeslagenDialoog(QDialog):
         self.binnen = binnen
         lay.addWidget(self.vlak, 1)
         lay.addSpacing(4)
-        sluit = Knop(t("Sluiten", "Close"), "hoofd")
+        sluit = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         sluit.clicked.connect(self.accept)
         sluit.setDefault(True)
         lay.addLayout(knoppenrij(sluit))
@@ -570,7 +575,7 @@ class OpgeslagenDialoog(QDialog):
         leeg_groep(self.groep)
         self.rijen = {}
         for o in lijst or []:
-            knop = Knop(t("Vergeten", "Forget"), "stil")
+            knop = Knop(t("Vergeten", "Forget"), "stil", "lijn:prullenbak")
             knop.setAccessibleName(t("{naam} vergeten", "Forget {naam}").format(naam=o.naam))
             knop.clicked.connect(lambda _c=False, x=o: self.vergeet(x))
             rij = Rij("wifi", o.naam, t("Nu verbonden", "Connected now") if o.actief else "", knop)
@@ -612,6 +617,7 @@ class WifiPagina(Blad):
     uitleg_en = "Networks nearby, saved networks and the network cable."
     zoekwoorden = ("wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan "
                    "internet network wireless password cable ethernet connection")
+    wanted = ""   # the network to connect to as soon as it is in the list (connect_to)
     HARD_UIT = ("Wifi staat uit met een knop of schakelaar op de computer (vliegtuigstand).",
                 "Wi-Fi is turned off with a switch or key on the computer (airplane mode).")
 
@@ -622,7 +628,7 @@ class WifiPagina(Blad):
         g.voeg(self.hoofd)
         # De netwerkkabel: altijd te zien als de computer een netwerkpoort heeft (Help stuurt je hierheen als er geen
         # wifi is). 'Verbinden' alleen als de kabel erin zit maar niet verbonden is.
-        self.kabel_knop = Knop(t("Verbinden", "Connect"), "stil")
+        self.kabel_knop = Knop(t("Verbinden", "Connect"), "stil", "lijn:wifi")
         self.kabel_knop.clicked.connect(lambda _c=False: self.verbind_kabel())
         self.kabel_knop.hide()
         self.kabel = Rij("computer", t("Kabel", "Cable"), t("Verbonden met een netwerkkabel", "Connected by cable"),
@@ -738,9 +744,15 @@ class WifiPagina(Blad):
             self.listed = listed
             with keep_focus(self.lijst):
                 self.show_networks(netwerken, aan, searching)
+        wanted = next((n for n in netwerken if n.naam == self.wanted), None) if self.wanted else None
+        if wanted is not None:
+            self.wanted = ""
+            if not wanted.verbonden:
+                QTimer.singleShot(0, self, lambda: self.verbind(wanted))   # (it opens a window: not while the page is drawn)
         for n in netwerken:   # the strength changes all the time: the same row, with another word
             if self.rijen[n.naam].uitleg.text() != self.network_line(n):
                 self.rijen[n.naam].zet_uitleg(self.network_line(n))
+                self.rijen[n.naam].zet_icoon(strength_icon(n.sterkte))
 
     @staticmethod
     def network_line(n: bi.Netwerk) -> str:
@@ -754,9 +766,9 @@ class WifiPagina(Blad):
             if n.verbonden:
                 meer = meer_knop(lambda x=n: [("kruis", t("Verbreken", "Disconnect"), lambda: self.verbreek(x)),
                                               ("prullenbak", t("Vergeten", "Forget"), lambda: self.vergeet_wifi(x))])
-                rij = Rij("vink", n.naam, self.network_line(n), meer)
+                rij = Rij(strength_icon(n.sterkte), n.naam, self.network_line(n), meer)
             else:
-                rij = Rij("slot" if n.beveiligd else "wifi", n.naam, self.network_line(n), klikbaar=True, pijl=False)
+                rij = Rij(strength_icon(n.sterkte), n.naam, self.network_line(n), klikbaar=True, pijl=False)
                 rij.geklikt.connect(lambda x=n: self.verbind(x))
             self.rijen[n.naam] = self.lijst.voeg(rij)
         if searching:
@@ -796,6 +808,10 @@ class WifiPagina(Blad):
             self.searching_until = time.monotonic() + 10   # the first networks take a few seconds
 
         self.follow.change(lambda: (bi.zet_wifi(aan), bi.wifi_radio()), klaar)
+
+    def connect_to(self, name: str) -> None:
+        """Connect to this network as soon as the list is there (once): it asks for the password when it needs one."""
+        self.wanted = name
 
     def verbind(self, n: bi.Netwerk) -> None:
         if not n.beveiligd:
@@ -1408,7 +1424,7 @@ class KoppelDialoog(QDialog):
 
         # ---- knoppen (welke je ziet, hangt van de stand af)
         lay.addSpacing(4)
-        self.weg_knop = Knop(t("Annuleren", "Cancel"), "stil")
+        self.weg_knop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.weg_knop.clicked.connect(self.annuleer)
         self.nee_knop = Knop("", "stil")
         self.nee_knop.clicked.connect(self.nee)
@@ -1814,7 +1830,7 @@ class BluetoothPagina(Blad):
             if a.verbonden:
                 meer = meer_knop(lambda x=a: [("kruis", t("Verbreken", "Disconnect"), lambda: self.verbind(x)),
                                               ("prullenbak", t("Vergeten", "Forget"), lambda: self.vergeet(x))])
-                self.lijst.voeg(Rij("vink", a.naam, t("Verbonden", "Connected") + batterij, meer))
+                self.lijst.voeg(Rij(apparaat_icoon(a.soort), a.naam, t("Verbonden", "Connected") + batterij, meer))
             else:
                 # Ook een apparaat dat niet verbonden is, kun je vergeten (bv. een oude koptelefoon).
                 meer = meer_knop(lambda x=a: [("prullenbak", t("Vergeten", "Forget"), lambda: self.vergeet(x))])

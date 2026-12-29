@@ -177,6 +177,8 @@ jobs:
         run: python3 tools/test_start_data.py
       - name: Rows in a card (a click on the row is for its switch, list or menu)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_rows.py
+      - name: VPN test (Settings, NetworkManager stand-in)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_vpn.py
       - name: Search, order and folders in Start
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_start_search.py
       - name: Winkel-catalogus testen (store.json, de pagina AI en websites als app; past op 1280x800 van 75 tot 150 procent)
