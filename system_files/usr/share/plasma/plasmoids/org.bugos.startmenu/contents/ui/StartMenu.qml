@@ -41,6 +41,8 @@ Rectangle {
     // "Remember the files you opened" (Settings > Privacy, kdeglobals [RecentDocuments] UseRecent, which
     // bugos-start-data reports as onthoud_recent): off, and "Recently used" shows no apps either.
     readonly property bool rememberRecent: gegevens.onthoud_recent !== false
+    // (With apps in the list but none shown, every one of them is pinned: nothing to explain then.)
+    readonly property bool nothingRecent: !rememberRecent || recentApps.length === 0
     // Hoe een pictogram getekend wordt (in Plasma: Kirigami.Icon).
     property Component icoonTekenaar: Image {
         property string naam: ""
@@ -989,7 +991,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: menu.tr("Bèta", "Beta")
                         color: menu.tekst2
-                        font.pixelSize: Math.round(10 * menu.schaal)
+                        font.pixelSize: Math.round(12 * menu.schaal)
                         font.weight: Font.DemiBold
                     }
                 }
@@ -1160,12 +1162,12 @@ Rectangle {
                     objectName: "belowKop"
                     text: menu.shownBelow === "recent" ? menu.tr("Onlangs gebruikt", "Recently used") : menu.tr("Alle apps", "All apps")
                     // (no heading above nothing: every app you used is pinned)
-                    visible: menu.shownBelow === "all" || menu.shownBelow === "recent" && (menu.belowRows.length > 0 || menu.recentApps.length === 0)
+                    visible: menu.shownBelow === "all" || menu.shownBelow === "recent" && (menu.belowRows.length > 0 || menu.nothingRecent)
                     Layout.topMargin: 8
                 }
                 Label {
                     objectName: "recentLeeg"
-                    visible: menu.shownBelow === "recent" && menu.belowRows.length === 0 && menu.recentApps.length === 0
+                    visible: menu.shownBelow === "recent" && menu.belowRows.length === 0 && menu.nothingRecent
                     // A fresh install: nothing used yet. Or remembering is off in Settings > Privacy.
                     text: menu.rememberRecent ? menu.tr("De apps die je opent, verschijnen hier.", "Apps you open will appear here.")
                         : menu.tr("BugOS onthoudt niet wat je opent (Instellingen > Privacy).",

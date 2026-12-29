@@ -482,8 +482,8 @@ _v3.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 _v3.setSource(QUrl.fromLocalFile(str(_smpad)))
 _s3 = _v3.rootObject()
 klopt(_s3.property("belowPinned") == "recent" and _s3.property("shownBelow") == "recent"
-      and _s3.property("recentAppsShown") == 15,
-      f"Start shows Recently used below Pinned by default, up to 15 apps ({_s3.property('belowPinned')})")
+      and _s3.property("recentAppsShown") == 2 * _s3.property("columns"),
+      f"Start shows Recently used below Pinned by default, up to two rows of apps ({_s3.property('belowPinned')})")
 _s3.setProperty("belowPinned", "all")
 _s3.setProperty("nederlands", False)
 _s3.setProperty("maxHoogte", 680)
@@ -620,31 +620,31 @@ _tegels = [t for c in _b3.property("contentItem").childItems() if isinstance(c.p
 klopt(len(_tegels) == 1 and _v(_tegels[0].property("app"))["naam"] == "Muziek" and _tegels[0].property("ring") is True,
       f"grid: exactly the marked tile lights up, with the red ring ({[_v(t.property('app'))['naam'] for t in _tegels]})")
 _s3.setProperty("allAppsView", "list")
-# Recently used: the apps of recentApps that are installed, newest first, at most 15; without any, a short line.
+# Recently used: the apps of recentApps that are installed, newest first, as tiles, at most two rows,
+# without the apps that are pinned (those are right above); without any, a short line.
 _s3.setProperty("belowPinned", "recent")
 _s3.setProperty("recentApps", ["/x/a6.desktop", "/x/weg.desktop", "/x/a1.desktop"])
 wacht(100)
 _hoofd3 = _b3.property("headerItem")   # keep the wrapper: PySide drops its children's wrappers with it
 _kop3 = _hoofd3.findChild(QQuickItem, "belowKop")
 _rijen = _v(_s3.property("belowRows"))
-klopt([r["apps"][0]["naam"] for r in _rijen] == ["Calc", "Écran"] and _kop3.property("text") == "Recently used"
+klopt([[a["naam"] for a in r["apps"]] for r in _rijen] == [["Calc"]] and _kop3.property("text") == "Recently used"
       and not _letterkoppen(_b3),
-      f"Recently used: the apps you opened last, still installed, newest first ({[r['apps'][0]['naam'] for r in _rijen]})")
-# Up to 15: newest first, each app once, no Settings page, no app that is gone.
+      f"Recently used: the apps you opened last, still installed, and not pinned ({[[a['naam'] for a in r['apps']] for r in _rijen]})")
+# Two rows: newest first, each app once, no Settings page, no app that is gone.
 _veel = ["/x/a19.desktop", "instelling:wifi", "/x/a19.desktop", "/x/weg.desktop"] + [f"/x/a{i}.desktop" for i in range(19)]
 _s3.setProperty("recentApps", _veel)
 wacht(100)
 _rijen = _v(_s3.property("belowRows"))
-_namen15 = [r["apps"][0]["naam"] for r in _rijen]
-klopt(len(_namen15) == 15 and _namen15[0] == "Archief" and _namen15[1:] == _namen[:14] and len(set(_namen15)) == 15
-      and "Wi-Fi" not in _namen15,
-      f"Recently used: at most 15 apps, newest first, each once, no Settings page or removed app ({_namen15})")
-# Fifteen rows: the menu takes the height it may have (no taller), the page scrolls and opens with Pinned in view.
+_namen12 = [a["naam"] for r in _rijen for a in r["apps"]]
+klopt([len(r["apps"]) for r in _rijen] == [6, 6] and _namen12 == ["Archief", *_namen[3:14]],
+      f"Recently used: two rows, newest first, each once, no Settings page, removed or pinned app ({_namen12})")
+# The page opens at the top, with Pinned in view.
 QMetaObject.invokeMethod(_s3, "terugNaarBegin")
 wacht(100)
-klopt(_s3.property("implicitHeight") == 680 and _b3.property("contentHeight") > _b3.height()
+klopt(_s3.property("implicitHeight") <= 680 and _b3.property("contentHeight") <= _b3.height()
       and _b3.property("contentY") == _b3.property("originY") and _hoofd3.y() >= _b3.property("originY") - 1,
-      f"Recently used with 15 apps: the usual maximum height, the page scrolls and opens at the top with Pinned "
+      f"Recently used with two full rows: Pinned and Recently used are in view at once, without scrolling "
       f"({_s3.property('implicitHeight')}, {_b3.property('contentHeight'):.0f} in {_b3.height():.0f})")
 # "Remember the files you opened" off (Settings > Privacy; bugos-start-data: onthoud_recent): no apps either.
 _s3.setProperty("gegevens", dict(_gegevens3, onthoud_recent=False))
