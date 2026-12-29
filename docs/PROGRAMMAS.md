@@ -314,6 +314,7 @@ toets doet wat hij in Windows doet, of hij doet niets en gaat naar het programma
 | Alt+Tab, Alt+F4 | Wisselen tussen vensters, venster sluiten | KWin (standaard) |
 | Ctrl+Alt+Del | Afmelden, opnieuw opstarten of uitzetten | KDE (standaard; je ziet het BugOS-uitzetscherm) |
 | Win+P | Kiezen hoe je schermen samenwerken | KDE (standaard; nog een venster van KDE) |
+| Win+Z | Snap layouts: choose a half, a quarter or the whole screen for the active window | `bugos_snaplayouts` (KWin script) |
 | Win+Alt+F | Show or hide the performance overlay in games (BugOS's own; not a Windows key) | `bugos-performance-overlay.desktop` |
 | Win+Alt+G | Captures: save what happened (the last 30 seconds, or the length you chose), as in the Xbox Game Bar | `bugos-captures.desktop` |
 | Win+Alt+R | Captures: start or stop recording, as in the Xbox Game Bar | `bugos-captures.desktop` |

@@ -342,8 +342,18 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   `quickTileModeChanged`: a drag to an edge or corner, or Meta+arrow), the free part of that screen's quick tile layout
   shows a card per other window; the chosen one goes into the free tile with `Tile.manage()`. It covers the screens with
   the wallpaper and every window drawn live in place, so nothing jumps, and it stays away while a fullscreen window is
-  on any screen. Settings > Updates and system > Multitasking turns it off (and Snap windows, KWin's
+  on any screen. Settings > Display and appearance > Multitasking turns it off (and Snap windows, KWin's
   `ElectricBorderTiling`). Test: `tools/test_snap_assist.py`, with stand-ins for KWin's types (KWin 6.8).
+- **Snap layouts** (Beta): rest the pointer on a maximize button for half a second, or press Win+Z, and a panel shows the
+  halves, the quarters and the whole screen as pictures. Three parts: the KWin script `bugos_snaplayouts` (knows the
+  window, does the snapping), the panel `SnapLayouts.qml` in bugos-shell (asked over D-Bus, `snapLayouts` on
+  `org.kde.PlasmaShell`, answered with the place that was picked) and the title bars (the decoration plugin and
+  `bugos_titlebar.py`, which run the script's shortcut "BugOS Snap Layouts Pointer" after the rest). Settings > Display
+  and appearance > Multitasking turns it off. Test: `tools/test_snap_layouts.py` and `tools/test_shell_dbus.sh`, with
+  stand-ins; not yet seen in a real KWin.
+- **Lists in the quick menu**: the arrow of Wi-Fi, Bluetooth and the volume opens a list in the same panel: networks to
+  connect to, devices, the outputs and the volume per app. `bugos-start-data --zet wifi_list|wifi_connect|...` does the
+  work (NetworkManager, BlueZ, PipeWire). A secured network that has no saved password opens Settings, which asks for it.
 - **Not yet tested on a real computer**. Tested in KWin 6.8.4 on a virtual machine (December 2026): the title bar, Alt+Tab,
   the overview and Snap Assist, also with the screen locked. If the title bar looks wrong, Settings > Updates and system > Advanced > Window Decorations brings
   back Breeze; for Alt+Tab, Advanced > Task Switcher; for the overview, Advanced > Desktop Effects (turn Overview back
