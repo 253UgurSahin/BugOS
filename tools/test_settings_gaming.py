@@ -794,6 +794,12 @@ check(summary.titel.text() == "Not ready for anti-cheat yet" and games.anticheat
       "Gaming: the anti-cheat checklist (preview: Secure Boot off) with a status per point")
 check("Turn on Secure Boot in your BIOS/UEFI" in games.anticheat_rows["secure_boot"][0].uitleg.text(),
       "Gaming: the advice is on the row")
+_shown = [k for k in ac.KEYS if not games.anticheat_rows[k][0].isHidden()]
+check(summary.property("uitklapbaar") and "secure_boot" in _shown and "tpm" not in _shown and games.never_row.isHidden(),
+      f"Gaming: closed, the anti-cheat checklist shows only what needs doing ({_shown})")
+summary.geklikt.emit()
+check(summary.property("uitgeklapt") and not any(games.anticheat_rows[k][0].isHidden() for k in ac.KEYS) and not games.never_row.isHidden(),
+      "Gaming: a click on it shows every point")
 # The Nvidia driver needs its key first: the button is on both rows, and does what the Store does (B388).
 import bugos_shell  # noqa: E402
 import bugos_settings_systeem as systeem  # noqa: E402

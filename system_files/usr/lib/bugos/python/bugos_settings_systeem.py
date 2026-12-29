@@ -1519,7 +1519,12 @@ class SpelenPagina(Schakelaars, Blad):
         beta_next_to(self.lay.itemAt(self.lay.indexOf(g) - 1).widget(), "spelen", "section-ready-for-anti-cheat")
         self.anticheat_summary = Rij("slot", t("Even kijken…", "Checking…"),
                                      t("Secure Boot, TPM, IOMMU, kernel, lockdown en stuurprogramma's.",
-                                       "Secure Boot, TPM, IOMMU, kernel, lockdown and drivers."))
+                                       "Secure Boot, TPM, IOMMU, kernel, lockdown and drivers."), klikbaar=True)
+        # An expander: closed it shows only what still needs doing.
+        self.anticheat_open = False
+        self.anticheat_items: list = []
+        self.anticheat_summary.setProperty("uitklapbaar", True)
+        self.anticheat_summary.geklikt.connect(self.toggle_anticheat)
         g.voeg(self.anticheat_summary)
         self.anticheat_rows: dict[str, tuple[StatusRow, Chip]] = {}
         self.key_buttons: dict[str, Knop] = {}   # only there when the Nvidia driver needs its key before Secure Boot
@@ -1542,7 +1547,22 @@ class SpelenPagina(Schakelaars, Blad):
             row.hide()
             g.voeg(row)
             self.anticheat_rows[key] = (row, chip)
-        g.voeg(Rij("info", t("Games die nooit werken", "Games that never work"), ac.never_text()))
+        self.never_row = Rij("info", t("Games die nooit werken", "Games that never work"), ac.never_text())
+        g.voeg(self.never_row)
+        self.fold_anticheat()
+
+    def toggle_anticheat(self) -> None:
+        self.anticheat_open = not self.anticheat_open
+        self.fold_anticheat()
+
+    def fold_anticheat(self) -> None:
+        show = self.anticheat_open
+        self.anticheat_summary.setProperty("uitgeklapt", show)
+        if self.anticheat_summary.pijl is not None:   # down while open, right while closed, like every expander here
+            zet_label_icoon(self.anticheat_summary.pijl, lijn_icoon("onder" if show else "rechts", "tekst3", 16, gekozen=None), 16)
+        for item in self.anticheat_items:
+            self.anticheat_rows[item.key][0].setVisible(show or item.state in (ac.BAD, ac.WARN))
+        self.never_row.setVisible(show)
 
     def show_anticheat(self, items) -> None:
         items = items or []
@@ -1565,7 +1585,8 @@ class SpelenPagina(Schakelaars, Blad):
                 button.setText(t("Opnieuw opstarten", "Restart") if self.key_waits else t("Sleutel toevoegen", "Add key"))
                 button.setVisible(item.why in ("key_add", "key_confirm"))
                 row.resizeEvent(QResizeEvent(row.size(), row.size()))   # is there room for it next to the text?
-            row.show()
+        self.anticheat_items = items
+        self.fold_anticheat()
 
     def nvidia_key(self) -> None:
         """'Add key': ask this computer to trust the key of the Nvidia driver, as root (bugos-nvidia-key; the Store does the

@@ -1775,262 +1775,6 @@
   },
   {
    "page": "toetsenbord",
-   "anchor": "section-shortcuts",
-   "kind": "section",
-   "title": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "open-the-start-menu",
-   "kind": "row",
-   "title": {
-    "en": "Open the start menu",
-    "nl": "Startmenu openen"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "quick-list",
-   "kind": "row",
-   "title": {
-    "en": "Quick list",
-    "nl": "Snelle lijst"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "quick-menu",
-   "kind": "row",
-   "title": {
-    "en": "Quick menu",
-    "nl": "Snelmenu"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "notifications",
-   "kind": "row",
-   "title": {
-    "en": "Notifications",
-    "nl": "Meldingen"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "first-app-on-the-taskbar",
-   "kind": "row",
-   "title": {
-    "en": "First app on the taskbar",
-    "nl": "Eerste app op de taakbalk"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "files",
-   "kind": "row",
-   "title": {
-    "en": "Files",
-    "nl": "Bestanden"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "settings",
-   "kind": "row",
-   "title": {
-    "en": "Settings",
-    "nl": "Instellingen"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "snipping-tool",
-   "kind": "row",
-   "title": {
-    "en": "Snipping tool",
-    "nl": "Knipprogramma"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "emoji",
-   "kind": "row",
-   "title": {
-    "en": "Emoji",
-    "nl": "Emoji"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "clipboard",
-   "kind": "row",
-   "title": {
-    "en": "Clipboard",
-    "nl": "Klembord"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "lock",
-   "kind": "row",
-   "title": {
-    "en": "Lock",
-    "nl": "Vergrendelen"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "terminal",
-   "kind": "row",
-   "title": {
-    "en": "Terminal",
-    "nl": "Terminal"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "task-manager",
-   "kind": "row",
-   "title": {
-    "en": "Task Manager",
-    "nl": "Taakbeheer"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "performance-overlay",
-   "kind": "row",
-   "title": {
-    "en": "Performance overlay",
-    "nl": "Prestatie-overlay"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "save-a-clip",
-   "kind": "row",
-   "title": {
-    "en": "Save a clip",
-    "nl": "Clip bewaren"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "start-or-stop-recording",
-   "kind": "row",
-   "title": {
-    "en": "Start or stop recording",
-    "nl": "Opnemen starten of stoppen"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "contrast-theme-on-or-off",
-   "kind": "row",
-   "title": {
-    "en": "Contrast theme on or off",
-    "nl": "Contrastthema aan of uit"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "other-window",
-   "kind": "row",
-   "title": {
-    "en": "Other window",
-    "nl": "Ander venster"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
-   "anchor": "screen-reader-on-or-off",
-   "kind": "row",
-   "title": {
-    "en": "Screen reader on or off",
-    "nl": "Schermlezer aan of uit"
-   },
-   "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
-   }
-  },
-  {
-   "page": "toetsenbord",
    "anchor": "keyboard-shortcuts",
    "kind": "row",
    "title": {
@@ -2042,8 +1786,8 @@
     "nl": "Alle sneltoetsen bekijken en veranderen"
    },
    "section": {
-    "en": "Shortcuts",
-    "nl": "Sneltoetsen"
+    "en": "Typing",
+    "nl": "Typen"
    }
   },
   {
@@ -2053,6 +1797,93 @@
    "title": {
     "en": "Reset all",
     "nl": "Alles terugzetten"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "section-often-used",
+   "kind": "section",
+   "title": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "open-the-start-menu",
+   "kind": "row",
+   "title": {
+    "en": "Open the start menu",
+    "nl": "Startmenu openen"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "first-app-on-the-taskbar",
+   "kind": "row",
+   "title": {
+    "en": "First app on the taskbar",
+    "nl": "Eerste app op de taakbalk"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "lock",
+   "kind": "row",
+   "title": {
+    "en": "Lock",
+    "nl": "Vergrendelen"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "terminal",
+   "kind": "row",
+   "title": {
+    "en": "Terminal",
+    "nl": "Terminal"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "start-or-stop-recording",
+   "kind": "row",
+   "title": {
+    "en": "Start or stop recording",
+    "nl": "Opnemen starten of stoppen"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
+   }
+  },
+  {
+   "page": "shortcuts",
+   "anchor": "other-window",
+   "kind": "row",
+   "title": {
+    "en": "Other window",
+    "nl": "Ander venster"
+   },
+   "section": {
+    "en": "Often used",
+    "nl": "Vaak gebruikt"
    }
   },
   {
@@ -5030,6 +4861,20 @@
     "nl": "Als je een venster vastklikt, voorstellen wat ernaast kan"
    },
    "keywords": "snap assist suggesties voorstellen naast elkaar other windows"
+  },
+  {
+   "page": "multitasking",
+   "anchor": "snap-layouts",
+   "kind": "row",
+   "title": {
+    "en": "Snap layouts",
+    "nl": "Indelingen"
+   },
+   "description": {
+    "en": "Point at a window's maximize button or press Win + Z",
+    "nl": "Wijs de maximaliseerknop aan of druk op Win + Z"
+   },
+   "keywords": "indelingen maximaliseren maximize button win+z knop"
   },
   {
    "page": "multitasking",
