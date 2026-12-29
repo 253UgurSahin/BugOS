@@ -61,7 +61,7 @@ jobs:
         run: |
           python3 -m py_compile system_files/usr/lib/bugos/python/*.py iso_live/src/bugos-live \
             $(grep -l '^#!/usr/bin/python3' system_files/usr/bin/bugos-*)
-          shellcheck -x iso_live/src/build.sh iso_live/src/bugos-install tools/iso-local.sh system_files/usr/bin/bugos-panel
+          shellcheck -x iso_live/src/build.sh iso_live/src/bugos-install tools/iso-local.sh tools/retry.sh system_files/usr/bin/bugos-panel
 
       - name: Ontwerptaal is bijgewerkt (pictogrammen, Kvantum, GTK, Terminal en Wine gemaakt met hun makers)
         run: |
@@ -599,6 +599,7 @@ jobs:
         run: sudo podman run --rm -v "$PWD:/repo:ro" --entrypoint /usr/bin/bash localhost/${{ matrix.image }}:build /repo/tools/test_image.sh
 
       # Not 'latest' yet: computers update to that one, and refuse it without a signature (B171). See 'Ondertekenen'.
+      # An upload that stands still is stopped and tried again (tools/retry.sh).
       - name: Uploaden naar GitHub Packages
         if: github.event_name != 'pull_request' && env.HEEFT_SLEUTEL == 'ja'
         env:
@@ -607,7 +608,7 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
           for tag in ${TAGS#latest }; do
-            sudo podman push --digestfile /tmp/digest localhost/${{ matrix.image }}:build "${REGISTRY}/${{ matrix.image }}:${tag}"
+            sudo tools/retry.sh 10m podman push --digestfile /tmp/digest localhost/${{ matrix.image }}:build "${REGISTRY}/${{ matrix.image }}:${tag}"
           done
           echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
 
@@ -653,7 +654,7 @@ jobs:
             --key env://COSIGN_PRIVATE_KEY "${REGISTRY}/${{ matrix.image }}@${DIGEST}"
           # Signed: now it can be 'latest'. Exactly what was signed, and only on main.
           if [ "${TAGS}" != "${TAGS#latest }" ]; then
-            sudo skopeo copy --preserve-digests "docker://${REGISTRY}/${{ matrix.image }}@${DIGEST}" \
+            sudo tools/retry.sh 10m skopeo copy --preserve-digests "docker://${REGISTRY}/${{ matrix.image }}@${DIGEST}" \
               "docker://${REGISTRY}/${{ matrix.image }}:latest"
           fi
 

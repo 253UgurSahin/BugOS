@@ -1526,6 +1526,37 @@ if yaml is not None:
         _r = _signed(_file, _owner)
         klopt(not _r, f"X023: {_file} ({_owner}): only images with the right signature, checked by podman itself" + (f": {_r}" if _r else ""))
 
+# On 2026-12-28 an upload stood still for more than three hours, without an error, and the whole build had to be done again. The real
+# step runs here with a podman that does so too; '10m' is made one second.
+if yaml is not None:
+    _steps = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8"))["jobs"]
+    _steps = [x for j in _steps.values() for x in j.get("steps", [])]
+    _push = [x["run"] for x in _steps if "podman push" in x.get("run", "")]
+    _bare = [x["name"] for x in _steps if re.search(r"(?<!retry\.sh 10m )(podman push|skopeo copy)", x.get("run", ""))]
+    klopt(len(_push) == 1 and not _bare, f"build.yml: every upload is stopped and tried again when it stands still ({_bare})")
+
+    def _upload(podman: str) -> tuple[int, int, str]:
+        """Exit code of the step, how often podman pushed, and the digest that will be signed."""
+        tmp = Path(tempfile.mkdtemp(dir=TMP))
+        for name, body in (("sudo", 'exec "$@"'), ("podman", f'[ "$1" = push ] || exit 0\necho x >> {tmp}/pushes\n'
+                                                             f'n=$(wc -l < {tmp}/pushes)\n{podman}\necho sha256:good > "$3"')):
+            (tmp / name).write_text(f"#!/bin/bash\n{body}\n")
+            (tmp / name).chmod(0o755)
+        run = re.sub(r"\$\{\{.*?\}\}", "x", _push[0]).replace("10m", "1s").replace("/tmp/digest", f"{tmp}/digest")
+        r = subprocess.run(["bash", "-e", "-c", run], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "RETRY_WAIT": "0", "REGISTRY": "r",
+                                "TAGS": "latest 2026.12.28", "GITHUB_ENV": f"{tmp}/env"})
+        env = tmp / "env"
+        return r.returncode, len((tmp / "pushes").read_text().split()), env.read_text().strip() if env.exists() else ""
+
+    for _what, _podman, _want in (
+            ("goes well: once", "", (0, 1, "DIGEST=sha256:good")),
+            ("stands still once: tried again", '[ "$n" -gt 1 ] || sleep 50', (0, 2, "DIGEST=sha256:good")),
+            ("fails once: tried again", '[ "$n" -gt 1 ] || exit 125', (0, 2, "DIGEST=sha256:good")),
+            ("keeps failing: the build fails after three tries, and nothing is signed", "exit 125", (125, 3, ""))):
+        _r = _upload(_podman)
+        klopt(_r == _want, f"build.yml: an upload that {_what}" + ("" if _r == _want else f": {_r}"))
+
 # X026: a program that the build gets from its maker, with a version of its own, comes with a licence of its own. NOTICE.md names
 # each of them with that version, so that nobody has to look for it in the image.
 _makers = {"LACT": "LACT", "UMU": "umu-launcher", "GSR": "gpu-screen-recorder"}
