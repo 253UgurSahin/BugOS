@@ -14,7 +14,8 @@
 //  - edit mode (the pencil): every button has an unpin badge, 'Add' lists the buttons you can add (only those this
 //    computer supports), drag a button to move it, 'Done' keeps it. The choice is saved through bugos-start-data
 //    (--zet tiles) in ~/.config/bugos/snelmenu.json;
-//  - some buttons open a short list in the menu itself (Power mode, Project, Accessibility, Keyboard layout, VPN).
+//  - some buttons open a short list in the menu itself (Power mode, Project, Accessibility, Keyboard layout, VPN);
+//  - the arrow on the Wi-Fi and Bluetooth tiles opens the networks nearby and your devices: a click connects or disconnects.
 // Only plain QtQuick, so it can be tested outside Plasma. The shell (Shell.qml) and Plasma (main.qml) both use
 // this file.
 
@@ -62,7 +63,7 @@ Rectangle {
     // Edit mode (the pencil): unpin badges, Add, drag to move.
     property bool bewerken: false
     // A list inside the menu instead of the buttons: "outputs" (sound outputs), "add" (Add, in edit mode), or the
-    // list of a button (power_mode, project, accessibility, keyboard, vpn). "" = the buttons.
+    // list of a button (power_mode, project, accessibility, keyboard, vpn, wifi, bluetooth). "" = the buttons.
     property string page: ""
     onBewerkenChanged: page = ""
 
@@ -80,7 +81,36 @@ Rectangle {
         : defaultTiles.filter(w => alsLijst(status.verborgen).indexOf(w) < 0)
     // The arrow next to the volume slider: only with more than one sound output.
     readonly property bool outputPickable: alsLijst(status.outputs).length > 1
+    // The networks nearby and the paired devices (bugos-start-data --zet wifi_list | bluetooth_list): only an answer that was
+    // asked for has them, so they are kept here. null: not read yet.
+    property var networks: null
+    property var devices: null
+    // Read when the list opens (what is known at once, then a search for networks), and now and then while it is open.
+    function readList(first) {
+        if (page === "wifi" && status.wifi === true) {
+            if (first)
+                zet("wifi_list", "")
+            zet("wifi_list", "scan")
+        } else if (page === "bluetooth" && status.bluetooth === true)
+            zet("bluetooth_list", "")
+    }
+    Timer {
+        interval: 15000; repeat: true
+        running: snel.visible && (snel.page === "wifi" || snel.page === "bluetooth") && snel.pendingChoice === null
+        onTriggered: snel.readList(false)
+    }
+    readonly property bool radioOn: page === "wifi" ? status.wifi === true : status.bluetooth === true
+    property bool radioWasOn: false   // (for the open list: turned on while it is open, then look again)
     onStatusChanged: {
+        if (status.wifi_list !== undefined)
+            networks = alsLijst(status.wifi_list)
+        if (status.bluetooth_list !== undefined)
+            devices = alsLijst(status.bluetooth_list)
+        if (radioOn && !radioWasOn)
+            readList(true)
+        radioWasOn = radioOn
+        if (page === "wifi" && status.wifi_list !== undefined || page === "bluetooth" && status.bluetooth_list !== undefined)
+            pendingChoice = null   // connected or not: the list says it
         if (pendingTiles !== null && alsLijst(status.tiles).join(",") === pendingTiles.join(","))
             pendingTiles = null
         if (typeof status.error === "string" && status.error !== "") {
@@ -205,7 +235,7 @@ Rectangle {
         case "accessibility": return { icon: "preferences-desktop-accessibility", label: tr("Toegankelijkheid", "Accessibility"), page: "zien", kind: "list" }
         case "vpn": {
             const active = s ? alsLijst(s.connections).find(c => c.active) : null
-            return { icon: "network-vpn", label: active ? active.name : "VPN", page: "wifi", kind: "list", title: "VPN" }
+            return { icon: "network-vpn", label: active ? active.name : "VPN", page: "vpn", kind: "list", title: "VPN" }
         }
         }
         return { icon: "", label: wat, page: "", kind: "toggle" }
@@ -254,6 +284,8 @@ Rectangle {
         case "accessibility": return tr("Toegankelijkheid", "Accessibility")
         case "keyboard": return tr("Toetsenbordindeling", "Keyboard layout")
         case "vpn": return "VPN"
+        case "wifi": return tr("Wifi", "Wi-Fi")
+        case "bluetooth": return "Bluetooth"
         }
         return ""
     }
@@ -265,7 +297,9 @@ Rectangle {
         case "project": return [tr("Scherminstellingen", "Display settings"), "scherm"]
         case "accessibility": return [tr("Meer toegankelijkheidsinstellingen", "More accessibility settings"), "zien"]
         case "keyboard": return [tr("Toetsenbordinstellingen", "Keyboard settings"), "tijd"]
-        case "vpn": return [tr("Netwerkinstellingen", "Network settings"), "wifi"]
+        case "vpn": return [tr("VPN-instellingen", "VPN settings"), "vpn"]
+        case "wifi": return [tr("Meer wifi-instellingen", "More Wi-Fi settings"), "wifi"]
+        case "bluetooth": return [tr("Apparaat toevoegen en meer", "Add a device and more"), "bluetooth"]
         }
         return ["", ""]
     }
@@ -304,6 +338,18 @@ Rectangle {
         else if (p === "vpn" && s.vpn)
             out = alsLijst(s.vpn.connections).map(c => ({ id: c.id, name: c.name, icon: "network-vpn", selected: c.active === true,
                                                           detail: c.active ? tr("Verbonden", "Connected") : "" }))
+        else if (p === "wifi" && s.wifi === true)
+            out = (networks || []).slice(0, 8).map(n => ({
+                id: n.id, name: n.name, selected: n.connected === true, known: n.known === true || n.secure !== true,
+                icon: "network-wireless-signal-" + (n.strength >= 70 ? "excellent" : n.strength >= 45 ? "good" : "weak"),
+                detail: working(n.id) ? tr("Verbinden…", "Connecting…") : n.connected ? tr("Verbonden", "Connected")
+                      : n.known ? tr("Opgeslagen", "Saved") : n.secure ? tr("Beveiligd", "Secured") : tr("Open netwerk", "Open network") }))
+        else if (p === "bluetooth" && s.bluetooth === true)
+            out = (devices || []).map(d => ({
+                id: d.id, name: d.name, icon: d.icon || "network-bluetooth", selected: d.connected === true,
+                detail: working(d.id) ? tr("Verbinden…", "Connecting…")
+                      : (d.connected ? tr("Verbonden", "Connected") : tr("Niet verbonden", "Not connected"))
+                        + (typeof d.battery === "number" ? " · " + d.battery + "%" : "") }))
         else if (p === "add")
             out = addable.map(w => { const d = tileInfo(w)
                                      return { id: w, name: largeTiles.indexOf(w) >= 0 ? (w === "wifi" ? tr("Wifi", "Wi-Fi") : "Bluetooth") : d.title || d.label,
@@ -311,12 +357,26 @@ Rectangle {
                                               selected: false } })
         if (confirmed || pendingChoice === null)
             return out
-        const several = p === "accessibility" || p === "vpn"
+        const several = p === "accessibility" || p === "vpn" || p === "bluetooth"
         return out.map(r => Object.assign({}, r, { selected: pendingChoice[r.id] !== undefined ? pendingChoice[r.id]
                                                              : (several ? r.selected : false) }))
     }
+    // Is this network or device being connected now?
+    function working(id) { return pendingChoice !== null && pendingChoice[id] === true }
     // A row was clicked.
     function choose(id, selected) {
+        if (page === "wifi" || page === "bluetooth") {
+            const r = rows(page, true).find(x => x.id === id)
+            if (pendingChoice !== null || !r)
+                return   // one at a time
+            if (page === "wifi" && !r.selected && !r.known) {
+                open("wifi#network=" + id)   // it needs a password: Settings asks for it at once
+                return
+            }
+            pendingChoice = { [id]: !r.selected }
+            zet(page + (r.selected ? "_disconnect" : "_connect"), id)
+            return
+        }
         if (page === "add") {
             const reason = focusReason()   // the row goes away with addTile
             addTile(id)
@@ -338,7 +398,11 @@ Rectangle {
         pendingChoice = { [id]: true }
         zet(page === "outputs" ? "output" : page, id)
     }
-    onPageChanged: pendingChoice = null
+    onPageChanged: {
+        pendingChoice = null
+        radioWasOn = radioOn
+        readList(true)
+    }
 
     // ------------------------------------------------------------------ the keyboard
     // What hides under the keyboard (the button that opens a list, a row, an unpin badge) hands it on. It stayed on the hidden
@@ -764,7 +828,7 @@ Rectangle {
             readonly property var rows: snel.page === "" ? [] : snel.rows(snel.page, false)
             // The keyboard starts at what is chosen now; in a list of switches, or when nothing is chosen, at the first row.
             function takeKeyboard(reason) {
-                const several = snel.page === "accessibility" || snel.page === "vpn"
+                const several = ["accessibility", "vpn", "bluetooth"].indexOf(snel.page) >= 0
                 const chosen = several ? 0 : Math.max(0, rows.findIndex(r => r.selected))
                 snel.giveKeyboard(listRows.itemAt(chosen) || backButton, reason)
             }
@@ -808,6 +872,40 @@ Rectangle {
                     color: snel.tekst
                     font.pixelSize: Math.round(snel.o.letterRij * snel.schaal)
                     font.weight: Font.DemiBold
+                }
+                // Wi-Fi and Bluetooth: on or off, next to the title.
+                AbstractButton {
+                    id: radioSwitch
+                    objectName: "radioSwitch"
+                    visible: snel.page === "wifi" || snel.page === "bluetooth"
+                    implicitWidth: 52; implicitHeight: 32
+                    hoverEnabled: true
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: snel.pageTitle(snel.page)
+                    Accessible.checkable: true
+                    Accessible.checked: snel.radioOn
+                    onClicked: snel.zet(snel.page, snel.radioOn ? "uit" : "aan")
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
+                    background: Rectangle {
+                        radius: 8
+                        color: "transparent"
+                        border.width: radioSwitch.visualFocus ? 2 : 0
+                        border.color: snel.rood
+                    }
+                    contentItem: Item {
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 44; height: 24; radius: 12
+                            color: snel.radioOn ? snel.rood : snel.o.randSterk
+                            Rectangle {
+                                x: snel.radioOn ? parent.width - width - 3 : 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 18; height: 18; radius: 9
+                                color: snel.radioOn ? snel.o.accentTekst : "white"
+                            }
+                        }
+                    }
                 }
             }
 
@@ -904,6 +1002,11 @@ Rectangle {
                 Layout.bottomMargin: 6
                 Layout.leftMargin: 10
                 text: snel.page === "add" ? snel.tr("Alle knoppen staan al in het menu.", "All buttons are already in the menu.")
+                    : snel.page === "wifi" && !snel.radioOn ? snel.tr("Wifi staat uit.", "Wi-Fi is off.")
+                    : snel.page === "bluetooth" && !snel.radioOn ? snel.tr("Bluetooth staat uit.", "Bluetooth is off.")
+                    : snel.page === "wifi" && snel.networks === null || snel.page === "bluetooth" && snel.devices === null
+                      ? snel.tr("Even zoeken…", "Searching…")
+                    : snel.page === "bluetooth" ? snel.tr("Nog geen apparaten gekoppeld.", "No devices paired yet.")
                                                  : snel.tr("Niets gevonden.", "Nothing found.")
                 color: snel.tekst2
                 font.pixelSize: Math.round(snel.o.letterKlein * snel.schaal)
@@ -1313,6 +1416,7 @@ Rectangle {
     component Pijltje: AbstractButton {
         id: pijl
         property string naar
+        property string list: ""   // opens this list in the menu instead of a page of Settings
         property color kleur: snel.tekst2
         property color zweef: snel.o.knopHover
         implicitWidth: 30; implicitHeight: 30
@@ -1321,7 +1425,12 @@ Rectangle {
         ToolTip.visible: hovered
         ToolTip.text: Accessible.name
         ToolTip.delay: 500
-        onClicked: if (naar !== "") snel.open(naar)
+        onClicked: {
+            if (list !== "")
+                snel.openList(list, pijl)
+            else if (naar !== "")
+                snel.open(naar)
+        }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         background: Rectangle {
@@ -1341,7 +1450,7 @@ Rectangle {
 
     // A button of the quick menu. Two shapes (step 6):
     //  - groot (Wi-Fi, Bluetooth): a wide tile with the icon, the name and a second line (network name, on/off or why
-    //    it is grey), and an arrow (›) to its settings page;
+    //    it is grey), and an arrow (›) that opens its list (or, for a cable or a grey tile, its settings page);
     //  - round (the rest): a circle with the name below; right-click or press and hold opens its settings page.
     // What a click does depends on its kind: toggle = on/off, list = opens its list in the menu, action = does it once
     // (Snip) and closes the menu.
@@ -1528,7 +1637,7 @@ Rectangle {
             }
         }
 
-        // Pijltje naar de bijbehorende pagina van Instellingen (bijv. een netwerk kiezen): only on a large tile.
+        // The arrow to the list of networks or devices (or to the settings page, see SnelKnop): only on a large tile.
         // Naast de knop, dus de klik komt hier en niet bij de knop. Niet grijs met de knop mee (A-02).
         Pijltje {
             id: pijl
@@ -1536,6 +1645,7 @@ Rectangle {
             visible: vak.groot && vak.extra !== "" && !snel.bewerken
             enabled: !snel.leeg
             naar: vak.extra
+            list: vak.beschikbaar && !vak.alleenOpenen ? vak.wat : ""
             x: vlak.width - width - 4
             y: (vlak.height - height) / 2
             height: vlak.height - 8

@@ -448,6 +448,65 @@ for style in ("Basic", "Fusion"):
     check(item("errorMessage").isVisible() and "hotspot" in item("errorMessage").property("text"),
           f"[{style}] a short message when something did not work")
 
+    # ---------------------------------------------------------------- the lists of Wi-Fi and Bluetooth
+    NETWORKS = [{"id": "Home", "name": "Home", "strength": 90, "secure": True, "known": True, "connected": True},
+                {"id": "Office", "name": "Office", "strength": 50, "secure": True, "known": True, "connected": False},
+                {"id": "Cafe #2", "name": "Cafe #2", "strength": 20, "secure": True, "known": False, "connected": False},
+                {"id": "Open", "name": "Open", "strength": 20, "secure": False, "known": False, "connected": False}]
+    DEVICES = [{"id": "AA:01", "name": "Headphones", "icon": "audio-headset", "connected": True, "battery": 80},
+               {"id": "AA:02", "name": "Mouse", "icon": "input-mouse", "connected": False, "battery": None}]
+    q.setProperty("errorText", "")
+    q.setProperty("status", dict(BASE))
+    sent.clear()
+    opened.clear()
+    wait(50)
+    click(view, item("pijl-wifi"))
+    check(q.property("page") == "wifi" and sent == [("wifi_list", ""), ("wifi_list", "scan")] and not opened
+          and "Searching" in item("listEmpty").property("text"),
+          f"[{style}] Wi-Fi: the arrow opens the networks in the menu: what is known at once, then a search ({sent})")
+    q.setProperty("status", dict(BASE, wifi_list=NETWORKS))
+    wait(50)
+    q.setProperty("status", dict(BASE))   # the next status has no list: the networks stay
+    wait(50)
+    lines = [js(item(f"row-{n['id']}").property("modelData")) for n in NETWORKS]
+    check([x["detail"] for x in lines] == ["Connected", "Saved", "Secured", "Open network"]
+          and [x["icon"].rsplit("-", 1)[1] for x in lines] == ["excellent", "good", "weak", "weak"] and item("row-Home").property("selected"),
+          f"[{style}] Wi-Fi: each network with its strength and what a click does ({lines})")
+    sent.clear()
+    click(view, item("row-Office"))
+    check(sent == [("wifi_connect", "Office")] and js(item("row-Office").property("modelData"))["detail"] == "Connecting…",
+          f"[{style}] Wi-Fi: a click connects to a saved network, and the row says so ({sent})")
+    click(view, item("row-Open"))
+    check(len(sent) == 1, f"[{style}] Wi-Fi: one network at a time ({sent})")
+    q.setProperty("status", dict(BASE, wifi_list=NETWORKS, error="Couldn't connect to Office."))
+    wait(50)
+    check(js(item("row-Office").property("modelData"))["detail"] == "Saved" and item("errorMessage").isVisible(),
+          f"[{style}] Wi-Fi: it did not connect: the row says 'Saved' again, with the message")
+    q.setProperty("errorText", "")
+    sent.clear()
+    click(view, item("row-Cafe #2"))
+    check(opened == ["wifi#network=Cafe #2"] and not sent, f"[{style}] Wi-Fi: a network that needs a password opens Settings, which asks for it ({opened})")
+    switch = item("radioSwitch")
+    click(view, switch)
+    check(sent == [("wifi", "uit")] and accessible(switch, "name") == "Wi-Fi", f"[{style}] Wi-Fi: on or off next to the title ({sent})")
+    q.setProperty("status", dict(BASE, wifi=False))
+    wait(50)
+    check(item("listEmpty").property("text") == "Wi-Fi is off." and item("row-Home") is None, f"[{style}] Wi-Fi: off: no old networks")
+    q.setProperty("page", "")
+    q.setProperty("status", dict(BASE, bluetooth=True))
+    sent.clear()
+    wait(50)
+    click(view, item("pijl-bluetooth"))
+    q.setProperty("status", dict(BASE, bluetooth=True, bluetooth_list=DEVICES))
+    wait(50)
+    lines = [js(item(f"row-{d['id']}").property("modelData"))["detail"] for d in DEVICES]
+    check(sent == [("bluetooth_list", "")] and lines == ["Connected · 80%", "Not connected"],
+          f"[{style}] Bluetooth: your devices, with their battery ({sent}, {lines})")
+    sent.clear()
+    click(view, item("row-AA:01"))
+    check(sent == [("bluetooth_disconnect", "AA:01")], f"[{style}] Bluetooth: a click on a connected device disconnects it ({sent})")
+    q.setProperty("page", "")
+
     # An older bugos-start-data (no 'tiles', only 'verborgen'): the standard buttons minus the hidden ones.
     old = {k: v for k, v in BASE.items() if k != "tiles"}
     q.setProperty("status", dict(old, verborgen=["spel"]))

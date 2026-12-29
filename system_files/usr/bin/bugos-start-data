@@ -2101,10 +2101,74 @@ def snel_zet(wat: str, waarde: str) -> None:
         set_accessibility(waarde)
     elif wat == "vpn":
         set_vpn(waarde)
+    elif wat in ("wifi_list", "bluetooth_list"):
+        QUICK_LISTS[wat] = quick_wifi_list(waarde == "scan") if wat == "wifi_list" else quick_bluetooth_list()
+    elif wat in ("wifi_connect", "wifi_disconnect"):
+        set_wifi_network(waarde, wat == "wifi_connect")
+        QUICK_LISTS["wifi_list"] = quick_wifi_list(False)
+    elif wat in ("bluetooth_connect", "bluetooth_disconnect"):
+        set_bluetooth_device(waarde, wat == "bluetooth_connect")
+        QUICK_LISTS["bluetooth_list"] = quick_bluetooth_list()
     elif wat == "media":
         media_zet(waarde)
     elif wat == "niet_storen":
         kde_write("plasmanotifyrc", "DoNotDisturb", "Until", NIET_STOREN_TOT if aan else None)
+
+
+# The lists of networks and Bluetooth devices, for the answer of the --zet that asked for them. They are not part of every status:
+# looking for networks takes a moment and disturbs the connection.
+QUICK_LISTS: dict[str, list[dict]] = {}
+
+
+def quick_wifi_list(scan: bool) -> list[dict]:
+    """The networks nearby, the connected one first and then the strongest, read by the same code as Settings > Wi-Fi.
+    known: saved here, so one click connects."""
+    if os.environ.get("BUGOS_SNEL_VOORBEELD"):
+        return [{"id": name, "name": name, "strength": strength, "secure": secure, "known": known, "connected": name == "Thuis"}
+                for name, strength, secure, known in (("Thuis", 88, True, True), ("Thuis-5G", 71, True, True),
+                                                      ("eduroam", 52, True, False), ("Bibliotheek", 30, False, False))]
+    import bugos_config as bi
+    found = bi.netwerken(scan, scan)
+    known = {o.naam for o in bi.opgeslagen_wifi()} if found else set()
+    return [{"id": n.naam, "name": n.naam, "strength": n.sterkte, "secure": n.beveiligd, "known": n.naam in known,
+             "connected": n.verbonden} for n in found]
+
+
+def set_wifi_network(name: str, on: bool) -> None:
+    """Connect to a saved or open network, or disconnect. A password that is wrong or missing: Settings asks for it."""
+    import bugos_config as bi
+    if not on:
+        if not bi.verbreek(name):
+            report_error(t("Verbreken lukte niet.", "Couldn't disconnect."))
+        return
+    ok, wrong = bi.verbind(name, bekend=True)
+    if ok:
+        return
+    journal(f"Wi-Fi: connecting failed ({wrong})")
+    if wrong in ("inloggen", "nodig"):
+        los_starten("bugos-settings", "wifi", "--setting", f"network={name}")
+    else:
+        report_error(t("Verbinden met {name} lukte niet.", "Couldn't connect to {name}.").format(name=name))
+
+
+def quick_bluetooth_list() -> list[dict]:
+    """The paired Bluetooth devices, the connected ones first."""
+    if os.environ.get("BUGOS_SNEL_VOORBEELD"):
+        return [{"id": "AA:BB:CC:DD:EE:01", "name": "WH-1000XM5", "icon": "audio-headset", "connected": True, "battery": 80},
+                {"id": "AA:BB:CC:DD:EE:02", "name": "MX Master 3S", "icon": "input-mouse", "connected": False, "battery": None}]
+    import bugos_config as bi
+    return [{"id": d.adres, "name": d.naam, "icon": d.soort or "network-bluetooth", "connected": d.verbonden, "battery": d.batterij}
+            for d in sorted(bi.bt_apparaten(), key=lambda d: (not d.verbonden, d.naam.casefold()))]
+
+
+def set_bluetooth_device(address: str, on: bool) -> None:
+    import bugos_config as bi
+    device = next((d for d in bi.bt_apparaten() if d.adres == address), None)
+    if device is None or bi.bt_verbind(address, on):
+        return
+    journal(f"Bluetooth: {'connecting' if on else 'disconnecting'} failed")
+    report_error((t("Verbinden met {name} lukte niet. Staat het aan en dichtbij?", "Couldn't connect to {name}. Is it on and nearby?")
+                  if on else t("Verbreken lukte niet.", "Couldn't disconnect.")).format(name=device.naam))
 
 
 # What went wrong in the last --zet, as one short line for the quick menu (status "error"). The details go to the
@@ -2507,6 +2571,7 @@ def main(args: list[str]) -> int:
         if args[1] in ("donker", "spel"):
             # bugos-theme of bugos-game-mode loopt nog: toon wat je net koos (U128, U260).
             s[args[1]] = args[2] in ("aan", "true", "1", "on")
+        s.update(QUICK_LISTS)
         if QUICK_ERRORS:
             s["error"] = QUICK_ERRORS[-1]
         print(json.dumps(s))
