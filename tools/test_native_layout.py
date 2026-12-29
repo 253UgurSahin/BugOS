@@ -1034,8 +1034,8 @@ def _tekst_begin(vr: QRect) -> int:
 
 
 _ic = _nav.iconSize().width()
-klopt(_tekst_begin(_vr_d) > _tekst_begin(_vr_s) + _ic,
-      f"sub-pages: the text of a sub-page is indented past the icon of its section "
+klopt(_tekst_begin(_vr_d) >= _tekst_begin(_vr_s) + 12,
+      f"sub-pages: a sub-page starts with its own icon, indented from the icon of its section "
       f"({_tekst_begin(_vr_d)} > {_tekst_begin(_vr_s)} + {_ic})")
 # B-13: zoek 'printer' en klik het resultaat: dan is Printers open (vroeger: alleen het gekozen tabje zag er gekozen
 # uit; nu de rij in de zijbalk).

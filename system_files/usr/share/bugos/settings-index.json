@@ -8,6 +8,13 @@
    },
    "keywords": "wifi wlan internet netwerk draadloos wachtwoord kabel ethernet verbinding wifi wi-fi wlan internet network wireless password cable ethernet connection"
   },
+  "vpn": {
+   "title": {
+    "en": "VPN",
+    "nl": "VPN"
+   },
+   "keywords": "vpn wireguard openvpn ovpn werk privacy tunnel vpn wireguard openvpn ovpn work privacy tunnel private network"
+  },
   "bluetooth": {
    "title": {
     "en": "Bluetooth",
@@ -69,7 +76,14 @@
     "en": "Taskbar",
     "nl": "Taakbalk"
    },
-   "keywords": "taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten alle apps onlangs gebruikt lijst raster taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel all apps recently used recent list grid"
+   "keywords": "taakbalk balk zwevend vast dock verbergen klok seconden zoeken snelmenu vastzetten taskbar bar floating fixed dock auto hide clock seconds search quick menu pin panel"
+  },
+  "startmenu": {
+   "title": {
+    "en": "Start menu",
+    "nl": "Startmenu"
+   },
+   "keywords": "startmenu start vastgezet alle apps onlangs gebruikt lijst raster windows-toets start menu pinned all apps recently used recent list grid windows key"
   },
   "meldingen": {
    "title": {
@@ -324,6 +338,19 @@
    }
   },
   {
+   "page": "vpn",
+   "anchor": "add-vpn",
+   "kind": "row",
+   "title": {
+    "en": "Add VPN",
+    "nl": "VPN toevoegen"
+   },
+   "description": {
+    "en": "With the file from your work or VPN provider (.conf or .ovpn).",
+    "nl": "Met het bestand van je werk of VPN-dienst (.conf of .ovpn)."
+   }
+  },
+  {
    "page": "bluetooth",
    "anchor": "section-your-devices",
    "kind": "section",
@@ -568,6 +595,15 @@
    "title": {
     "en": "Output",
     "nl": "Uitvoer"
+   }
+  },
+  {
+   "page": "geluid",
+   "anchor": "section-app-volume",
+   "kind": "section",
+   "title": {
+    "en": "App volume",
+    "nl": "Volume per app"
    }
   },
   {
@@ -1115,11 +1151,11 @@
   },
   {
    "page": "uiterlijk",
-   "anchor": "taskbar-and-start",
+   "anchor": "taskbar",
    "kind": "row",
    "title": {
-    "en": "Taskbar and Start",
-    "nl": "Taakbalk en Start"
+    "en": "Taskbar",
+    "nl": "Taakbalk"
    }
   },
   {
@@ -1146,154 +1182,207 @@
   },
   {
    "page": "taakbalk",
-   "anchor": "section-place-on-the-screen",
+   "anchor": "section-position-and-behaviour",
    "kind": "section",
+   "title": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "place-on-the-screen",
+   "kind": "row",
    "title": {
     "en": "Place on the screen",
     "nl": "Plek op het scherm"
+   },
+   "description": {
+    "en": "Bottom, top or left.",
+    "nl": "Onder, boven of links."
+   },
+   "section": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
    }
   },
   {
    "page": "taakbalk",
-   "anchor": "section-start-and-your-apps",
-   "kind": "section",
+   "anchor": "start-and-your-apps",
+   "kind": "row",
    "title": {
     "en": "Start and your apps",
     "nl": "Start en je apps"
+   },
+   "description": {
+    "en": "On the left of the bar, or centred.",
+    "nl": "Links op de balk, of in het midden."
+   },
+   "section": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
    }
   },
   {
    "page": "taakbalk",
-   "anchor": "section-clock-and-quick-menu",
-   "kind": "section",
+   "anchor": "clock-and-quick-menu",
+   "kind": "row",
    "title": {
     "en": "Clock and quick menu",
     "nl": "Klok en snelmenu"
+   },
+   "description": {
+    "en": "In the corner, or together with Start and your apps.",
+    "nl": "In de hoek, of in het midden samen met Start en je apps."
+   },
+   "section": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
    }
   },
   {
    "page": "taakbalk",
-   "anchor": "section-size",
-   "kind": "section",
+   "anchor": "size",
+   "kind": "row",
    "title": {
     "en": "Size",
     "nl": "Grootte"
+   },
+   "description": {
+    "en": "The height of the bar and its icons.",
+    "nl": "De hoogte van de balk en zijn iconen."
+   },
+   "section": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
    }
   },
   {
    "page": "taakbalk",
-   "anchor": "section-hide-automatically",
-   "kind": "section",
+   "anchor": "hide-automatically",
+   "kind": "row",
    "title": {
     "en": "Hide automatically",
     "nl": "Automatisch verbergen"
+   },
+   "description": {
+    "en": "Smart: only when a window would go under the bar.",
+    "nl": "Slim: alleen als er een venster onder de balk komt."
+   },
+   "section": {
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
    }
   },
   {
    "page": "taakbalk",
-   "anchor": "section-names-next-to-apps",
-   "kind": "section",
-   "title": {
-    "en": "Names next to apps",
-    "nl": "Namen bij apps"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-search",
-   "kind": "section",
-   "title": {
-    "en": "Search",
-    "nl": "Zoeken"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-background-of-the-bar",
-   "kind": "section",
-   "title": {
-    "en": "Background of the bar",
-    "nl": "Achtergrond van de balk"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-clock",
-   "kind": "section",
-   "title": {
-    "en": "Clock",
-    "nl": "Klok"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-windows-of-one-app",
-   "kind": "section",
-   "title": {
-    "en": "Windows of one app",
-    "nl": "Vensters van één app"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-several-screens",
-   "kind": "section",
+   "anchor": "several-screens",
+   "kind": "row",
    "title": {
     "en": "Several screens",
     "nl": "Meerdere schermen"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-start",
-   "kind": "section",
-   "title": {
-    "en": "Start",
-    "nl": "Start"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-below-pinned",
-   "kind": "section",
-   "title": {
-    "en": "Below Pinned",
-    "nl": "Onder Vastgezet"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-all-apps",
-   "kind": "section",
-   "title": {
-    "en": "All apps",
-    "nl": "Alle apps"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "section-on-the-taskbar",
-   "kind": "section",
-   "title": {
-    "en": "On the taskbar",
-    "nl": "Op de taakbalk"
-   }
-  },
-  {
-   "page": "taakbalk",
-   "anchor": "bugos-start-menu",
-   "kind": "row",
-   "title": {
-    "en": "BugOS start menu",
-    "nl": "BugOS-startmenu"
    },
    "description": {
-    "en": "The Windows key or Alt+F1 opens it. Off: KDE's plain menu.",
-    "nl": "De Windows-toets of Alt+F1 opent het. Uit: het eenvoudige menu van KDE."
+    "en": "A bar on every screen, or only on your main screen.",
+    "nl": "Een balk op elk scherm, of alleen op je hoofdscherm."
    },
    "section": {
-    "en": "On the taskbar",
-    "nl": "Op de taakbalk"
+    "en": "Position and behaviour",
+    "nl": "Plek en gedrag"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "section-on-the-bar",
+   "kind": "section",
+   "title": {
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "names-next-to-apps",
+   "kind": "row",
+   "title": {
+    "en": "Names next to apps",
+    "nl": "Namen bij apps"
+   },
+   "description": {
+    "en": "Only the icon, or the icon with the name of the window.",
+    "nl": "Alleen het icoon, of het icoon met de naam van het venster erbij."
+   },
+   "section": {
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "search",
+   "kind": "row",
+   "title": {
+    "en": "Search",
+    "nl": "Zoeken"
+   },
+   "description": {
+    "en": "A search box or a button in the bar.",
+    "nl": "Een zoekvak of een knop in de balk."
+   },
+   "section": {
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "background-of-the-bar",
+   "kind": "row",
+   "title": {
+    "en": "Background of the bar",
+    "nl": "Achtergrond van de balk"
+   },
+   "description": {
+    "en": "Glass lets your background shine through.",
+    "nl": "Glas laat je achtergrond doorschemeren."
+   },
+   "section": {
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "clock",
+   "kind": "row",
+   "title": {
+    "en": "Clock",
+    "nl": "Klok"
+   },
+   "description": {
+    "en": "What the corner shows.",
+    "nl": "Wat er rechtsonder staat."
+   },
+   "section": {
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "taakbalk",
+   "anchor": "windows-of-one-app",
+   "kind": "row",
+   "title": {
+    "en": "Windows of one app",
+    "nl": "Vensters van één app"
+   },
+   "description": {
+    "en": "One button for each app, or one for every window.",
+    "nl": "Eén knop per app, of een knop voor elk venster."
+   },
+   "section": {
+    "en": "On the bar",
+    "nl": "Op de balk"
    }
   },
   {
@@ -1309,8 +1398,47 @@
     "nl": "Knoppen voor wifi, bluetooth, niet storen, nachtlampje, donker en game-modus, en het volume."
    },
    "section": {
-    "en": "On the taskbar",
-    "nl": "Op de taakbalk"
+    "en": "On the bar",
+    "nl": "Op de balk"
+   }
+  },
+  {
+   "page": "startmenu",
+   "anchor": "below-pinned",
+   "kind": "row",
+   "title": {
+    "en": "Below Pinned",
+    "nl": "Onder Vastgezet"
+   },
+   "description": {
+    "en": "The apps you used last, all apps from A to Z, or nothing.",
+    "nl": "De apps die je het laatst gebruikte, alle apps van A tot Z, of niets."
+   }
+  },
+  {
+   "page": "startmenu",
+   "anchor": "all-apps",
+   "kind": "row",
+   "title": {
+    "en": "All apps",
+    "nl": "Alle apps"
+   },
+   "description": {
+    "en": "A list under letters, or a grid of tiles like Pinned.",
+    "nl": "Een lijst onder letters, of een raster met tegels zoals Vastgezet."
+   }
+  },
+  {
+   "page": "startmenu",
+   "anchor": "bugos-start-menu",
+   "kind": "row",
+   "title": {
+    "en": "BugOS start menu",
+    "nl": "BugOS-startmenu"
+   },
+   "description": {
+    "en": "The Windows key or Alt+F1 opens it. Off: the plain menu of the classic desktop.",
+    "nl": "De Windows-toets of Alt+F1 opent het. Uit: het eenvoudige menu van het klassieke bureaublad."
    }
   },
   {
@@ -1674,6 +1802,45 @@
    "title": {
     "en": "Quick list",
     "nl": "Snelle lijst"
+   },
+   "section": {
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
+   }
+  },
+  {
+   "page": "toetsenbord",
+   "anchor": "quick-menu",
+   "kind": "row",
+   "title": {
+    "en": "Quick menu",
+    "nl": "Snelmenu"
+   },
+   "section": {
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
+   }
+  },
+  {
+   "page": "toetsenbord",
+   "anchor": "notifications",
+   "kind": "row",
+   "title": {
+    "en": "Notifications",
+    "nl": "Meldingen"
+   },
+   "section": {
+    "en": "Shortcuts",
+    "nl": "Sneltoetsen"
+   }
+  },
+  {
+   "page": "toetsenbord",
+   "anchor": "first-app-on-the-taskbar",
+   "kind": "row",
+   "title": {
+    "en": "First app on the taskbar",
+    "nl": "Eerste app op de taakbalk"
    },
    "section": {
     "en": "Shortcuts",
@@ -4940,8 +5107,8 @@
     "nl": "Geavanceerde instellingen"
    },
    "description": {
-    "en": "All settings of KDE",
-    "nl": "Alle instellingen van KDE"
+    "en": "More settings, for advanced users",
+    "nl": "Meer instellingen, voor gevorderden"
    },
    "section": {
     "en": "Advanced",

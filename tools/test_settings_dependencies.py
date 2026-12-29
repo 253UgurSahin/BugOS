@@ -356,19 +356,19 @@ def taskbar_background_light_mode(on: bool) -> str:
 
 
 def all_apps(on: bool) -> str:
-    p = page("taakbalk")
+    p = page("startmenu")
     below = p.kaarten["below_pinned"]
-    below.segment.knoppen[0 if on else 1].click()
+    below.buttons[0 if on else 1].click()
     settle()
-    return "taakbalk"
+    return "startmenu"
 
 
 def recent_not_remembered(on: bool) -> str:
     """Privacy does not remember what you opened: Start has nothing to show under Recently used."""
     set_switch(page("privacy").recent, not on)
-    page("taakbalk").kaarten["below_pinned"].segment.knoppen[0].click()
+    page("startmenu").kaarten["below_pinned"].buttons[0].click()
     settle()
-    return "taakbalk"
+    return "startmenu"
 
 
 def tray_dock(on: bool) -> str:
@@ -631,7 +631,7 @@ for d in deps.DEPENDENCIES:
     shown = line.isVisibleTo(p) and win.huidige() == d.page
     check(shown and d.link_text() in line.plain and f'href="{d.key}"' in line.text(),
           f"{d.key}: the line shows on {d.page} > {d.anchor} with a link to {d.link_text()} ({line.plain!r})")
-    # The card grows with the line: nothing in it is cut off (B304, the small cards of Taskbar and Start).
+    # The card grows with the line: nothing in it is cut off (B304, the choices of the taskbar).
     if shown:
         card = line.parentWidget()
         needs = card.heightForWidth(card.width()) if card.hasHeightForWidth() else card.minimumSizeHint().height()
@@ -668,13 +668,13 @@ for d in deps.DEPENDENCIES:
 # B297: only Recently used stays empty; All apps and Nothing are what they say.
 recent_not_remembered(True)
 seen = []
-for button in page("taakbalk").kaarten["below_pinned"].segment.knoppen:
+for button in page("startmenu").kaarten["below_pinned"].buttons:
     button.click()
     settle()
-    line = page("taakbalk").deps.lines["taskbar-recently-used-privacy"]
-    seen.append(line.plain if line.isVisibleTo(page("taakbalk")) else "")
+    line = page("startmenu").deps.lines["taskbar-recently-used-privacy"]
+    seen.append(line.plain if line.isVisibleTo(page("startmenu")) else "")
 check(seen == ["Empty while Remember the files you opened is off.", "", ""],
-      f"Taskbar and Start: Below Pinned says that Recently used stays empty, and only then ({seen})")
+      f"Start menu: Below Pinned says that Recently used stays empty, and only then ({seen})")
 recent_not_remembered(False)
 
 # B427: the microphone. The line comes at once when you choose to record it, by itself when it is turned off on the keyboard,
@@ -734,7 +734,7 @@ bar = page("taakbalk")
 bar.deps.update(shell_taskbar=True)
 line = bar.deps.lines.get("taskbar-background-light-mode")
 check(line is not None and not line.isVisibleTo(bar) and bar.kaarten["achtergrond"].segment.isEnabled(),
-      "Taskbar and Start: on the new desktop Light mode leaves the background of the bar alone")
+      "Taskbar: on the new desktop Light mode leaves the background of the bar alone")
 light_mode(False)
 
 # B257: the same when the page is read again (opened once more): on Never there is nothing to pause.

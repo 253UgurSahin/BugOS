@@ -1,4 +1,4 @@
-"""BugOS Settings: the Taskbar page (step 6b), reached from Display and appearance > Appearance > Taskbar.
+"""BugOS Settings: the pages Taskbar and Start menu (Display and appearance).
 
 What really changes what:
   - The new BugOS desktop (bugos-shell, BUGOS_SCHIL=1) reads ~/.config/bugos/taakbalkstijl (bi.taakbalkstijl /
@@ -16,8 +16,8 @@ import os
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import K, Kaart, Rij, Segment, draai, label, platte_tip, px, ring_around, sectie, t
-from bugos_settings_onderdelen import Blad, Kolommen, beta_next_to, in_order, log_hidden, op_achtergrond
+from bugos_ui import K, Kaart, Rij, draai, label, platte_tip, px, ring_around, t
+from bugos_settings_onderdelen import Blad, Keuzes, beta_row, in_order, kaart_zonder_kop, log_hidden, op_achtergrond
 from bugos_settings_systeem import Schakelaars
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -26,11 +26,12 @@ from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QSizePolic
 # What the example mode (screenshots and tests) shows: the defaults, with the owner's fixed bar (not the design's
 # floating one). Only the example mode shows these as the state; elsewhere the page shows what is really set.
 VOORBEELD_STAND = {"stijl": "vast", "plek": "bottom", "grootte": "normaal", "verbergen": "none", "namen": "icoon",
-                   "zoeken": "uit", "achtergrond": "translucent", "klok": "tijd-datum", "groeperen": "samen"}
+                   "zoeken": "uit", "achtergrond": "translucent", "klok": "tijd-datum", "groeperen": "samen",
+                   "schermen": "elk"}
 
 # Every choice: key, (title nl, en), (explanation nl, en), [(value, nl, en)]. The first value is the default.
 # The style comes first: the owner chose a fixed bar as the default (December 2026); floating and the dock are options.
-# The page shows it as three pictures (STIJLEN), the rest as small cards.
+# The page shows it as three pictures (STIJLEN), the rest as rows.
 OPTIES = [
     ("stijl", ("Stijl", "Style"),
      ("Vast aan de rand, zwevend, of een dock.", "Fixed at the edge, floating, or a dock."),
@@ -73,7 +74,7 @@ OPTIES = [
      ("Een balk op elk scherm, of alleen op je hoofdscherm.", "A bar on every screen, or only on your main screen."),
      [("elk", "Elk scherm", "Every screen"), ("hoofd", "Hoofdscherm", "Main screen")]),
 ]
-# The start menu of the new desktop (bugos-shell): the same kind of cards, under the heading "Start". The keys are those
+# The start menu of the new desktop (bugos-shell): the page Start menu. The keys are those
 # of ~/.config/bugos/start-menu (bi.START_MENU_CHOICES); the first value is the default.
 START_OPTIONS = [
     ("below_pinned", ("Onder Vastgezet", "Below Pinned"),
@@ -85,7 +86,7 @@ START_OPTIONS = [
       "A list under letters, or a grid of tiles like Pinned."),
      [("list", "Lijst", "List"), ("grid", "Raster", "Grid")]),
 ]
-# The line of the All apps card. While Below Pinned is not All apps the card is greyed out and says why
+# The line of the All apps row. While Below Pinned is not All apps the row is greyed out and says why
 # (bugos_settings_dependencies, 'taskbar-all-apps-view').
 ALL_APPS_VIEW_TEXT = START_OPTIONS[1][2]
 # Choices that only the new desktop (bugos-shell) has, and the ones Plasma has.
@@ -97,6 +98,11 @@ NIET_OP_PLASMA = {"schermen": {"elk"}}
 NIET_IN_SCHIL = {"plek": {"left"}}
 # The explanation of 'Place on the screen' on the new desktop, which has no left-hand bar.
 PLEK_SCHIL = ("Onderaan of bovenaan je scherm.", "At the bottom or at the top of your screen.")
+# The line icon of each choice.
+ICONS = {"plek": "taakbalk", "uitlijning": "apps", "tray": "schakelaar", "grootte": "inzoomen", "verbergen": "oog",
+         "namen": "letter", "zoeken": "zoek", "achtergrond": "palet", "klok": "klok", "groeperen": "tabs",
+         "schermen": "schermen", "below_pinned": "geschiedenis", "all_apps_view": "lijst"}
+
 # The style pictures, in the order of OPTIES (the default first).
 _STIJL_UITLEG = {"vast": ("over de hele breedte, aan de rand", "across the whole width, at the edge"),
                  "zwevend": ("los van de rand, van glas", "off the edge, made of glass"),
@@ -132,9 +138,7 @@ def taakbalk_stand() -> dict[str, str]:
     """The settings of the taskbar: on the new desktop all from its own file; on the classic one (Plasma) from
     bugos-panel, plus size and alignment of the new desktop's taskbar."""
     if schil():
-        stand = bi.taakbalkstijl()
-        stand.update(bi.start_menu_style())
-        return stand
+        return bi.taakbalkstijl()
     if bi.VOORBEELD:
         stand = dict(VOORBEELD_STAND)
     else:
@@ -145,7 +149,6 @@ def taakbalk_stand() -> dict[str, str]:
     stand["tray"] = eigen["tray"]
     if "grootte" not in stand:
         stand["grootte"] = eigen["grootte"]
-    stand.update(bi.start_menu_style())
     return stand
 
 
@@ -233,37 +236,100 @@ class StijlPlaatje(QPushButton):
         p.end()
 
 
-class OptieKaart(Kaart):
-    """One choice of the taskbar as a small card: a title, a grey line, and a segmented choice under it."""
+class ChoiceRow(Rij):
+    """One choice of the taskbar or of Start: a row like on every other page, with the values next to each other."""
 
-    def __init__(self, titel: str, uitleg: str, opties: list[tuple[str, str, str]]):
-        super().__init__(marge=18, ruimte=8)
-        self.kop = label(titel, "kop3", wrap=False)
-        self.lay.addWidget(self.kop)
-        self.uitleg = label(uitleg, "klein")
-        self.lay.addWidget(self.uitleg)
-        self.waarden = [o[0] for o in opties]
-        self.segment = Segment([t(o[1], o[2]) for o in opties], 0, titel)
-        self.lay.addWidget(self.segment, 0, Qt.AlignmentFlag.AlignLeft)
-        self.lay.addStretch(1)
+    def __init__(self, key: str, title: str, line: str, options: list[tuple[str, str, str]]):
+        self.segment = Keuzes([(value, t(nl, en)) for value, nl, en in options])
+        super().__init__(ICONS.get(key, "taakbalk"), title, line, self.segment)
+        self.waarden = [o[0] for o in options]
+        self.buttons = list(self.segment.knoppen.values())
 
     def zet(self, waarde: str | None) -> None:
-        if waarde in self.waarden:
-            self.segment.zet(self.waarden.index(waarde))
+        self.segment.zet(waarde)
 
 
-class TaakbalkPagina(Schakelaars, Blad):
-    sleutel, icoon = "taakbalk", "laptop"
-    titel_nl, titel_en = "Taakbalk", "Taskbar"
-    uitleg_nl = "De taakbalk en het startmenu."
-    uitleg_en = "The taskbar and the Start menu."
-    zoekwoorden = ("taakbalk balk zwevend vast dock verbergen klok seconden zoeken startmenu snelmenu vastzetten "
-                   "alle apps onlangs gebruikt lijst raster "
-                   "taskbar bar floating fixed dock auto hide clock seconds search start menu quick menu pin panel "
-                   "all apps recently used recent list grid")
+class _Choices(Schakelaars, Blad):
+    """What the pages Taskbar and Start menu share: rows of choices that are saved at once and read back."""
+
+    kaarten: dict[str, ChoiceRow]
+    deps: deps.Notes
+
+    def rows(self, card, options: list[tuple], keys: tuple[str, ...] | None = None) -> None:
+        for key, title, line, values in options:
+            if (keys is not None and key not in keys) or (key in ALLEEN_SCHIL and not (schil() or bi.VOORBEELD)):
+                continue
+            values = opties_hier(key, values)
+            if len(values) < 2:
+                log_hidden(f"Taskbar: {title[1]}", f"this desktop only has {values[0][2]!r}")
+                continue
+            if key == "plek" and schil():
+                line = PLEK_SCHIL
+            row = ChoiceRow(key, t(*title), t(*line), values)
+            row.segment.gekozen.connect(lambda value, k=key: self.kies(k, value))
+            self.kaarten[key] = card.voeg(row)
+
+    def kies(self, sleutel: str, waarde: str) -> None:
+        def klaar(ok) -> None:
+            if ok:
+                self.melding.toon(t("Klaar.", "Done."), "goed")
+            else:
+                self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
+                self.ververs()
+        in_order(self, lambda: zet_taakbalk(sleutel, waarde), klaar)
+
+
+class StartMenuPage(_Choices):
+    sleutel, icoon = "startmenu", "apps"
+    titel_nl, titel_en = "Startmenu", "Start menu"
+    uitleg_nl = "Wat Start laat zien."
+    uitleg_en = "What Start shows."
+    zoekwoorden = ("startmenu start vastgezet alle apps onlangs gebruikt lijst raster windows-toets "
+                   "start menu pinned all apps recently used recent list grid windows key")
 
     def bouw(self) -> None:
-        self.kaarten: dict[str, OptieKaart] = {}
+        self.kaarten = {}
+        self.deps = deps.Notes(self)
+        # The choices are of the menu of the new desktop. Below Pinned decides whether List or Grid matters; Recently used is
+        # empty when nothing is remembered (bugos_settings_dependencies).
+        if schil() or bi.VOORBEELD:
+            card = kaart_zonder_kop(self.lay)
+            self.rows(card, START_OPTIONS)
+            self.kaarten["below_pinned"].segment.gekozen.connect(lambda value: self.deps.update(below_pinned=value))
+            self.deps.attach("taskbar-all-apps-view", self.kaarten["all_apps_view"])
+            self.deps.attach("taskbar-recently-used-privacy", self.kaarten["below_pinned"])
+            self.toon_stand(bi.start_menu_style())
+        # The classic desktop: bugos-panel puts this menu on Plasma's bar. The new desktop always has it.
+        if not schil():
+            card = kaart_zonder_kop(self.lay)
+            card.voeg(Rij("menu", t("BugOS-startmenu", "BugOS start menu"),
+                          t("De Windows-toets of Alt+F1 opent het. Uit: het eenvoudige menu van het klassieke bureaublad.",
+                            "The Windows key or Alt+F1 opens it. Off: the plain menu of the classic desktop."),
+                          self.schakel("bugos-panel", "startmenu")))
+
+    def toon_stand(self, stand: dict[str, str]) -> None:
+        for key, row in self.kaarten.items():
+            row.zet(stand.get(key))
+        self.deps.update(below_pinned=stand.get("below_pinned", bi.START_MENU_CHOICES["below_pinned"][0]))
+
+    def ververs(self) -> None:
+        if self.kaarten:
+            op_achtergrond(self, bi.start_menu_style, lambda stand: self.toon_stand(stand or {}))
+            op_achtergrond(self, bi.onthoud_recent, lambda on: self.deps.update(remember_recent=on is not False))
+        self.ververs_schakels()
+        self.deps.refresh()
+
+
+class TaakbalkPagina(_Choices):
+    sleutel, icoon = "taakbalk", "taakbalk"
+    titel_nl, titel_en = "Taakbalk", "Taskbar"
+    uitleg_nl = "Stijl, plek en wat er op de balk staat."
+    uitleg_en = "Style, place and what is on the bar."
+    zoekwoorden = ("taakbalk balk zwevend vast dock verbergen klok seconden zoeken snelmenu vastzetten "
+                   "taskbar bar floating fixed dock auto hide clock seconds search quick menu pin panel")
+
+    def bouw(self) -> None:
+        self.kaarten = {}
         self.stijlen: dict[str, StijlPlaatje] = {}
         eigen = schil()
         # Style: three pictures (fixed, floating, dock), on both desktops.
@@ -289,77 +355,38 @@ class TaakbalkPagina(Schakelaars, Blad):
             rij.addLayout(kolom, 1)
         self.stijl_kaart.lay.addLayout(rij)
         self.lay.addWidget(self.stijl_kaart)
-        # The other choices as small cards, three next to each other (two or one on a narrow window).
-        self.raster = Kolommen(12)
-        for sleutel, titel, uitleg, opties in OPTIES:
-            if sleutel == "stijl":
-                continue   # the pictures above
-            if sleutel in ALLEEN_SCHIL and not (eigen or bi.VOORBEELD):
-                continue
-            opties = opties_hier(sleutel, opties)
-            if len(opties) < 2:
-                log_hidden(f"Taskbar: {titel[1]}", f"this desktop only has {opties[0][2]!r}")
-                continue
-            if sleutel == "plek" and eigen:
-                uitleg = PLEK_SCHIL
-            kaart = OptieKaart(t(*titel), t(*uitleg), opties)
-            kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
-            self.kaarten[sleutel] = kaart
-            self.raster.voeg(kaart)
-            if sleutel == "tray":
-                beta_next_to(kaart.kop, "taakbalk", "section-clock-and-quick-menu")
-        self.lay.addWidget(self.raster)
-        # Start (only the new desktop): what it shows below Pinned, and how All apps looks. Grid only matters with
-        # All apps, so it is greyed out with the other two.
-        self.start_raster = None
-        if eigen or bi.VOORBEELD:
-            self.lay.addWidget(sectie(t("Start", "Start")))
-            self.start_raster = Kolommen(12)
-            for sleutel, titel, uitleg, opties in START_OPTIONS:
-                kaart = OptieKaart(t(*titel), t(*uitleg), opties)
-                kaart.segment.gekozen.connect(lambda i, s=sleutel, k=kaart: self.kies(s, k.waarden[i]))
-                self.kaarten[sleutel] = kaart
-                self.start_raster.voeg(kaart)
-            below = self.kaarten["below_pinned"]
-            below.segment.gekozen.connect(lambda i, k=below: self.deps.update(below_pinned=k.waarden[i]))
-            self.lay.addWidget(self.start_raster)
+        self.rows(self.kaart(t("Plek en gedrag", "Position and behaviour")), OPTIES,
+                  ("plek", "uitlijning", "tray", "grootte", "verbergen", "schermen"))
+        self.rows(self.kaart(t("Op de balk", "On the bar")), OPTIES, ("zoeken", "namen", "groeperen", "klok", "achtergrond"))
+        if "tray" in self.kaarten:
+            beta_row(self.kaarten["tray"], "taakbalk", "clock-and-quick-menu")
         # Settings that affect each other (bugos_settings_dependencies): True black and a contrast theme make the bar solid
-        # whatever its background, and so does Light mode on the classic desktop; List or Grid is only about All apps;
-        # Recently used is empty when nothing is remembered.
+        # whatever its background, and so does Light mode on the classic desktop.
         self.deps = deps.Notes(self)
         self.deps.facts["shell_taskbar"] = eigen or bi.VOORBEELD
-        for key, card in (("taskbar-background-true-black", "achtergrond"), ("taskbar-background-contrast", "achtergrond"),
-                          ("taskbar-background-light-mode", "achtergrond"),
-                          ("taskbar-all-apps-view", "all_apps_view"), ("taskbar-recently-used-privacy", "below_pinned"),
-                          ("taskbar-tray-dock", "tray")):
-            kaart = self.kaarten.get(card)
-            if kaart is not None:
-                self.deps.attach(key, layout=kaart.lay, index=2, blocks=[kaart.segment])
+        for key, row in (("taskbar-background-true-black", "achtergrond"), ("taskbar-background-contrast", "achtergrond"),
+                         ("taskbar-background-light-mode", "achtergrond"), ("taskbar-tray-dock", "tray")):
+            if row in self.kaarten:
+                self.deps.attach(key, self.kaarten[row])
         # What is set now. The new desktop: its own file (quick, and complete). The classic desktop: only what is ours
         # (size and alignment, and Start); Plasma's own state, the style among it, comes from bugos-panel when the page
         # refreshes (ververs). Until then no style picture is checked: example data must not claim a style.
         if bi.VOORBEELD:
             self.toon_stand(taakbalk_stand())
         elif eigen:
-            self.toon_stand({**bi.taakbalkstijl(), **bi.start_menu_style()})
+            self.toon_stand(bi.taakbalkstijl())
         else:
             eigen_stijl = bi.taakbalkstijl()
             self.toon_stand({"grootte": eigen_stijl["grootte"], "uitlijning": eigen_stijl["uitlijning"],
-                             "tray": eigen_stijl["tray"],
-                             **bi.start_menu_style()})
-        # The BugOS start menu and quick menu on the classic taskbar (bugos-panel puts them on Plasma's bar). The new
-        # desktop always has them: there 'BugOS start menu: off' would only confuse.
+                             "tray": eigen_stijl["tray"]})
+        # The quick menu on the classic taskbar (bugos-panel puts it on Plasma's bar). The new desktop always has it.
         if eigen:
             return
-        g = self.kaart(t("Op de taakbalk", "On the taskbar"))
-        for onderdeel, ic, (nl, en), (unl, uen) in (
-                ("startmenu", "apps", ("BugOS-startmenu", "BugOS start menu"),
-                 ("De Windows-toets of Alt+F1 opent het. Uit: het eenvoudige menu van KDE.",
-                  "The Windows key or Alt+F1 opens it. Off: KDE's plain menu.")),
-                ("snelmenu", "schakelaar", ("Snelmenu op de taakbalk", "Quick menu on the taskbar"),
-                 ("Knoppen voor wifi, bluetooth, niet storen, nachtlampje, donker en game-modus, en het volume.",
-                  "Buttons for Wi-Fi, Bluetooth, do not disturb, night light, dark and game mode, and the volume."))):
-            g.voeg(Rij(ic, t(nl, en), t(unl, uen), self.schakel("bugos-panel", onderdeel)))
+        kaart_zonder_kop(self.lay).voeg(Rij(
+            "schakelaar", t("Snelmenu op de taakbalk", "Quick menu on the taskbar"),
+            t("Knoppen voor wifi, bluetooth, niet storen, nachtlampje, donker en game-modus, en het volume.",
+              "Buttons for Wi-Fi, Bluetooth, do not disturb, night light, dark and game mode, and the volume."),
+            self.schakel("bugos-panel", "snelmenu")))
 
     def toon_stand(self, stand: dict[str, str]) -> None:
         """Show what is set now. A choice Plasma did not report (no taskbar, an old Plasma) keeps its default; a style it
@@ -376,26 +403,16 @@ class TaakbalkPagina(Schakelaars, Blad):
             kaart.zet(stand.get(sleutel))
         if getattr(self, "deps", None) is not None and stand.get("stijl") in self.stijlen:
             self.deps.update(taskbar_style=stand["stijl"])
-        if "below_pinned" in self.kaarten and getattr(self, "deps", None) is not None:
-            default = bi.START_MENU_CHOICES["below_pinned"][0]
-            self.deps.update(below_pinned=stand.get("below_pinned", default))
 
     def thema_veranderd(self) -> None:
         self.deps.refresh()   # True black only counts in dark
 
     def ververs(self) -> None:
         op_achtergrond(self, taakbalk_stand, lambda stand: self.toon_stand(stand or {}))
-        op_achtergrond(self, bi.onthoud_recent, lambda on: self.deps.update(remember_recent=on is not False))
         self.ververs_schakels()
         self.deps.refresh()
 
     def kies(self, sleutel: str, waarde: str) -> None:
         if sleutel == "stijl":
             self.deps.update(taskbar_style=waarde)   # Clock and quick menu only works with the dock
-        def klaar(ok) -> None:
-            if ok:
-                self.melding.toon(t("Klaar.", "Done."), "goed")
-            else:
-                self.melding.toon(t("Dat lukte niet. Probeer het nog eens.", "That did not work. Try again."), "fout")
-                self.ververs()
-        in_order(self, lambda: zet_taakbalk(sleutel, waarde), klaar)
+        super().kies(sleutel, waarde)

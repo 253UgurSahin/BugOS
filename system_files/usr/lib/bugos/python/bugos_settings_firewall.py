@@ -150,6 +150,8 @@ def _row(icon, title: str, text: str, right: QWidget) -> Rij:
 
 
 def zone_name(st: fw.Status, zone: str) -> str:
+    if zone == "FedoraWorkstation":   # the zone of BugOS for networks you trust; Windows calls that a private network
+        return t("Privénetwerk", "Private network")
     z = st.zones.get(zone)
     if z is not None:
         return z.short
@@ -187,7 +189,7 @@ class ActivityDialog(ListDialog):
 class FirewallPage(Blad):
     """A sub-page of Privacy and security (Account and privacy)."""
 
-    sleutel, icoon = "firewall", "slot"
+    sleutel, icoon = "firewall", "schild"
     titel_nl, titel_en = "Firewall", "Firewall"
     uitleg_nl = "Inkomende verbindingen, toegestane apps en poorten."
     uitleg_en = "Incoming connections, allowed apps and ports."
@@ -203,7 +205,7 @@ class FirewallPage(Blad):
         self.status_card = self.kaart()
         self.switch = schuifje(True, self.set_on)
         self.switch.setEnabled(False)
-        self.switch_row = self.status_card.voeg(Rij("slot", t("Firewall", "Firewall"), "", self.switch))
+        self.switch_row = self.status_card.voeg(Rij("schild", t("Firewall", "Firewall"), "", self.switch))
         self.default_row = self.status_card.voeg(_row("huis", t("Standaardzone", "Default zone"),
                                                      t("Voor nieuwe netwerken", "For new networks"),
                                                      _chip("…", "grijs")))
@@ -220,9 +222,9 @@ class FirewallPage(Blad):
         lay = QHBoxLayout(buttons)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.restore_button = Knop(t("Standaardinstellingen herstellen", "Restore defaults"), "gewoon")
+        self.restore_button = Knop(t("Standaardinstellingen herstellen", "Restore defaults"), "gewoon", "lijn:ongedaan")
         self.restore_button.clicked.connect(self.restore)
-        self.details_button = Knop(t("Details", "Details"), "stil")
+        self.details_button = Knop(t("Details", "Details"), "stil", "lijn:info")
         self.details_button.setAccessibleDescription(t("Firewallactiviteit", "Firewall activity"))
         self.details_button.clicked.connect(self.details)
         # The changes are in the system's journal, and a standard account may not read that.
@@ -292,7 +294,7 @@ class FirewallPage(Blad):
                 if zone.name not in st.network_zones():
                     parts.insert(0, t("Alleen vanaf {a}", "Only from {a}").format(a=", ".join(st.sources[zone.name])))
                 if len(zones) > 1:
-                    parts.insert(0, zone.short)
+                    parts.insert(0, zone_name(st, zone.name))
                 if r.kind in ("service", "rich"):
                     parts.append(ports_text(r.ports))
                 if r.ports:
@@ -300,7 +302,7 @@ class FirewallPage(Blad):
                     parts.append(t("Gebruikt door {apps}", "Used by {apps}").format(apps=", ".join(users)) if users
                                  else t("Niet in gebruik", "Not in use"))
                 if removable:
-                    right = Knop(t("Verwijderen", "Remove"), "gewoon")
+                    right = Knop(t("Verwijderen", "Remove"), "gewoon", "lijn:prullenbak")
                     right.setAccessibleDescription(title)
                     right.clicked.connect(lambda _c=False, z=zone.name, rule=r, n=title: self.remove(z, rule, n))
                 else:
@@ -309,7 +311,7 @@ class FirewallPage(Blad):
                 self.allowed_card.voeg(row)
                 self.rule_rows[(zone.name, r.kind, r.value)] = row
         if zones and not self.rule_rows:
-            self.allowed_card.voeg(Rij("slot", t("Niets", "Nothing"),
+            self.allowed_card.voeg(Rij("schild", t("Niets", "Nothing"),
                                        t("Alleen antwoorden op verbindingen die deze computer maakt",
                                          "Only replies to connections this computer makes")))
         for w in (self.allowed_card, self.allowed_head):

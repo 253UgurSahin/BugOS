@@ -28,8 +28,8 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 class AdvancedPage(Blad):
     sleutel, icoon = "geavanceerd", "code"
     titel_nl, titel_en = "Geavanceerd", "Advanced"
-    uitleg_nl = "Alle instellingen van KDE."
-    uitleg_en = "All settings of KDE."
+    uitleg_nl = "Meer instellingen, voor gevorderden."
+    uitleg_en = "More settings, for advanced users."
     zoekwoorden = ("geavanceerd geavanceerde instellingen alle instellingen kde systeeminstellingen systemsettings "
                    "voor gevorderden lettertypen lettertype pictogrammen cursor muisaanwijzer vensterregels effecten "
                    "bureaubladeffecten sneltoetsen proxy spellingcontrole bestandskoppelingen achtergronddiensten "
@@ -83,7 +83,7 @@ class AdvancedPage(Blad):
                 w.deleteLater()
         if not self.modules:
             g = Groep()
-            g.voeg(Rij("info", t("Geen KDE-instellingen gevonden", "No KDE settings found")))
+            g.voeg(Rij("info", t("Geen instellingen gevonden", "No settings found")))
             self.box_lay.addWidget(g)
             return
         for key in GROUP_KEYS:

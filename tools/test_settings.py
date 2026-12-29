@@ -249,7 +249,7 @@ klopt(venster.stapel.currentWidget() is venster.paginas["start"] and "Bluetooth"
       "zoeken: 'koptelefoon' vindt Bluetooth en Geluid")
 klopt(mod.Instellingen("schakelaars").stapel.currentWidget().sleutel == "updates", "oude naam 'schakelaars' werkt nog")
 _secties = [venster.nav.sleutel(r) for r in range(venster.nav.count()) if not venster.nav.ouder(venster.nav.sleutel(r))]
-klopt(len(_secties) <= 10, f"zijbalk: hooguit 10 onderdelen (nu {len(_secties)}), zoals Windows 11")
+klopt(len(_secties) <= 11, f"sidebar: at most 11 sections, like Windows 11 (now {len(_secties)})")
 venster.ga_naar("bluetooth")
 app.processEvents()
 klopt(venster.huidige() == "bluetooth" and venster.huidige_groep() == "apparaten"
@@ -273,38 +273,38 @@ def _rijen() -> list[str]:
 klopt(not hasattr(mod, "GroepPagina") and all(isinstance(venster.stapel.widget(i), mod.Blad)
                                               for i in range(venster.stapel.count())),
       "sub-pages: no page with tabs at the top any more; every page is a page of the window")
-_segmenten = [x for x in venster.findChildren(sys.modules["bugos_widgets"].Segment)
-              if not isinstance(x.parentWidget(), sys.modules["bugos_settings_taakbalk"].OptieKaart)]
+_segmenten = venster.findChildren(sys.modules["bugos_widgets"].Segment)
 klopt(not _segmenten, f"sub-pages: no segmented choice between pages anywhere in Settings ({len(_segmenten)})")
 klopt([(g.sleutel, _nav.delen(g.sleutel)) for g in mod.GROEPEN if len(g.paginas) > 1]
-      == [("apparaten", ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts", "controllers",
-                                   "headset", "lighting"]),
+      == [("network", ["wifi", "vpn"]),
+          ("apparaten", ["bluetooth", "telefoon", "nearby", "printers", "muis", "toetsenbord", "shortcuts",
+                                   "controllers", "headset", "lighting"]),
           ("geluid-groep", ["geluid", "meldingen"]),
-          ("beeld", ["scherm", "uiterlijk", "taakbalk"]),
+          ("beeld", ["scherm", "uiterlijk", "taakbalk", "startmenu", "multitasking"]),
           ("energie-groep", ["energie", "battery-usage"]),
-          ("account", ["inloggen", "family", "tijd", "privacy", "privacydetails", "app-permissions", "firewall"]),
+          ("account", ["inloggen", "family", "privacy", "privacydetails", "app-permissions", "firewall"]),
           ("zien-groep", ["zien", "contrast"]),
           ("apps", ["mijnapps", "programmas", "windows-apps", "spelen", "console-mode", "captures",
                     "graphics-card"]),
-          ("systeem", ["updates", "updatedetails", "nearby", "multitasking", "opstarten", "over", "troubleshoot", "geavanceerd"])],
+          ("systeem", ["updates", "updatedetails", "opstarten", "over", "troubleshoot", "geavanceerd"])],
       "sub-pages: every section with several pages has them as sub-pages (Taskbar and Update details too)")
 venster.ga_naar("printers")
 app.processEvents()
 _r = _rijen()
-klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 10] == ["  bluetooth", "  telefoon", "  printers",
+klopt(_r[_r.index("apparaten") + 1:_r.index("apparaten") + 11] == ["  bluetooth", "  telefoon", "  nearby", "  printers",
                                                                    "  muis", "  toetsenbord", "  shortcuts",
                                                                    "  controllers", "  headset", "  lighting"]
-      and sum(x.startswith("  ") for x in _r) == 9 and _nav.open_groep == "apparaten",
+      and sum(x.startswith("  ") for x in _r) == 10 and _nav.open_groep == "apparaten",
       f"sub-pages: only the sub-pages of the open section show, right under it ({_r})")
 klopt(_nav.sleutel(_nav.currentRow()) == "printers" and _nav.currentItem().isSelected(),
       "sub-pages: the open sub-page is the chosen row of the sidebar")
-venster.ga_naar("wifi")
+venster.ga_naar("tijd")
 app.processEvents()
 klopt(not any(x.startswith("  ") for x in _rijen()) and _nav.open_groep == "",
       f"sub-pages: another page folds the sub-pages away ({_rijen()})")
 venster.ga_naar("beeld")
 app.processEvents()
-klopt(venster.huidige() == "scherm" and _nav.zichtbare_delen() == ["scherm", "uiterlijk", "taakbalk"],
+klopt(venster.huidige() == "scherm" and _nav.zichtbare_delen() == ["scherm", "uiterlijk", "taakbalk", "startmenu", "multitasking"],
       f"sub-pages: the key of a section opens its first sub-page ({venster.huidige()})")
 # A click on a section opens its first sub-page (also when another sub-page of it is open).
 venster.show()
@@ -331,17 +331,17 @@ venster.ga_naar("wifi")
 app.processEvents()
 _nav.setFocus()
 _stappen = []
-for _toets in [_Qt.Key.Key_Down] * 11 + [_Qt.Key.Key_Up] * 2:
+for _toets in [_Qt.Key.Key_Down] * 13 + [_Qt.Key.Key_Up] * 2:
     _QTest.keyClick(_nav, _toets)
     app.processEvents()
     _stappen.append(venster.huidige())
-klopt(_stappen == ["bluetooth", "telefoon", "printers", "muis", "toetsenbord", "shortcuts", "controllers", "headset",
+klopt(_stappen == ["vpn", "bluetooth", "telefoon", "nearby", "printers", "muis", "toetsenbord", "shortcuts", "controllers", "headset",
                    "lighting", "geluid", "meldingen", "geluid", "lighting"],
       f"sub-pages: down and up walk over the sub-pages; up from a first sub-page goes to the last one above ({_stappen})")
-for _ in range(9):
+for _ in range(12):
     _QTest.keyClick(_nav, _Qt.Key.Key_Up)
 app.processEvents()
-klopt(venster.huidige() == "wifi" and _nav.zichtbare_delen() == [], f"sub-pages: up from Bluetooth goes to Wi-Fi ({venster.huidige()})")
+klopt(venster.huidige() == "start" and _nav.zichtbare_delen() == [], f"sub-pages: up from the first sub-page goes to Home ({venster.huidige()})")
 # B669: too narrow for the sidebar and the page (half of a laptop screen with Large text): only the icons of the sidebar.
 # The names stay in the rows (for the screen reader) and are the tooltips; the page keeps the room.
 from PySide6.QtCore import QPoint as _QPoint  # noqa: E402
@@ -357,11 +357,11 @@ for _w in (640, 639, 640, 500):
     venster.resize(_w, 700)
     app.processEvents()
     _widths.setdefault(_w, []).append((_nav.folded, venster.zij.width(), _nav.zichtbare_delen()[:3]))
-klopt(_widths == {640: [(False, 248, ["bluetooth", "telefoon", "printers"])] * 2, 639: [(True, 64, [])],
+klopt(_widths == {640: [(False, 248, ["bluetooth", "telefoon", "nearby"])] * 2, 639: [(True, 64, [])],
                   500: [(True, 64, [])]},
       f"B669: below 640 px the sidebar shows only its icons, and all of it again when there is room ({_widths})")
 _names = [(it.text(), it.toolTip()) for it in map(_nav.item, range(_nav.count())) if not it.isHidden()]
-klopt(len(_names) == 10 and all(a == b != "" for a, b in _names) and venster.huidige() == "printers",
+klopt(len(_names) == 11 and all(a == b != "" for a, b in _names) and venster.huidige() == "printers",
       f"B669: every icon has its name, also as a tooltip, and the page you were on stays open ({_names})")
 
 
@@ -370,8 +370,8 @@ def _icon(key: str):
 
 
 _picture = _nav.viewport().grab().toImage()
-_tiles = {k: painted.pixels(_picture, _icon(k).adjusted(4, 4, -4, -4)).most_common(1)[0][0] for k in ("wifi", "apparaten", "account")}
-klopt(_tiles["apparaten"] != _tiles["wifi"] == _tiles["account"], f"B669: the section of the page you are on is marked ({_tiles})")
+_tiles = {k: painted.pixels(_picture, _icon(k).adjusted(4, 4, -4, -4)).most_common(1)[0][0] for k in ("tijd", "apparaten", "account")}
+klopt(_tiles["apparaten"] != _tiles["tijd"] == _tiles["account"], f"B669: the section of the page you are on is marked ({_tiles})")
 # A section with sub-pages opens a menu with them; the page you are on has the mark. The arrow keys go from icon to icon.
 
 
@@ -387,12 +387,13 @@ _open = [a.text() for a in _acts if a.isChecked()]
 klopt([a.text() for a in _acts] == [venster.paginas[k].naam() for k in _nav.delen("apparaten")]
       and _open == [venster.paginas["printers"].naam()] and venster.huidige() == "printers",
       f"B669: a click on Devices opens a menu with its pages, Printers marked ({[a.text() for a in _acts]}, {_open})")
-_acts[4].trigger()
+_acts[5].trigger()
 app.activePopupWidget().close()
 app.processEvents()
 klopt(venster.huidige() == "toetsenbord" and app.activePopupWidget() is None,
       f"B669: a page in that menu opens ({venster.huidige()})")
-klopt(_menu_of("wifi") == [] and venster.huidige() == "wifi", f"B669: a page without a section opens at once ({venster.huidige()})")
+klopt(_menu_of("tijd") == [] and venster.huidige() == "tijd", f"B669: a page without a section opens at once ({venster.huidige()})")
+venster.ga_naar("wifi")
 _nav.setFocus()
 _stappen = []
 for _toets in [_Qt.Key.Key_Down] * 3 + [_Qt.Key.Key_Up, _Qt.Key.Key_End, _Qt.Key.Key_Down, _Qt.Key.Key_Left, _Qt.Key.Key_Home]:
@@ -431,13 +432,13 @@ app.processEvents()
 klopt(not _nav.folded and _nav.zichtbare_delen() == ["geluid", "meldingen"] and not any(
     _nav.item(r).toolTip() for r in range(_nav.count())), "B669: wide again: the whole sidebar, without tooltips")
 # Back goes to the sub-page you came from.
-venster.ga_naar("tijd")
+venster.ga_naar("family")
 app.processEvents()
 venster.ga_naar("over")
 app.processEvents()
 venster.terug()
 app.processEvents()
-klopt(venster.huidige() == "tijd" and _nav.sleutel(_nav.currentRow()) == "tijd" and _nav.open_groep == "account",
+klopt(venster.huidige() == "family" and _nav.sleutel(_nav.currentRow()) == "family" and _nav.open_groep == "account",
       f"sub-pages: Back opens the sub-page you came from, under its section ({venster.huidige()})")
 # Deep links: 'bugos-settings <page>', a second start, a KDE module and the old names land on the right sub-page.
 for _arg, _doel in (("taakbalk", "taakbalk"), ("updatedetails", "updatedetails"), ("privacy", "privacy"),
@@ -1215,7 +1216,7 @@ try:
         if all(s.isEnabled() for s in _schakels01):
             break
         _tijd.sleep(0.05)
-    klopt(len(_schakels01) == 2 and _ui01.gebouwd and not _gui01 and _op_slot01 and all(s.isEnabled() and s.isChecked() for s in _schakels01),
+    klopt(len(_schakels01) == 1 and _ui01.gebouwd and not _gui01 and _op_slot01 and all(s.isEnabled() and s.isChecked() for s in _schakels01),
           f"P01: Taskbar built when opened; its switches locked until the answer is there, then 'on' "
           f"({_gui01}, {len(_schakels01)} switches)")
     _v01.ga_naar("updates")
@@ -1291,8 +1292,10 @@ try:
     _tbmod = sys.modules["bugos_settings_taakbalk"]
     _g = _ui_tb.kaarten.get("grootte")
     _m = _ui_tb.kaarten.get("uitlijning")
-    _alle_tb = sorted([o[0] for o in _tbmod.OPTIES if o[0] != "stijl"] + ["all_apps_view", "below_pinned"])
-    klopt(_g is not None and _m is not None and _g.segment.knoppen[0].isChecked() and _m.segment.knoppen[0].isChecked()
+    _alle_tb = sorted(o[0] for o in _tbmod.OPTIES if o[0] != "stijl")
+    _ui_start = _vtb.paginas["startmenu"]
+    _ui_start.zorg_gebouwd()
+    klopt(_g is not None and _m is not None and _g.buttons[0].isChecked() and _m.buttons[0].isChecked()
           and sorted(_ui_tb.kaarten) == _alle_tb and not getattr(_ui_tb, "schakels", {}),
           f"taskbar (new desktop): a card for every choice, Normal and Centred by default ({sorted(_ui_tb.kaarten)})")
     # Style (2026-12): three pictures, Fixed first and the default; Floating and Dock are options.
@@ -1303,7 +1306,7 @@ try:
     # Every other choice starts at its default (the first value).
     _niet_standaard = [k for k, kaart in _ui_tb.kaarten.items()
                        if k in bi.TAAKBALK_KEUZES and kaart.segment is not None
-                       and not kaart.segment.knoppen[0].isChecked()]
+                       and not kaart.buttons[0].isChecked()]
     klopt(not _niet_standaard and all(bi.taakbalkstijl()[k] == v[0] for k, v in bi.TAAKBALK_KEUZES.items()),
           f"taskbar: every choice shows and reads its default without a saved file ({_niet_standaard})")
     _plek = _ui_tb.kaarten.get("plek")
@@ -1316,8 +1319,8 @@ try:
     _een = [k for k, kaart in _ui_tb.kaarten.items() if kaart.segment is None or len(kaart.segment.knoppen) < 2]
     klopt(not _een, f"taskbar: every card has something to choose ({_een})")
     _found = {s["title"]["en"] for s in json.loads((ROOT / "system_files/usr/share/bugos/settings-index.json").read_text())["settings"]
-              if s["page"] == "taakbalk"}
-    _lost = [o[1][1] for o in _tbmod.OPTIES + _tbmod.START_OPTIONS if o[0] in _ui_tb.kaarten and o[1][1] not in _found]
+              if s["page"] in ("taakbalk", "startmenu")}
+    _lost = [o[1][1] for o in _tbmod.OPTIES + _tbmod.START_OPTIONS if o[0] in {**_ui_tb.kaarten, **_ui_start.kaarten} and o[1][1] not in _found]
     klopt("schermen" in _ui_tb.kaarten and not _lost, f"taskbar: Settings search finds every card of the new desktop ({_lost})")
     os.environ["BUGOS_SCHIL"] = "0"
     klopt([o[0] for o in _tbmod.opties_hier("plek", _tbmod.OPTIES[1][3])] == ["bottom", "top", "left"]
@@ -1366,7 +1369,7 @@ try:
     _gekozen = {}
     for _k, _kaart in _ui_tb.kaarten.items():
         if _k in bi.TAAKBALK_KEUZES and _kaart.segment is not None and len(_kaart.waarden) > 1:
-            _kaart.segment.knoppen[-1].click()
+            _kaart.buttons[-1].click()
             _klaar_werk()
             _gekozen[_k] = _kaart.waarden[-1]
     _nu = bi.taakbalkstijl()
@@ -1374,17 +1377,17 @@ try:
     klopt(len(_gekozen) >= 9 and not _mis,
           f"taskbar: every choice is saved for the shell at once ({sorted(_gekozen)}; wrong: {_mis})")
     klopt(_tbmod.taakbalk_stand()["klok"] == "seconden" and _tbmod.taakbalk_stand()["stijl"] == "dock"
-          and "below_pinned" in _tbmod.taakbalk_stand(),
+          and "below_pinned" not in _tbmod.taakbalk_stand(),
           "taskbar: the page reads the choices back from the file of the shell (no bugos-panel)")
     _ui_tb.toon_stand(bi.taakbalkstijl())
-    klopt(_ui_tb.stijlen["dock"].isChecked() and _ui_tb.kaarten["verbergen"].segment.knoppen[-1].isChecked(),
+    klopt(_ui_tb.stijlen["dock"].isChecked() and _ui_tb.kaarten["verbergen"].buttons[-1].isChecked(),
           "taskbar: the page shows what was saved (Dock, Always hide)")
     _tbpad.unlink(missing_ok=True)
     if _g is not None and _m is not None:
         _ui_tb.toon_stand(bi.taakbalkstijl())
-        _g.segment.knoppen[2].click()
+        _g.buttons[2].click()
         _klaar_werk()
-        _m.segment.knoppen[1].click()
+        _m.buttons[1].click()
         _klaar_werk()
         _tb = json.loads(_tbpad.read_text(encoding="utf-8")) if _tbpad.exists() else {}
         klopt(_tb.get("grootte") == "groot" and _tb.get("uitlijning") == "links" and bi.taakbalkstijl() == _tb
@@ -1396,35 +1399,35 @@ try:
     from bugos_ui import t as _t_ui  # noqa: PLC0415
     _smpad = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "bugos" / "start-menu"
     _smpad.unlink(missing_ok=True)
-    _ui_tb.toon_stand({**bi.taakbalkstijl(), **bi.start_menu_style()})
-    _onder, _weerg = _ui_tb.kaarten.get("below_pinned"), _ui_tb.kaarten.get("all_apps_view")
+    _ui_start.toon_stand(bi.start_menu_style())
+    _onder, _weerg = _ui_start.kaarten.get("below_pinned"), _ui_start.kaarten.get("all_apps_view")
     klopt(bi.start_menu_style() == {"below_pinned": "recent", "all_apps_view": "list"}
           and bi.START_MENU_CHOICES["below_pinned"][0] == "recent",
           f"Start menu: without a saved choice Recently used is the default ({bi.start_menu_style()})")
-    klopt(_onder is not None and _weerg is not None and _onder.segment.knoppen[0].isChecked()
-          and _weerg.segment.knoppen[0].isChecked() and not _weerg.segment.isEnabled()
-          and [k.text() for k in _onder.segment.knoppen] == [_t_ui("Onlangs gebruikt", "Recently used"),
+    klopt(_onder is not None and _weerg is not None and _onder.buttons[0].isChecked()
+          and _weerg.buttons[0].isChecked() and not _weerg.segment.isEnabled()
+          and [k.text() for k in _onder.buttons] == [_t_ui("Onlangs gebruikt", "Recently used"),
                                                              _t_ui("Alle apps", "All apps"),
                                                              _t_ui("Niets", "Nothing")],
           "Start menu: below Pinned Recently used by default, List/Grid greyed out (the choices Recently used, "
           "All apps, Nothing)")
     if _onder is not None and _weerg is not None:
-        _onder.segment.knoppen[1].click()
+        _onder.buttons[1].click()
         _klaar_werk()
-        _waarom = _ui_tb.deps.lines["taskbar-all-apps-view"]
+        _waarom = _ui_start.deps.lines["taskbar-all-apps-view"]
         klopt(_weerg.segment.isEnabled() and bi.start_menu_style()["below_pinned"] == "all"
-              and _weerg.uitleg.text() == _t_ui(*_tbmod.ALL_APPS_VIEW_TEXT) and not _waarom.isVisibleTo(_ui_tb),
+              and _weerg.uitleg.text() == _t_ui(*_tbmod.ALL_APPS_VIEW_TEXT) and not _waarom.isVisibleTo(_ui_start),
               "Start menu: All apps is saved, and List/Grid can be chosen (no line about Below Pinned)")
-        _weerg.segment.knoppen[1].click()
+        _weerg.buttons[1].click()
         _klaar_werk()
         _sm = json.loads(_smpad.read_text(encoding="utf-8")) if _smpad.exists() else {}
         klopt(_sm == {"below_pinned": "all", "all_apps_view": "grid"} and bi.start_menu_style() == _sm,
               f"Start menu: All apps and Grid are saved for the shell; a saved All apps stays ({_sm})")
-        _onder.segment.knoppen[0].click()
+        _onder.buttons[0].click()
         _klaar_werk()
         _sm = json.loads(_smpad.read_text(encoding="utf-8")) if _smpad.exists() else {}
         klopt(_sm == {"below_pinned": "recent", "all_apps_view": "grid"} and not _weerg.segment.isEnabled()
-              and _waarom.isVisibleTo(_ui_tb) and _t_ui("Onder Vastgezet", "Below Pinned") in _waarom.plain,
+              and _waarom.isVisibleTo(_ui_start) and _t_ui("Onder Vastgezet", "Below Pinned") in _waarom.plain,
               f"Start menu: back to Recently used; List/Grid is greyed out without All apps and says it works with "
               f"Below Pinned on All apps ({_sm}, {_waarom.plain!r})")
     _smpad.write_text('{"below_pinned": "everything", "all_apps_view": 3}')

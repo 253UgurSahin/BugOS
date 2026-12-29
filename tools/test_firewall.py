@@ -720,10 +720,10 @@ check(sf.FirewallPage in mod.GROEP_VAN["firewall"].paginas and mod.GROEP_VAN["fi
 
 
 check(page.switch.isChecked() and page.switch.isVisible() and page.default_row.isVisible()
-      and page.default_row.findChild(sf.Chip).text() == "Fedora Workstation",
-      "on: the switch is on, the default zone by its short name")
+      and page.default_row.findChild(sf.Chip).text() == "Private network",
+      "on: the switch is on, the default zone by its name")
 check([(r.titel.text(), r.uitleg.text(), r.rechts.text()) for r in page.network_rows]
-      == [("Home: 5G", "Wi-Fi", "Fedora Workstation"), ("Wired", "Ethernet", "Public")],
+      == [("Home: 5G", "Wi-Fi", "Private network"), ("Wired", "Ethernet", "Public")],
       "on: each connection with its kind and zone")
 _words = {k: sf.kind_of(k)[0] for k in ("gsm", "cdma", "bluetooth", "vpn", "wireguard", "tun", "bridge", "vlan", "bond")}
 check(list(_words.values()) == ["Mobile network"] * 2 + ["Bluetooth"] + ["VPN"] * 3 + ["Network"] * 3,
@@ -733,10 +733,10 @@ kde = rows[("FedoraWorkstation", "service", "kdeconnect")]
 ssh = rows[("FedoraWorkstation", "service", "ssh")]
 rng = rows[("FedoraWorkstation", "port", "1025-65535/tcp")]
 check(isinstance(kde.rechts, sf.Knop) and kde.rechts.text() == "Remove"
-      and kde.uitleg.text() == "Fedora Workstation · Added · TCP and UDP 1714–1764 · Used by Phone Link",
+      and kde.uitleg.text() == "Private network · Added · TCP and UDP 1714–1764 · Used by Phone Link",
       f"Allowed incoming: an added service has Remove; with two zones the zone leads ({kde.uitleg.text()})")
 check(isinstance(ssh.rechts, sf.Chip) and ssh.rechts.text() == "Default"
-      and ssh.uitleg.text() == "Fedora Workstation · TCP 22 · Used by System service",
+      and ssh.uitleg.text() == "Private network · TCP 22 · Used by System service",
       f"Allowed incoming: a default rule has a Default chip, no Remove ({ssh.uitleg.text()})")
 check(rng.titel.text() == "Ports 1025–65535 (TCP)" and "Steam" in rng.uitleg.text(),
       f"Allowed incoming: a port range reads 'Ports 1025–65535 (TCP)' with what uses it ({rng.uitleg.text()})")

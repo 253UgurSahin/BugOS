@@ -82,7 +82,7 @@ if not DUTCH:
           "index: a button of its own on a sub-page (Firewall > Restore defaults)")
     # Beta (CLAUDE.md): BETA_PAGES and BETA_ROWS name real pages and settings, so taking a label off is one line.
     import bugos_settings_onderdelen as so
-    unknown = sorted(r for r in so.BETA_ROWS if tuple(r.split("/", 1)) not in by_anchor)
+    unknown = sorted(r for r in so.BETA_ROWS if tuple(r.split("/", 1)) not in by_anchor and not r.startswith("start/"))   # (Home is not in the index)
     check(not unknown and so.BETA_PAGES <= set(data.get("pages") or {}),
           f"beta: every Beta page and row is a real page and setting ({unknown or sorted(so.BETA_PAGES)})")
     # Every jump to one setting that is written down somewhere leads to a setting that is there (B296). An anchor is the
@@ -230,7 +230,7 @@ CASES = [
     ("sticky keys", "zien", "sticky-keys"),
     ("plaktoetsen", "zien", "sticky-keys"),
     ("do not disturb", "meldingen", "do-not-disturb"),
-    ("hide automatically", "taakbalk", "section-hide-automatically"),
+    ("hide automatically", "taakbalk", "hide-automatically"),
     ("max memory clock", "graphics-card", "max-memory-clock"),
     ("beste energie-efficientie", "energie", "section-best-power-efficiency"),   # without the ë
     ("ENERGIE-EFFICIËNTIE", "energie", "section-best-power-efficiency"),
@@ -390,10 +390,10 @@ check(rate is not None and in_view(mouse, rate) and flashed(rate),
       "open: a row the page makes after it loaded (Mouse > Polling rate)")
 
 res = results("hide automatically")
-win.open_result(next(c for c in res if c.anchor == "section-hide-automatically"))
+win.open_result(next(c for c in res if c.anchor == "hide-automatically"))
 settle(150)
 bar = win.paginas["taakbalk"]
-heading = ss.find_widget(bar, ss.find_entry("taakbalk", "section-hide-automatically"))
+heading = ss.find_widget(bar, ss.find_entry("taakbalk", "hide-automatically"))
 check(heading is not None and in_view(bar, heading) and flashed(heading), "open: a card heading (Taskbar)")
 
 check(win.terug_lijst and win.terug_lijst[-1] == "start", "open: Back goes to Home")
@@ -430,8 +430,8 @@ settle()
 check(win.huidige() == "energie" and win.zoekveld.text() == "", "search mode: Enter opens the first result and empties "
                                                                 "the field")
 results("battery")
-click_sidebar("wifi")
-check(win.huidige() == "wifi" and win.zoekveld.text() == "",
+click_sidebar("tijd")
+check(win.huidige() == "tijd" and win.zoekveld.text() == "",
       "search mode: a click on another page in the sidebar leaves search mode")
 click_sidebar("start")
 check(home_shown(), "search mode: ... and Home is Home again")

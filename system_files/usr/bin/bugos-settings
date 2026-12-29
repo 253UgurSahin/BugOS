@@ -69,14 +69,16 @@ from bugos_settings_phone import NearbySharingPage, PhoneLinkPage  # noqa: E402
 # Doorloop staat in bugos_settings_onderdelen, zodat de pagina's hem ook kunnen gebruiken (Uiterlijk, D05); hier
 # blijft hij onder dezelfde naam te vinden (de test kijkt naar inst.Doorloop).
 from bugos_settings_onderdelen import (  # noqa: E402,F401  (KiesDialoog en WachtwoordDialoog: voor de test)
-    Blad, Doorloop, Follow, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, op_achtergrond, stijl, tegelijk,
+    Blad, Doorloop, Follow, KiesDialoog, Kolommen, Regelaar, WachtwoordDialoog, beta_next_to, op_achtergrond, stijl, tegelijk,
 )
 from bugos_settings_outside import BATTERY, NETWORK, Outside  # noqa: E402
 from bugos_settings_scherm import EnergiePagina, GeluidPagina, SchermPagina, UiterlijkPagina  # noqa: E402
 from bugos_settings_systeem import OverPagina, SpelenPagina, UpdatesPagina, herstart, versie  # noqa: E402
 from bugos_settings_updates import UpdateDetailsPage  # noqa: E402
 from bugos_settings_shortcuts import ShortcutsPage  # noqa: E402
-from bugos_settings_taakbalk import TaakbalkPagina  # noqa: E402
+from bugos_settings_taakbalk import StartMenuPage, TaakbalkPagina  # noqa: E402
+from bugos_settings_vpn import VpnPage  # noqa: E402
+import bugos_settings_often as often_used  # noqa: E402
 from bugos_settings_troubleshoot import TroubleshootPage  # noqa: E402
 from bugos_settings_zien import MuisPagina, ZienPagina  # noqa: E402
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal  # noqa: E402
@@ -84,7 +86,7 @@ from PySide6.QtGui import (  # noqa: E402
     QColor, QFont, QGuiApplication, QIcon, QKeySequence, QLinearGradient, QPainter, QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (  # noqa: E402
-    QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 
@@ -224,6 +226,28 @@ class StatKaart(QFrame):
         super().keyPressEvent(e)
 
 
+class PageTile(QPushButton):
+    """An icon and the name of a page: a click opens it."""
+
+    def __init__(self, icon: str, name: str):
+        super().__init__()
+        self.setObjectName("tegel")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(name)
+        self.setMinimumHeight(px(56))
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(px(16), px(8), px(12), px(8))
+        lay.setSpacing(px(14))
+        picture = QLabel()
+        zet_label_icoon(picture, lijn_icoon(icon, "tekst2", 22, gekozen=None), 22)
+        lay.addWidget(picture)
+        words = label(name, "rij")
+        lay.addWidget(words, 1)
+        for w in (picture, words):
+            w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+
 class StartPagina(Blad):
     sleutel, icoon = "start", "huis"
     titel_nl, titel_en = "Instellingen", "Settings"
@@ -253,7 +277,7 @@ class StartPagina(Blad):
         tekst.addWidget(self.ik_naam)
         tekst.addWidget(self.ik_uitleg)
         il.addLayout(tekst, 1)
-        self.ik_knop = Knop(t("Account", "Account"), "rand")
+        self.ik_knop = Knop(t("Account", "Account"), "rand", "lijn:persoon")
         self.ik_knop.clicked.connect(lambda _c=False: self.venster.ga_naar("inloggen"))
         il.addWidget(self.ik_knop, 0, Qt.AlignmentFlag.AlignVCenter)
         # The whole card is also a button to your account; on a narrow window (half the screen) only that, without
@@ -286,7 +310,14 @@ class StartPagina(Blad):
         # 'For you' only when it is known what there is to say: not 'All good' first and then a warning (B134).
         self.voor_kop.hide()
         self.voor_jou.hide()
-        self.gewoon = [self.ik_kaart, self.stat_rij]
+        # The pages you open the most, one click away.
+        self.often_head = sectie(t("Vaak gebruikt", "Often used"))
+        self.lay.addWidget(self.often_head)
+        beta_next_to(self.often_head, "start", "section-often-used")
+        self.often_tiles = Kolommen(12, at_most=3)
+        self.lay.addWidget(self.often_tiles)
+        self.often_shown: list[str] = []
+        self.gewoon = [self.ik_kaart, self.stat_rij, self.often_head, self.often_tiles]
         # Search results (the search field is in the top row of the window).
         self.zoek_kop = sectie(t("Gevonden", "Found"), wrap=True)
         self.zoek_kop.hide()
@@ -305,7 +336,20 @@ class StartPagina(Blad):
         v = versie()
         return f"{soort} · BugOS {v}" if v else soort
 
+    def show_often(self, pages: list[str] | None) -> None:
+        if not pages or pages == self.often_shown:
+            return
+        self.often_shown = pages
+        self.often_tiles.clear()
+        classes = {k.sleutel: k for k in PAGINAS}
+        for page in pages:
+            tile = PageTile(classes[page].icoon, t(classes[page].titel_nl, classes[page].titel_en))
+            tile.clicked.connect(lambda _c=False, k=page: self.venster.ga_naar(k))
+            self.often_tiles.voeg(tile)
+
     def ververs(self) -> None:
+        there = {k.sleutel for k in PAGINAS if k is not StartPagina and page_shown(k)}
+        op_achtergrond(self, lambda: often_used.often(there), self.show_often)
         # Three jobs, each asking everything at once: a card fills in as soon as its own answer is there.
         def info():
             ik, vrij, klaar, backup, storage = tegelijk(bi.gebruiker, opslag_vrij, update_klaar, dagen_sinds_backup, storage_check)
@@ -382,20 +426,20 @@ class StartPagina(Blad):
         leeg_groep(self.voor_jou)
         rijen = 0
         if update:
-            knop = Knop(t("Herstarten", "Restart"), "hoofd")
+            knop = Knop(t("Herstarten", "Restart"), "hoofd", "lijn:verversen")
             knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
             self.voor_jou.voeg(Rij(lijn_icoon("vink", "goed", 22, gekozen=None), t("Update klaar", "Update ready"),
                                    t("Herstart om de nieuwe versie te gebruiken.",
                                      "Restart to use the new version."), knop))
             rijen += 1
         if storage is not None and storage.stand in (bugos_troubleshoot.PROBLEEM, bugos_troubleshoot.LET_OP):
-            knop = Knop(t("Bekijken", "View"), "rand")
+            knop = Knop(t("Bekijken", "View"), "rand", "lijn:oog")
             knop.clicked.connect(lambda _c=False: self.venster.ga_naar("troubleshoot"))
             colour = "fout" if storage.stand == bugos_troubleshoot.PROBLEEM else "let_op"
             self.voor_jou.voeg(Rij(lijn_icoon("uitroep", colour, 22, gekozen=None), storage.naam, storage.tekst, knop))
             rijen += 1
         if (bestaat("bugos-backup") or bi.VOORBEELD) and (backup is None or backup >= 7) and update is not None:
-            knop = Knop(t("Nu maken", "Make one now"), "rand")
+            knop = Knop(t("Nu maken", "Make one now"), "rand", "lijn:plus")
             knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-backup"))
             uitleg = t("Laatste back-up: {n} dagen geleden", "Last backup: {n} days ago").format(n=backup) \
                 if backup is not None else t("Er is nog geen back-up gemaakt.", "No backup has been made yet.")
@@ -466,8 +510,9 @@ class StartPagina(Blad):
         ic = QIcon.fromTheme(c.icon) if c.icon else QIcon()
         return ic if not ic.isNull() else group_icon(c.group)
 
-PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, BluetoothPagina, PhoneLinkPage, PrintersPagina, GeluidPagina, SchermPagina,
-                             EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, MeldingenPagina,
+PAGINAS: list[type[Blad]] = [StartPagina, WifiPagina, VpnPage, BluetoothPagina, PhoneLinkPage, PrintersPagina, GeluidPagina, SchermPagina,
+                             EnergiePagina, BatteryUsagePage, UiterlijkPagina, TaakbalkPagina, StartMenuPage,
+                             MeldingenPagina,
                              MuisPagina, ToetsenbordPagina, ShortcutsPage, ControllersPage, HeadsetPage, LightingPage, ZienPagina,
                              ContrastPage,
                              TijdPagina, InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage,
@@ -479,7 +524,7 @@ OUDE_NAMEN = {"schakelaars": "updates"}
 
 
 # ================================================================ groepen ===
-# Like Windows 11: not 20 separate items in the sidebar (that did not even fit on a laptop screen), but 10 sections.
+# Like Windows 11: not 20 separate items in the sidebar (that did not even fit on a laptop screen), but 11 sections.
 # The pages of a section with several pages are its sub-pages in the sidebar (2026-12, instead of tabs at the top of
 # the page): when the section is open they show indented under it, like KDE System Settings. Every page keeps its own
 # key, so 'bugos-settings bluetooth', the search in the Start menu and the links from other apps keep working, and land
@@ -499,32 +544,35 @@ class Indeling:
 
 GROEPEN: list[Indeling] = [
     Indeling("start", StartPagina.icoon, "Start", "Home", "", "", [StartPagina]),
-    Indeling("wifi", WifiPagina.icoon, "Wifi en internet", "Wi-Fi and internet",
-             "Wifi-netwerken en de netwerkkabel.", "Wi-Fi networks and the network cable.", [WifiPagina]),
+    Indeling("network", WifiPagina.icoon, "Netwerk en internet", "Network and internet",
+             "Wifi-netwerken, de netwerkkabel en VPN.", "Wi-Fi networks, the network cable and VPN.", [WifiPagina, VpnPage]),
     # Keyboard and its shortcuts with the other devices (like Windows' Bluetooth & devices; KDE has them under Input
     # Devices), not with the account.
     # Headset and Lighting are only there when such a device is plugged in (their shown()).
     Indeling("apparaten", BluetoothPagina.icoon, "Apparaten", "Devices",
-             "Bluetooth, je telefoon, printers en scanners, muis, toetsenbord, sneltoetsen, controllers, headset en "
+             "Bluetooth, je telefoon, dichtbij delen, printers en scanners, muis, toetsenbord, sneltoetsen, controllers, headset en "
              "verlichting.",
-             "Bluetooth, your phone, printers and scanners, mouse, keyboard, shortcuts, controllers, headset and "
+             "Bluetooth, your phone, nearby sharing, printers and scanners, mouse, keyboard, shortcuts, controllers, headset and "
              "lighting.",
-             [BluetoothPagina, PhoneLinkPage, PrintersPagina, MuisPagina, ToetsenbordPagina, ShortcutsPage,
-              ControllersPage, HeadsetPage, LightingPage]),
+             [BluetoothPagina, PhoneLinkPage, NearbySharingPage, PrintersPagina, MuisPagina, ToetsenbordPagina,
+              ShortcutsPage, ControllersPage, HeadsetPage, LightingPage]),
     Indeling("geluid-groep", GeluidPagina.icoon, "Geluid en meldingen", "Sound and notifications",
              "Volume, luidsprekers, niet storen.", "Volume, speakers, do not disturb.", [GeluidPagina, MeldingenPagina]),
     Indeling("beeld", SchermPagina.icoon, "Scherm en uiterlijk", "Display and appearance",
-             "Helderheid, grootte, licht of donker, achtergrond en taakbalk.",
-             "Brightness, size, light or dark, background and taskbar.", [SchermPagina, UiterlijkPagina, TaakbalkPagina]),
+             "Helderheid, grootte, licht of donker, achtergrond, taakbalk, startmenu en multitasken.",
+             "Brightness, size, light or dark, background, taskbar, Start menu and multitasking.",
+             [SchermPagina, UiterlijkPagina, TaakbalkPagina, StartMenuPage, MultitaskingPage]),
     # Battery usage only on a computer with a system battery (BatteryUsagePage.shown). The section has its own key:
     # with two pages, "energie" would name the section and no longer open the Power page itself.
     Indeling("energie-groep", EnergiePagina.icoon, "Energie", "Power",
              "Energiestand, batterij en slaapstand.", "Power mode, battery and sleep.",
              [EnergiePagina, BatteryUsagePage]),
     Indeling("account", InloggenPagina.icoon, "Account en privacy", "Account and privacy",
-             "Je naam en wachtwoord, gezin, klok en taal, privacy en beveiliging.",
-             "Your name and password, family, clock and language, privacy and security.",
-             [InloggenPagina, FamilyPage, TijdPagina, PrivacyPagina, PrivacyDetailsPage, AppPermissionsPage, FirewallPage]),
+             "Je naam en wachtwoord, gezin, privacy en beveiliging.",
+             "Your name and password, family, privacy and security.",
+             [InloggenPagina, FamilyPage, PrivacyPagina, PrivacyDetailsPage, AppPermissionsPage, FirewallPage]),
+    Indeling("tijd", TijdPagina.icoon, "Tijd en taal", "Time and language",
+             "Klok, tijdzone, taal en toetsenbordindeling.", "Clock, time zone, language and keyboard layout.", [TijdPagina]),
     Indeling("zien-groep", ZienPagina.icoon, "Toegankelijkheid", "Accessibility",
              "Tekstgrootte, kleurfilters, contrastthema's, ondertiteling, voorlezen.",
              "Text size, colour filters, contrast themes, captions, read aloud.", [ZienPagina, ContrastPage]),
@@ -536,12 +584,11 @@ GROEPEN: list[Indeling] = [
               GraphicsCardPage]),
     # Opstart-apps hier en niet bij Apps. Advanced (all KDE settings) is the last sub-page here.
     Indeling("systeem", UpdatesPagina.icoon, "Updates en systeem", "Updates and system",
-             "Updates, terug naar de vorige versie, dichtbij delen, multitasken, opstart-apps, over deze computer,"
+             "Updates, terug naar de vorige versie, opstart-apps, over deze computer,"
              " probleemoplossing, geavanceerd.",
-             "Updates, back to the previous version, nearby sharing, multitasking, startup apps, about this computer,"
+             "Updates, back to the previous version, startup apps, about this computer,"
              " troubleshoot, advanced.",
-             [UpdatesPagina, UpdateDetailsPage, NearbySharingPage, MultitaskingPage, OpstartenPagina, OverPagina,
-              TroubleshootPage, AdvancedPage]),
+             [UpdatesPagina, UpdateDetailsPage, OpstartenPagina, OverPagina, TroubleshootPage, AdvancedPage]),
 ]
 GROEP_VAN = {k.sleutel: g for g in GROEPEN for k in g.paginas}
 
@@ -588,7 +635,7 @@ class Instellingen(Venster):
             # when the section is open). Every page is a page of the window itself, with its own title.
             self.nav.voeg_toe(f"lijn:{g.icoon}", g.naam(), g.sleutel)
             for b in bladen:
-                self.nav.voeg_deel(b.naam(), b.sleutel, g.sleutel)
+                self.nav.voeg_deel(b.naam(), b.sleutel, g.sleutel, icon=b.icoon)
                 self.stapel.addWidget(b)
                 self.paginas[b.sleutel] = b
         # Ten sections and up to five sub-pages: with big text on a small screen that may not fit; then it scrolls.
@@ -617,7 +664,7 @@ class Instellingen(Venster):
                     place = sum(k.sleutel in self.paginas for k in g.paginas[:g.paginas.index(klasse)])
                     page = self.paginas[klasse.sleutel] = klasse(self, uitgesteld=True)
                     self.stapel.addWidget(page)
-                    self.nav.voeg_deel(page.naam(), page.sleutel, g.sleutel, place)
+                    self.nav.voeg_deel(page.naam(), page.sleutel, g.sleutel, place, page.icoon)
                     self._candidates = None   # for search
 
     def _bezocht(self) -> None:
@@ -662,6 +709,9 @@ class Instellingen(Venster):
         blad = self.paginas.get(sleutel)
         if isinstance(blad, Blad):
             blad.zorg_gebouwd()
+        if sleutel != "start":   # a page you stay on for a moment counts for 'Often used' on Home
+            QTimer.singleShot(often_used.STAYS_MS, self, lambda k=sleutel: self.isVisible() and self.huidige() == k
+                              and op_achtergrond(self, lambda: often_used.remember(k), lambda _done: None))
         self.nav.zet_open(self.nav.ouder(sleutel))
         self.nav.scrollToItem(self.nav.item(rij))
         super()._kies(rij)
@@ -823,6 +873,9 @@ class Instellingen(Venster):
         if self._jump is not None:
             self._jump.stop()
         self.ga_naar(sleutel)
+        if sleutel == "wifi" and anker.startswith("network="):   # the quick menu: a network that needs a password
+            self.paginas["wifi"].connect_to(anker.removeprefix("network="))
+            return
         entry = search.find_entry(sleutel, anker)
         self._jump = search.Jump(self, sleutel, entry) if entry is not None and sleutel in self.paginas else None
 
