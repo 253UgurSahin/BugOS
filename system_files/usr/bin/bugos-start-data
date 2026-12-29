@@ -30,6 +30,7 @@ Het startmenu op de taakbalk (QML) roept dit aan en krijgt JSON terug.
   bugos-start-data --verwijder <flatpak-id>  -> de Winkel openen op die app, om hem te verwijderen
   bugos-start-data --verwijder wine:<starter>  -> a Windows program: its uninstall window (bugos-windows uninstall)
   bugos-start-data --quarantaine <pad>   -> de app (.desktop) openen in quarantaine (bugos-quarantaine)
+  bugos-start-data --desktop-undo <json>  -> Undo on the desktop (desktop_undo)
   bugos-start-data --naar-map kopieer|verplaats <map> <bron>...  -> bestanden die je op het bureaublad sleept naar
                                    een map; nooit overschrijven (JSON: de nieuwe paden en wat niet lukte)
   bugos-start-data --naar-prullenbak <path>...  -> what 'gio trash' could not delete from the desktop, with the code of
@@ -1169,7 +1170,8 @@ def gegevens() -> dict:
     # What you pinned or opened, and your photo: looked at while the list of apps is made.
     ids = favoriet_ids()
     pins = look_in_time([(path_pin, i) for i in ids if is_pin_path(i)])
-    recent = recent_looks()
+    items = recent_items()
+    recent = recent_looks(items)
     photos = look_in_time([(user_photo, p) for p in photo_paths()])
     apps = alle_apps()
     favs = favorieten(apps, ids, pins)
@@ -1188,6 +1190,7 @@ def gegevens() -> dict:
         "favorieten": favs,
         "kinds": kind_words(),   # words that ask for files (search in Start)
         "recent": recente_bestanden(recent),
+        "jump": jump_lists(items, apps),
         # "Remember the files you opened" (Settings > Privacy): off, and bugos-shell keeps no list of the apps you
         # used last either (Start, "Recently used").
         "onthoud_recent": recent_onthouden(),
@@ -1244,17 +1247,18 @@ def recent_file(path: str) -> dict | None:
     return {"naam": visible_name(pad.name), "pad": path, "map": map_naam(pad.parent), "icoon": bestand_icoon(pad)}
 
 
-def recent_looks() -> Iterator:
-    """recent_file() of everything in the lists of recent files, the newest first (look_in_time)."""
+def recent_items() -> dict[str, tuple[str, int, set[str]]]:
+    """What is in the lists of recent files: path -> (last used, how often, the names of the apps that opened it; of an app
+    from the Store its id)."""
     if not recent_onthouden():
-        return iter(())
+        return {}
     # Ook die van apps uit de Winkel (Flatpak: LibreOffice, VLC, ...): die schrijven hun lijst in hun eigen map (U113).
     lijsten = [Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "recently-used.xbel"]
     with contextlib.suppress(OSError):
         eigen = sorted(e.path for e in os.scandir(HOME / ".var" / "app"))
         silent = not_answering(p for p in eigen if os.path.islink(p))
         lijsten += [Path(p, "data", "recently-used.xbel") for p in eigen if p not in silent]
-    items: dict[str, tuple[str, int]] = {}   # path -> (last used, how often)
+    items: dict[str, tuple[str, int, set[str]]] = {}
     for xbel in lijsten:
         try:
             bookmarks = list(ET.parse(xbel).getroot().iter("bookmark"))
@@ -1266,14 +1270,43 @@ def recent_looks() -> Iterator:
                 continue
             path, when = str(Path(unquote(url.path))), b.get("modified") or b.get("visited") or ""
             times = sum(int(e.get("count", "")) for e in b.iter() if e.tag.endswith("}application") and e.get("count", "").isdigit())
-            before = items.get(path, ("", 0))
-            items[path] = (max(before[0], when), before[1] + times)
+            apps = {str(e.get("name")).lower() for e in b.iter() if e.tag.endswith("}application") and e.get("name")}
+            if xbel.parent.name == "data":
+                apps.add(xbel.parent.parent.name.lower())
+            before = items.get(path, ("", 0, set()))
+            items[path] = (max(before[0], when), before[1] + times, before[2] | apps)
+    return items
+
+
+JUMP_FILES = 6   # recent files in the menu of an app on the taskbar
+
+
+def jump_lists(items: dict, apps: list[dict]) -> dict[str, list[dict]]:
+    """The files you last opened in each app, for its menu on the taskbar: desktop id -> recent_file()s, the newest first."""
+    ids: dict[str, list[str]] = {}
+    for a in apps:
+        stem = a["id"].removesuffix(".desktop").lower()
+        for name in {stem, stem.rsplit(".", 1)[-1], a["naam"].lower(), str(a.get("verwijder") or "").lower()} - {""}:
+            ids.setdefault(name, []).append(a["id"])
+    wanted: dict[str, list[str]] = {}
+    for path in sorted(items, key=lambda p: items[p][0], reverse=True):
+        for app in dict.fromkeys(i for name in items[path][2] for i in ids.get(name, ())):
+            if len(paths := wanted.setdefault(app, [])) < JUMP_FILES:
+                paths.append(path)
+    paths = list(dict.fromkeys(p for ps in wanted.values() for p in ps))
+    found = dict(zip(paths, look_in_time([(recent_file, p) for p in paths]), strict=True))
+    return {app: rows for app, ps in wanted.items() if (rows := [found[p] for p in ps if found[p]])}
+
+
+def recent_looks(items: dict | None = None) -> Iterator:
+    """recent_file() of everything in the lists of recent files, the newest first (look_in_time)."""
+    items = recent_items() if items is None else items
     hidden = hidden_recent()
     skip = set(favoriet_ids()) | {p for p, when in hidden.items() if p in items and items[p][0] <= when}   # (pinned: already in view)
     mimetypes.init()   # once here, not in every thread that looks
     # Sorted by date first: what weighs the same keeps the newest on top.
     order = sorted((p for p in items if p not in skip), key=lambda p: items[p][0], reverse=True)
-    return look_in_time([(recent_file, p) for p in sorted(order, key=lambda p: recent_weight(*items[p]), reverse=True)])
+    return look_in_time([(recent_file, p) for p in sorted(order, key=lambda p: recent_weight(*items[p][:2]), reverse=True)])
 
 
 def recent_weight(when: str, times: int) -> float:
@@ -2271,7 +2304,7 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
     )
     from bugos_files_links import silent_text  # noqa: PLC0415
     doel, verplaats = Path(doelmap), soort == "verplaats"
-    uit: dict = {"nieuw": [], "fouten": []}
+    uit: dict = {"nieuw": [], "fouten": [], "move": verplaats, "pairs": []}   # move, pairs: where it was and where it is now, for Undo
     achter: list = []
     fout = ""
     away = bool(not_answering([doelmap], OPEN_TIME))
@@ -2291,6 +2324,7 @@ def naar_map(soort: str, doelmap: str, bronnen: list[str]) -> dict:
             nieuw = kopieer_een(bron, doel, verplaats, achter, stop=lambda: False)   # (the way Files does it)
             if nieuw is not None:
                 uit["nieuw"].append(str(nieuw))
+                uit["pairs"].append([b, str(nieuw)])
         except (OSError, ValueError) as e:
             fout = e.strerror if isinstance(e, KopieFout) else str(e) if isinstance(e, ValueError) else \
                 leesbare_fout(e.errno, bron.name)
@@ -2329,6 +2363,69 @@ def to_trash(paths: list[str]) -> dict:
     more = len(failed) - 1
     return {"kop": t("Weggooien lukte niet", "Could not delete"),
             "tekst": visible_name(t("{} En nog {}.", "{} And {} more.").format(failed[0], more) if more else failed[0])}
+
+
+def end_task(pids: list[int]) -> bool:
+    """End task on the taskbar: ask the program to stop, and after three seconds it has to."""
+    def mine(pid: int) -> bool:
+        try:
+            return pid > 1 and os.stat(f"/proc/{pid}").st_uid == os.getuid()
+        except OSError:
+            return False
+
+    todo = [p for p in pids if mine(p) and p != os.getppid()]
+    for sign, patience in ((signal.SIGTERM, 3.0), (signal.SIGKILL, 1.0)):
+        for pid in todo:
+            with contextlib.suppress(OSError):
+                os.kill(pid, sign)
+        until = time.monotonic() + patience
+        while todo and time.monotonic() < until:
+            time.sleep(0.05)
+            todo = [p for p in todo if mine(p)]
+    return not todo
+
+
+def desktop_undo(text: str) -> dict:
+    """Undo on the desktop (Ctrl+Z, and the menu): the last thing that was done there, with the code of Files. text: JSON with
+    "move" and "pairs" (what naar_map gave, and a new name), "made" (New folder, New text file) or "deleted" (paths). What
+    did not work: "kop" and "tekst"."""
+    sys.path.insert(0, "/usr/lib/bugos/python")
+    from bugos_files_acties import (  # noqa: PLC0415
+        JobRecord, UndoJob, is_real_dir, leesbare_fout, prullenbak_inhoud, terugzetten,
+    )
+    job = json.loads(text)
+    error = ""
+    if made := job.get("made"):   # it goes away again, but only while there is nothing in it
+        path = Path(made)
+        try:
+            if is_real_dir(path):
+                path.rmdir()
+            elif os.lstat(path).st_size:
+                raise OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY))
+            else:
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            error = t("'{name}' is niet leeg en blijft staan.", "'{name}' is not empty, so it stays.").format(name=path.name) \
+                if e.errno in (errno.ENOTEMPTY, errno.EEXIST) else leesbare_fout(e.errno, path.name)
+    elif deleted := job.get("deleted"):
+        trash = prullenbak_inhoud()   # the last one first: that is the one that was deleted just now
+        for name in deleted:
+            found = next(((f, info) for f, info, was in trash if was == Path(name)), None)
+            try:
+                if found is None:
+                    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+                terugzetten(*found)
+            except OSError as e:
+                error = leesbare_fout(e.errno, os.path.basename(name))
+    elif pairs := job.get("pairs"):
+        undo = UndoJob(JobRecord(bool(job.get("move")), [(Path(a), Path(b)) for a, b in pairs]))
+        undo.klaar.connect(lambda _done, message: told.append(message))
+        told: list[str] = []
+        undo.run()   # (here, not in a thread: this program does nothing else)
+        error = next(filter(None, told), "")
+    return {"kop": t("Ongedaan maken lukte niet", "Could not undo"), "tekst": visible_name(error)} if error else {}
 
 
 def main(args: list[str]) -> int:
@@ -2447,6 +2544,12 @@ def main(args: list[str]) -> int:
         return 0 if uit["nieuw"] or not uit["fouten"] else 1
     if len(args) >= 2 and args[0] == "--naar-prullenbak":
         answer = to_trash(args[1:])
+        print(json.dumps(answer))
+        return 1 if answer else 0
+    if len(args) >= 2 and args[0] == "--end-task":
+        return 0 if end_task([int(a) for a in args[1:] if a.isdecimal()]) else 1
+    if len(args) == 2 and args[0] == "--desktop-undo":
+        answer = desktop_undo(args[1])
         print(json.dumps(answer))
         return 1 if answer else 0
     print(as_json(gegevens()))

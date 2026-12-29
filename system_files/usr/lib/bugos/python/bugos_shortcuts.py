@@ -68,6 +68,10 @@ SYSTEM_IDS = [cid for cid, _nl, _en in SYSTEM]
 # BugOS names for the shortcuts people look for most (the rest keep KDE's own name, in the session language).
 ACTION_NAMES = {
     ("plasmashell", "activate application launcher"): ("Start openen", "Open Start"),
+    ("plasmashell", "bugos quick link menu"): ("Snelle lijst", "Quick list"),
+    ("plasmashell", "bugos quick menu"): ("Snelmenu", "Quick menu"),
+    ("plasmashell", "bugos notifications"): ("Meldingen", "Notifications"),
+    **{("plasmashell", f"activate task manager entry {i}"): (f"App {i} op de taakbalk", f"App {i} on the taskbar") for i in range(1, 10)},
     ("ksmserver", "Lock Session"): ("Vergrendelen", "Lock"),
     ("ksmserver", "Log Out"): ("Afmelden", "Sign out"),
     ("kwin", "Overview"): ("Taakweergave", "Task view"),
@@ -84,6 +88,9 @@ ACTION_NAMES = {
 BY_KEYS = {
     "Win": ("plasmashell", "activate application launcher"),
     "Win + X": ("plasmashell", "bugos quick link menu"),
+    "Win + A": ("plasmashell", "bugos quick menu"),
+    "Win + N": ("plasmashell", "bugos notifications"),
+    "Win + 1": ("plasmashell", "activate task manager entry 1"),
     "Win + E": ("bugos-files.desktop", "_launch"),
     "Win + I": ("bugos-settings.desktop", "_launch"),
     "Win + Shift + S": ("bugos-knip.desktop", "_launch"),

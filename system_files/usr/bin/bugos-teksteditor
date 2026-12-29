@@ -45,7 +45,7 @@ import bugos_teksteditor_session as ts  # noqa: E402
 import bugos_teksteditor_vergelijk as tv  # noqa: E402
 import bugos_ui  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
-from bugos_recent import remembers_recent  # noqa: E402
+from bugos_recent import remember_file, remembers_recent  # noqa: E402
 from bugos_shell import VraagDialoog  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, Knop, Voortgang, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       platte_tip, start, t, uitvoeren, vraag_ja, vraag_tekst)
@@ -958,7 +958,7 @@ class BewaarVraag(VraagDialoog):
                          t("Als je niet opslaat, ben je wat je veranderd hebt kwijt.",
                            "If you do not save, what you changed is lost."),
                          t("Opslaan", "Save"))
-        self.niet = Knop(t("Niet opslaan", "Don't save"), "stil")
+        self.niet = Knop(t("Niet opslaan", "Don't save"), "stil", "lijn:prullenbak")
         self.niet.clicked.connect(lambda: self.done(self.NIET))
         knoppen = self.layout().itemAt(self.layout().count() - 1).layout()
         knoppen.insertWidget(1, self.niet)
@@ -973,7 +973,7 @@ class OverwriteQuestion(VraagDialoog):
         super().__init__(parent, t("'{name}' overschrijven?", "Overwrite '{name}'?").format(name=name),
                          t("Een ander programma heeft dit bestand veranderd.", "Another program changed this file."),
                          t("Overschrijven", "Overwrite"), enter_is_nee=True)
-        self.save_as = Knop(t("Opslaan als…", "Save as…"), "stil")
+        self.save_as = Knop(t("Opslaan als…", "Save as…"), "stil", "lijn:opslaan")
         self.save_as.clicked.connect(lambda: self.done(self.SAVE_AS))
         buttons = self.layout().itemAt(self.layout().count() - 1).layout()
         buttons.insertWidget(1, self.save_as)
@@ -1355,7 +1355,7 @@ class Teksteditor(QWidget):
         self.app_menu.setObjectName("app_menu")
         # (on the window colour, achter, like every BugOS window's top; the canvas lays this bar out with a 4 px gap,
         # also between the window buttons)
-        self.titlebar = TitleBar(window_button_gap=4)
+        self.titlebar = TitleBar()
         bar = self.titlebar
         self.k_menu = bar.add_menu(self.app_menu, t("Menu (F10)", "Menu (F10)"))
         self.tabs = TitleTabBar(close="hover")
@@ -1397,9 +1397,9 @@ class Teksteditor(QWidget):
         self.banner_knoppen = QWidget()
         bk = QHBoxLayout(self.banner_knoppen)
         bk.setContentsMargins(0, 0, 0, 0)
-        self.herlaad = Knop(t("Opnieuw laden", "Reload"), "rand")
+        self.herlaad = Knop(t("Opnieuw laden", "Reload"), "rand", "lijn:verversen")
         self.herlaad.clicked.connect(self.herlaad_buiten)
-        self.negeer = Knop(t("Mijn versie houden", "Keep my version"), "stil")
+        self.negeer = Knop(t("Mijn versie houden", "Keep my version"), "stil", "lijn:vink")
         self.negeer.clicked.connect(self.negeer_buiten)
         bk.addWidget(self.herlaad)
         bk.addWidget(self.negeer)
@@ -1529,8 +1529,8 @@ class Teksteditor(QWidget):
     # --------------------------------------------------------------------------------------------- opbouw
     @staticmethod
     def status_font():
-        """The status line's 11.5 px (canvas): a style sheet would round it to 12 px, 4 % too wide."""
-        return fitted_font(11.5 * bugos_ui.SCHAAL)
+        """The letters of the status line: 12 px, the smallest size in BugOS."""
+        return fitted_font(12 * bugos_ui.SCHAAL)
 
     def _status_letters(self) -> None:
         f = self.status_font()
@@ -1871,18 +1871,18 @@ class Teksteditor(QWidget):
             QPlainTextEdit#blad {{ background: {K['vlak']}; color: {K['tekst']}; border: none;
                 {bugos_ui.selection_css('accent_lijn', 'tekst')} padding: 0; }}
             QFrame#status {{ background: {K['achter']}; border: none; border-top: 1px solid {K['rand']};
-                min-height: {bugos_ui.px(26)}px; max-height: {bugos_ui.px(26)}px; }}
+                min-height: {bugos_ui.px(32)}px; max-height: {bugos_ui.px(32)}px; }}
             QLabel[rol="status"] {{ color: {K['tekst3']}; font-size: {klein}px;
                 padding: 0 {bugos_ui.px(4)}px; }}
             QLabel#bewaard {{ color: {K['goed']}; font-weight: 600; }}
             QPushButton#statusknop {{ background: transparent; border: none; border-radius: 6px;
-                padding: 2px {bugos_ui.px(4)}px; color: {K['tekst3']}; font-size: {klein}px;
+                padding: 2px {bugos_ui.px(4)}px; min-height: {bugos_ui.px(22)}px; color: {K['tekst3']}; font-size: {klein}px;
                 font-weight: 400; }}
             QPushButton#statusknop:hover {{ background: {K['knop']}; color: {K['tekst']}; }}
             QPushButton#statusknop[ring="true"] {{ border: 2px solid {K['accent']}; padding: 0 {bugos_ui.px(4) - 2}px; }}
             QSplitter#splitser::handle {{ background: {K['rand']}; }}
             QFrame#verkenner {{ background: {K['achter']}; }}
-            QLabel#verkennerkop {{ color: {K['tekst3']}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
+            QLabel#verkennerkop {{ color: {K['tekst3']}; font-size: 12px; font-weight: 700; letter-spacing: 1px; }}
             QPushButton#verkennerknop {{ background: transparent; border: none; border-radius: 6px; }}
             QPushButton#verkennerknop:hover {{ background: {K['knop']}; }}
             QTreeView#boom {{ background: transparent; border: none; color: {K['tekst2']}; outline: none;
@@ -3341,6 +3341,7 @@ class Teksteditor(QWidget):
     def _onthoud_recent(self, pad: Path | None) -> None:
         if pad is None or not remembers_recent():
             return
+        remember_file(pad, "bugos-teksteditor")
         tekst = str(pad)
         self._deel("recent", ([tekst] + [p for p in lees_instellingen()["recent"] if p != tekst])[:RECENT_MAX])
 

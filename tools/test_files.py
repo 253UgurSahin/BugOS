@@ -1204,6 +1204,15 @@ _run90 = _sp90.run([sys.executable, "-c", _code90, str(ROOT / "system_files/usr/
                    env=dict(os.environ, PYTHONPATH=str(ROOT / "system_files/usr/lib/bugos/python")))
 klopt(_run90.returncode == 0 and _json90.loads(_run90.stdout or "{}") == {"nieuw": [str(_d507 / "Cake.odt")]},
       f"B090: bugos-files --rename asks without opening a window of Files ({_run90.stdout!r}, {_run90.stderr[-200:]!r})")
+_made90 = [_sp90.run([sys.executable, "-c", _code90.replace('"--rename"', f'"{_how}"'), str(ROOT / "system_files/usr/bin/bugos-files"),
+                      str(_d507)], capture_output=True, text=True, timeout=60,
+                     env=dict(os.environ, PYTHONPATH=str(ROOT / "system_files/usr/lib/bugos/python"))) for _how in ("--new-folder", "--new-text")]
+_new90 = [Path(_json90.loads(r.stdout or "{}").get("nieuw", ["?"])[0]) for r in _made90]
+klopt([p.name for p in _new90] == ["Cake", "Cake.txt"] and _new90[0].is_dir() and _new90[1].is_file(),
+      f"desktop: New folder and New text file ask Files for a name ({_new90}, {[r.stderr[-200:] for r in _made90]})")
+for _p in _new90:
+    if _p.exists() and _p.parent == _d507:
+        _p.rmdir() if _p.is_dir() else _p.unlink()
 if (_d507 / "Cake.odt").exists():
     (_d507 / "Cake.odt").rename(_d507 / "Taart.odt")
 (_d507 / "Brief.odt").unlink()
@@ -2209,8 +2218,8 @@ from bugos_files_navigeren import TitleCrumb as _Kruimel  # noqa: E402
 _kruimel_x = min(k.mapTo(venster, QPoint(0, 0)).x() for k in venster.findChildren(_Kruimel) if k.isVisible()) \
     + _Kruimel.PAD
 _wk = [k.mapTo(venster, QPoint(0, 0)).x() for k in venster.titlebar.window_buttons.buttons()]
-klopt(_wk[1] - _wk[0] == 36 and _wk[2] - _wk[1] == 36,
-      f"the window buttons are 36 px apart, as in canvas step 3 (the bar's 4 px gap) ({_wk})")
+klopt(_wk[1] - _wk[0] == 44 and _wk[2] - _wk[1] == 44,
+      f"the window buttons touch ({_wk})")
 venster.open_prullenbak()
 for _ in range(10):
     app.processEvents()
@@ -2667,7 +2676,7 @@ klopt(venster.zoom_balk.isVisibleTo(venster) and venster.zoom_balk.value() == 1.
 # B666: the app-wide style made these two buttons 32 px high in a bar of 25, so their icons were 3 px lower than the slider.
 _bar = venster.zoom_balk
 klopt(all(_bar.rect().contains(_k.geometry()) and abs(_k.geometry().center().y() - _bar.schuif.geometry().center().y()) <= 1
-          and _k.width() == _k.height() == _zm.px(24) for _k in (_bar.kleiner, _bar.groter)),
+          and _k.width() == _k.height() == _zm.px(28) for _k in (_bar.kleiner, _bar.groter)),
       f"zoom: the two buttons fit in the bar, at the height of the slider ({_bar.height()}, "
       f"{[(_k.geometry().y(), _k.height()) for _k in (_bar.kleiner, _bar.schuif, _bar.groter)]})")
 

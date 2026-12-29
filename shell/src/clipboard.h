@@ -15,6 +15,7 @@
 #pragma once
 
 #include <QObject>
+#include <QStringList>
 #include <QThread>
 
 struct ClipboardLimits {
@@ -36,6 +37,11 @@ public:
     ~Clipboard() override;
     // Keep the clipboard of this session ($WAYLAND_DISPLAY) from now on. Does nothing when it already does.
     void start(const ClipboardLimits &limits = {});
+
+Q_SIGNALS:
+    // The files on the clipboard changed: what a paste on the desktop brings (FileClipboard). None: something else was
+    // copied, or nothing. cut: they move there.
+    void files(const QStringList &paths, bool cut);
 
 private:
     QThread m_thread;

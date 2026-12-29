@@ -442,11 +442,11 @@ klopt(not w.findChildren(QMenuBar) and w.titlebar.isVisible() and w.titlebar.tab
       f"≡ holds the quick items and File, Edit and View, no menu bar ({_menu_items})")
 _b = w.titlebar
 klopt(_b.height() == 39 and w.layout().itemAt(0).widget() is _b and _b.surface == "achter" and _b.line
-      and w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x() == 40 and w.plus.isVisible()
+      and w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x() == 44 and w.plus.isVisible()
       and w.plus.mapTo(_b, w.plus.rect().topLeft()).x() == w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x()
       + w.tabs.tabRect(w.tabs.count() - 1).right() + 1 + 4
-      and w.k_zoek.width() == 32 and w.k_zoek.height() == 26 and w.k_zoek.isCheckable(),
-      f"the bar: 38 px and a line, the tabs 4 px after ≡ (x 40), '+' 4 px after the last tab, Find 32x26 "
+      and w.k_zoek.width() == 36 and w.k_zoek.height() == 30 and w.k_zoek.isCheckable(),
+      f"the bar: 38 px and a line, the tabs 4 px after ≡ (x 44), '+' 4 px after the last tab, Find 36x30 "
       f"({_b.height()}, {w.tabs.mapTo(_b, w.tabs.rect().topLeft()).x()}, {w.tabs.tabRect(w.tabs.count() - 1)}, "
       f"{w.plus.mapTo(_b, w.plus.rect().topLeft()).x()}, {w.plus.isVisible()})")
 _shown: list = []
@@ -470,18 +470,18 @@ klopt(w.m_beeld.isVisible() and _eerste is not None and _eerste.menu() is not No
 w.m_beeld.hide()
 QTest.qWait(20)
 klopt(not w.k_menu.lit, "closing View lets go of ≡")
-# The canvas (steps 3 and 3b) lays this bar out with its 4 px gap, also between the window buttons: 36 px apart.
+# The window buttons touch, 12 px after Find.
 _xs = [k.mapTo(w, k.rect().topLeft()).x() for k in w.titlebar.window_buttons.buttons()]
-klopt(_xs[1] - _xs[0] == 36 and _xs[2] - _xs[1] == 36 and _xs[2] + 32 == w.width() - 6
-      and _xs[0] - (w.k_zoek.mapTo(w, w.k_zoek.rect().topLeft()).x() + 32) == 20,
-      f"window buttons 36 px apart, 20 px after Find, as in the canvas ({_xs})")
-# The status line: 11.5 px text (not rounded to 12) that starts 14 px from the edge (canvas: padding 0 14).
+klopt(_xs[1] - _xs[0] == 44 and _xs[2] - _xs[1] == 44 and _xs[2] + 44 == w.width() - 6
+      and _xs[0] - (w.k_zoek.mapTo(w, w.k_zoek.rect().topLeft()).x() + 36) == 12,
+      f"window buttons touching, 12 px after Find ({_xs})")
+# The status line: 12 px text that starts 14 px from the edge (canvas: padding 0 14).
 _sf = w.plek.font()
 _breed = w.plek.fontMetrics().horizontalAdvance("Regel 3, kolom 24")
-_doel = QFontMetricsF(ed.fitted_font(11.5)).horizontalAdvance("Regel 3, kolom 24")
-klopt(w.plek.indent() == 0 and _sf.stretch() == round(100 * 11.5 / 12) and abs(_breed - _doel) <= 1
+_doel = QFontMetricsF(ed.fitted_font(12)).horizontalAdvance("Regel 3, kolom 24")
+klopt(w.plek.indent() == 0 and _sf.stretch() == 100 and abs(_breed - _doel) <= 1
       and w.plek.mapTo(w.status, w.plek.contentsRect().topLeft()).x() == 14,
-      f"the status line: 11.5 px text from x 14 ({_breed} px wide, stretch {_sf.stretch()}, "
+      f"the status line: 12 px text from x 14 ({_breed} px wide, stretch {_sf.stretch()}, "
       f"x {w.plek.mapTo(w.status, w.plek.contentsRect().topLeft()).x()})")
 klopt(w.inst["modus"] == "auto" and not w.uitgebreid(b1) and b1.eenvoudig and not b1.kantlijn.isVisible()
       and b1.viewportMargins().left() == 0 and not w.verkenner.isVisible() and not w.k_zijbalk.isVisible()
@@ -1357,7 +1357,7 @@ klopt(w4.vergelijk(proj / "oud.txt") and w4.inhoud.currentWidget() is w4.vergeli
       and w4.verschil_label.text() == "2 verschillen" and w4.vergelijk_naam.tabText(0) == "oud.txt ↔ nieuw.txt"
       and w4.vergelijk_naam.isVisible() and w4.vergelijk_naam.glyph(0) == ed.GLYPH_KOLOMMEN
       and w4.a_klaar.isVisible() and not w4.k_zoek.isVisible() and not w4.plus.isVisible()
-      and w4.k_verschil_op.isVisible() and w4.k_verschil_op.kind == "step" and w4.k_verschil_op.width() == 28,
+      and w4.k_verschil_op.isVisible() and w4.k_verschil_op.kind == "step" and w4.k_verschil_op.width() == 32,
       f"compare: the two files side by side; in the bar one tab 'a ↔ b', '{w4.verschil_label.text()}', up, down")
 w4.vergelijker.volgende()
 klopt(w4.vergelijker.huidig == 0, "compare: down goes to the first change")
@@ -2246,12 +2246,12 @@ _pijlen = [k for k in veel.tabs.scroll_buttons() if k.isVisible()]
 _rand = veel.tabs.width() - 2 * veel.tabs.tab_h
 _zichtbaar = [i for i in range(veel.tabs.count())
               if veel.tabs.tabRect(i).left() >= 0 and veel.tabs.tabRect(i).right() < _rand]
-klopt(veel.tabs.count() == 16 and len(_pijlen) == 2 and all((k.width(), k.height()) == (26, 26) for k in _pijlen)
+klopt(veel.tabs.count() == 16 and len(_pijlen) == 2 and all((k.width(), k.height()) == (28, 28) for k in _pijlen)
       and _zichtbaar and 7 in _zichtbaar
       and all(veel.tabs.label_rect(i).width() + 0.5 >= bugos_titlebar.text_width(veel.tabs.tabText(i),
                                                                                   veel.tabs.tab_weight(i))
               for i in _zichtbaar),
-      f"16 tabs at 614 px: whole names, two 26x26 scroll buttons ({len(_zichtbaar)} tabs in view)")
+      f"16 tabs at 614 px: whole names, two 28x28 scroll buttons ({len(_zichtbaar)} tabs in view)")
 _pb = _pijlen[0].grab().toImage()
 klopt(_pb.pixelColor(0, 0) == QColor(ed.K["achter"]) and _pb.pixelColor(_pb.width() - 1, 0)
       == QColor(ed.K["achter"]) and veel.plus.isVisible(),

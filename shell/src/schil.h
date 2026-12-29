@@ -106,6 +106,9 @@ public Q_SLOTS:
 Q_SIGNALS:
     void startmenu();             // het startmenu openen of sluiten
     void snelleLijst();           // Win+X: open or close the Start button's quick link menu
+    void quickMenuKey();          // Win+A
+    void notificationsKey();      // Win+N
+    void taskKey(int number);     // Win+1 to Win+9: the first to the ninth app on the taskbar
     void closeKey();              // Alt+F4 while the desktop or the taskbar has the keyboard
     void bureaublad(bool tonen);  // 'Bureaublad tonen'
     void hoofdSchermVeranderd();

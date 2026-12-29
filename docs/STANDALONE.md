@@ -47,7 +47,7 @@ Wayland-protocollen praat.
 | Window previews when you hover an app on the taskbar (Plasma's task manager tooltips) | `bugos-shell`: `WindowPreview.qml`, a card per window with a live picture (`LiveThumbnail.qml`: KWin's screencast protocol and kpipewire) | 5 |
 | Pictogrammen op het bureaublad | Eigen bureaublad: je bureaubladmap als pictogrammen (`shell/src/desktopfiles.h`, which never waits for a network drive), met een menu; select like Windows (a rectangle in the accent colour, Ctrl/Shift to add, Esc cancels, Ctrl+A) and move or delete several at once | 2 |
 | Meerdere schermen | Taakbalk en bureaublad per scherm; menu's op het scherm waar je klikte | 2 |
-| Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close), an empty spot, the desktop (an app shortcut: Pin to Start, Pin to taskbar) | 2 |
+| Rechtermuisknopmenu's van de taakbalk | Start (Win+X), an app (its recent files and its own actions, New window, Pin to / Unpin from taskbar, Pin to / Unpin from Start, Close, End task), an empty spot, the desktop (View, Sort by, New folder, New text file, Paste, Undo, Open in Terminal; a file: Open with, Cut, Copy, Rename, Delete, Compress, Properties; an app shortcut: Pin to Start, Pin to taskbar) | 2 |
 | Vastgezette apps op de taakbalk | `~/.config/bugos/taakbalk`, from the start menu, the task list and the desktop; drag an app on the taskbar to reorder it (Windows 11: the others slide aside), the new order is saved there | 2 |
 | Device notifier (Plasma's popup for a new USB stick) | `bugos-drive-notify`: a BugOS notification "USB stick connected — 'Name' (16 GB)" with Open (opens it in Files) | 5 |
 | Taakbalk instellen (Plasma: paneel bewerken) | Grootte (klein/normaal/groot) en Start met je apps links of in het midden: `~/.config/bugos/taakbalkstijl` (Instellingen > Uiterlijk > Taakbalk); what Start shows below Pinned (Recently used: the last 15 apps, the default; All apps as a list or grid; nothing): `~/.config/bugos/start-menu`, the apps in `~/.config/bugos/start-recent-apps`; rechts één knop met internet, geluid en batterij (`bugos-start-data --tray`) | 2 |
@@ -262,7 +262,7 @@ KWin's public formats (an Aurorae theme and a window switcher package); everythi
   the look-and-feel defaults: `library=org.bugos.decoration`, no theme key). It draws the title bar of the design
   canvas (step 2) for every window KWin decorates: one 38 px bar in the window colour, the app icon (16 px, a click
   opens the window menu) and the title (12.5 px, weight 500, scaled with the `[WM] activeFont` size) on the left,
-  minimize, maximize and close on the right (32 x 26, real 1.6 px line glyphs from `WINDOW_GLYPHS`, `knop_hover` on
+  minimize, maximize and close on the right (44 x 30, touching, real 1.6 px line glyphs from `WINDOW_GLYPHS`, `knop_hover` on
   hover, red `knop_hoofd` behind close, darker while pressed, dimmed in a window that is not active), a 1 px `rand`
   line under the bar for other apps (none for BugOS apps, app id `bugos-*`: their own header row continues the
   window surface, docs/BRAND.md), 10 px round corners on all four corners (KWin clips the window to them), a 1 px outline

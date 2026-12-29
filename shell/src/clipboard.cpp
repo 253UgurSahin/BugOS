@@ -11,9 +11,11 @@
 #include <QImage>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cerrno>
+#include <functional>
 #include <csignal>
 #include <fcntl.h>
 #include <pthread.h>
@@ -148,8 +150,9 @@ private:
 class Keeper : public QObject
 {
 public:
-    explicit Keeper(const ClipboardLimits &limits)
+    Keeper(const ClipboardLimits &limits, std::function<void(const QStringList &, bool)> tell)
         : m_limits(limits)
+        , m_tell(std::move(tell))
     {
         for (QTimer *timer : {&m_reconnect, &m_start, &m_deadline, &m_again})
             timer->setSingleShot(true);
@@ -394,6 +397,7 @@ private:
         m_ours = false;
         m_source = 0;
         m_kept.clear();   // somebody copied something else
+        tellFiles();
         if (std::any_of(PASSWORD.begin(), PASSWORD.end(), [&names](const QByteArray &mark) { return names.contains(mark); })) {
             drop(offer);
             return;
@@ -460,7 +464,26 @@ private:
                 m_kept.insert(name, m_data);
         }
         closePipe();
+        tellFiles();
         ask();
+    }
+
+    // Which files there are on the clipboard, for the desktop (only when that changed).
+    void tellFiles()
+    {
+        QStringList paths;
+        for (const QByteArray &line : m_kept.value("text/uri-list").split('\n')) {
+            const QUrl url = QUrl::fromEncoded(line.trimmed());
+            if (url.isLocalFile())
+                paths << url.toLocalFile();
+        }
+        const bool cut = m_kept.value("application/x-kde-cutselection").trimmed() == "1"
+            || m_kept.value("x-special/gnome-copied-files").startsWith("cut");
+        if (paths == m_told && (paths.isEmpty() || cut == m_toldCut))
+            return;
+        m_told = paths;
+        m_toldCut = cut;
+        m_tell(paths, cut);
     }
 
     void closePipe()
@@ -514,11 +537,13 @@ private:
         if (m_ours) {   // it was on the clipboard, and somebody copied something else or emptied it
             m_ours = false;
             m_kept.clear();
+            tellFiles();
         } else if (m_retry < m_limits.retries) {   // the owner is still there: maybe it is just closing
             m_again.start(m_limits.retryMs << m_retry++);
         } else {
             qInfo("clipboard: emptied by its own program, so it stays empty");
             m_kept.clear();
+            tellFiles();
         }
     }
 
@@ -527,6 +552,9 @@ private:
         int fd;
     };
     const ClipboardLimits m_limits;
+    const std::function<void(const QStringList &, bool)> m_tell;
+    QStringList m_told;
+    bool m_toldCut = false;
     int m_socket = -1;
     QSocketNotifier *m_readable = nullptr, *m_writable = nullptr;
     QList<Request> m_requests;   // still to send
@@ -568,7 +596,7 @@ void Clipboard::start(const ClipboardLimits &limits)
 {
     if (m_thread.isRunning())
         return;
-    auto *keeper = new Keeper(limits);
+    auto *keeper = new Keeper(limits, [this](const QStringList &paths, bool cut) { Q_EMIT files(paths, cut); });
     keeper->moveToThread(&m_thread);
     connect(&m_thread, &QThread::started, keeper, &Keeper::begin);
     connect(&m_thread, &QThread::finished, keeper, &QObject::deleteLater);

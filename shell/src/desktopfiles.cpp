@@ -80,6 +80,7 @@ static Answer lookAt(const QString &path, const File &old)
         return {0, file};
     file.inode = info.st_ino;
     file.size = info.st_size;
+    file.modified = info.st_mtim.tv_sec;
     file.time = info.st_ctim.tv_sec * 1'000'000'000LL + info.st_ctim.tv_nsec;
     if (old.kind == File::Regular && old.inode == file.inode && old.size == file.size && old.time == file.time)
         return {0, old};
@@ -364,6 +365,10 @@ QVariant DesktopFiles::data(const QModelIndex &index, int role) const
         return file.kind == File::Nowhere ? QStringLiteral("nowhere") : file.kind == File::Silent ? QStringLiteral("silent") : QString();
     case Target:
         return file.target;
+    case Modified:
+        return file.modified;
+    case Size:
+        return file.size;
     default:
         return QVariant();
     }
@@ -372,7 +377,8 @@ QVariant DesktopFiles::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> DesktopFiles::roleNames() const
 {
     return {{FileName, "fileName"}, {FilePath, "filePath"}, {FileIsDir, "fileIsDir"}, {LikeFolder, "likeFolder"},
-            {Title, "title"}, {Icon, "icon"}, {Mark, "mark"}, {Target, "target"}};
+            {Title, "title"}, {Icon, "icon"}, {Mark, "mark"}, {Target, "target"},
+            {Modified, "modified"}, {Size, "size"}};
 }
 
 QVariant DesktopFiles::get(int row, const QString &role) const

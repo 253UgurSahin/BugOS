@@ -93,6 +93,9 @@ def zet_typen(wat: str, waarde) -> bool:
 SNELTOETSEN = [
     ("huis", ("Startmenu openen", "Open the start menu"), "Win"),
     ("lijst", ("Snelle lijst", "Quick list"), "Win + X"),
+    ("menu", ("Snelmenu", "Quick menu"), "Win + A"),
+    ("bel", ("Meldingen", "Notifications"), "Win + N"),
+    ("apps", ("Eerste app op de taakbalk", "First app on the taskbar"), "Win + 1"),
     ("map", ("Bestanden", "Files"), "Win + E"),
     ("schakelaar", ("Instellingen", "Settings"), "Win + I"),
     ("schaar", ("Knipprogramma", "Snipping tool"), "Win + Shift + S"),

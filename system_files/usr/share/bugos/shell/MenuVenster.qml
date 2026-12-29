@@ -5,6 +5,8 @@
 //     regels  [{ tekst, icoon, aan (kan nu), scheiding, vink ("checkmark"/"radio"), gevinkt, kinderen: [...] }]
 //     terug   function(regel): wat er gebeurt als je een regel kiest
 // Submenu's staan ingesprongen eronder (geen tweede venster). Pijltjes, Enter en Escape werken.
+// A row with 'closed: true' and rows of its own (kinderen) shows them after a click on it, Enter or the right arrow; only one
+// of them is open at a time.
 import QtQuick
 import QtQuick.Window
 
@@ -18,6 +20,9 @@ LaagVenster {
     property real bovenRand: 0           // the same for a taskbar at the top of the screen
     property real schaal: 1              // the letter size (Shell.qml)
     property var platteRegels: []
+    property var sourceRows: []          // the rows as they were given
+    property string opened: ""          // the text of the row whose own rows show
+    property point wanted: Qt.point(0, 0)
     property var terug: null
     property int gekozen: -1
     property var pointer: null           // where the mouse was last in this window, since it opened
@@ -29,8 +34,9 @@ LaagVenster {
     function plat(regels, diepte, uit) {
         for (let i = 0; i < regels.length; i++) {
             const r = regels[i]
-            uit.push(Object.assign({}, r, { diepte: diepte, kopje: (r.kinderen || []).length > 0 }))
-            if ((r.kinderen || []).length > 0)
+            const own = (r.kinderen || []).length > 0, folded = own && r.closed === true
+            uit.push(Object.assign({}, r, { diepte: diepte, kopje: own && !folded, folded: folded }))
+            if (own && (!folded || opened === r.tekst))
                 plat(r.kinderen, diepte + 1, uit)
         }
         return uit
@@ -41,21 +47,40 @@ LaagVenster {
         wasActief = false
         if (scherm)
             screen = scherm
-        platteRegels = plat(regels || [], 0, [])
-        kolom.forceLayout()   // de hoogte van de nieuwe regels nu al weten (anders past hij niet boven de taakbalk)
+        opened = ""
+        sourceRows = regels || []
+        platteRegels = plat(sourceRows, 0, [])
         terug = terugFunctie
         gekozen = -1
         pointer = null
         lijst.contentY = 0
-        const sb = scherm ? scherm.width : 1280
-        const sh = scherm ? scherm.height : 800
+        wanted = Qt.point(x, y)
+        place()
+        visible = true
+        requestActivate()
+        lijst.forceActiveFocus()
+    }
+    // Inside the screen, and clear of the taskbar.
+    function place() {
+        kolom.forceLayout()   // de hoogte van de nieuwe regels nu al weten (anders past hij niet boven de taakbalk)
+        const x = wanted.x, y = wanted.y
+        const sb = screen ? screen.width : 1280
+        const sh = screen ? screen.height : 800
         const h = Math.min(kolom.implicitHeight + 12, sh - onderRand - bovenRand - 16)
         const px = Math.max(8, Math.min(x, sb - width - 8))
         const py = Math.max(Math.max(8, bovenRand), Math.min(y, sh - onderRand - h - 8))
         schil.plaats(menu, px, py)
-        visible = true
-        requestActivate()
-        lijst.forceActiveFocus()
+    }
+    // Show or hide the rows of row i.
+    function fold(i, open) {
+        const r = platteRegels[i]
+        if (!r || !r.folded || (opened === r.tekst) === open)
+            return false
+        opened = open ? r.tekst : ""
+        platteRegels = plat(sourceRows, 0, [])
+        gekozen = platteRegels.findIndex(row => row.folded && row.tekst === r.tekst)
+        place()
+        return true
     }
     function sluit() {
         if (visible) {
@@ -67,6 +92,10 @@ LaagVenster {
         const r = platteRegels[i]
         if (!r || r.scheiding || r.kopje || r.aan === false)
             return
+        if (r.folded) {
+            fold(i, opened !== r.tekst)
+            return
+        }
         const f = terug
         sluit()
         if (f)
@@ -126,6 +155,8 @@ LaagVenster {
             Keys.onReturnPressed: menu.kies(menu.gekozen)
             Keys.onEnterPressed: menu.kies(menu.gekozen)
             Keys.onSpacePressed: menu.kies(menu.gekozen)
+            Keys.onRightPressed: menu.fold(menu.gekozen, true)
+            Keys.onLeftPressed: menu.fold(menu.platteRegels.findIndex(r => r.folded && r.tekst === menu.opened), false)
             Keys.onEscapePressed: menu.sluit()
 
             Column {
@@ -180,6 +211,16 @@ LaagVenster {
                             opacity: regel.modelData.aan === false ? 0.45 : 1
                             font.pixelSize: Math.round(14 * menu.schaal)
                             font.bold: regel.modelData.kopje === true
+                        }
+                        Image {   // the chevron of a row with rows of its own
+                            objectName: "menuFold"
+                            visible: regel.modelData.folded === true
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16; height: 16
+                            sourceSize.width: 32; sourceSize.height: 32
+                            source: !visible ? "" : "image://icon/" + (menu.opened === regel.modelData.tekst ? "go-down" : "go-next")
                         }
                         Text {
                             visible: regel.modelData.gevinkt === true

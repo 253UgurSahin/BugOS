@@ -298,8 +298,8 @@ klopt(isinstance(_b, TitleBar) and _b.geometry().topLeft() == QPoint(0, 0) and _
 _m = w.k_meer.mapTo(_b, QPoint(0, 0))
 _t = _b.title.mapTo(_b, QPoint(0, 0)).x() if _b.title is not None else -1
 klopt(_b.title is not None and _b.title.text() == "Foto's" and (_m.x(), _m.y(), w.k_meer.width(), w.k_meer.height())
-      == (8, 6, 28, 26) and w.k_meer.ink == "tekst" and _t == 44,
-      f"≡ at (8, 6) in tekst and the app name at x=44 ({_m}, {_t})")
+      == (8, 4, 32, 30) and w.k_meer.ink == "tekst" and _t == 48,
+      f"≡ at (8, 4) in tekst and the app name at x=48 ({_m}, {_t})")
 _n = w.naam.mapTo(_b, QPoint(0, 0)).x()
 _eind = w.teller.mapTo(_b, QPoint(w.teller.width(), 0)).x()
 klopt(w.naam.text() == "IMG_0002.jpg" and w.punt.isVisible() and w.teller.text() == "2 van 4"
@@ -310,9 +310,9 @@ klopt(w.punt.ink == "tekst3" and w.teller.ink == "tekst3" and w.teller.weight ==
 _wk = _b.window_buttons
 _i = w.k_info.mapTo(_b, QPoint(w.k_info.width(), 0)).x()
 _wx = _wk.mapTo(_b, QPoint(0, 0)).x()
-klopt(w.k_info.isVisible() and w.k_info.isCheckable() and (w.k_info.width(), w.k_info.height()) == (32, 26)
+klopt(w.k_info.isVisible() and w.k_info.isCheckable() and (w.k_info.width(), w.k_info.height()) == (36, 30)
       and _wk.isVisible() and _wx - _i == 8,
-      f"(i): 32x26, 8 px before the window buttons ({_i}, {_wx})")
+      f"(i): 36x30, 8 px before the window buttons ({_i}, {_wx})")
 _was = w.inst["info"]
 w.k_info.click()
 klopt(w.inst["info"] != _was and w.info.isVisible() == w.inst["info"] and w.k_info.isChecked() == w.inst["info"],

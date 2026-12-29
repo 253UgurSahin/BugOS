@@ -40,6 +40,7 @@ import bugos_ui  # noqa: E402
 from bugos_base import visible_name  # noqa: E402
 from bugos_files_links import silent_text, waiting_text  # noqa: E402
 from bugos_reader import PATIENCE, Reader  # noqa: E402
+from bugos_recent import remember_file  # noqa: E402
 from bugos_ui import (CONFIG, K, TITLE_BAR, Banner, Knop, TitleBar, TitleLabel, for_once, label, lijn_icoon,  # noqa: E402
                       maak_app, platte_tip, ronde_knop, schuifbaar, size_text, start, t, uitvoeren, vraag_ja)
 from bugos_titlebar import text_width  # noqa: E402
@@ -764,9 +765,9 @@ class Fotos(QWidget):
         buttons.setContentsMargins(0, 0, 18, 0)
         buttons.setSpacing(8)
         around.addLayout(buttons)
-        achter = Knop(t("Als achtergrond instellen", "Set as background"), "rand")
+        achter = Knop(t("Als achtergrond instellen", "Set as background"), "rand", "lijn:foto")
         achter.clicked.connect(self.als_achtergrond)
-        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand")
+        toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand", "lijn:map_open")
         toon.clicked.connect(self.toon_in_bestanden)
         for k in (achter, toon):
             buttons.addWidget(k)
@@ -884,6 +885,7 @@ class Fotos(QWidget):
         self.lijst = lijst
         self._vul_strook()
         self.toon(foto)
+        remember_file(foto, "bugos-fotos")
         return True
 
     # --------------------------------------------------------------------------------- a drive that can stop answering
@@ -1431,9 +1433,9 @@ class Fotos(QWidget):
         lay.addWidget(self.crop_size)
         lay.addStretch(1)
         buttons.addStretch(1)
-        self.k_crop_cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        self.k_crop_cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.k_crop_cancel.clicked.connect(self.cancel_crop)
-        self.k_crop_replace = Knop(t("Origineel vervangen", "Replace original"), "gewoon")
+        self.k_crop_replace = Knop(t("Origineel vervangen", "Replace original"), "gewoon", "lijn:opslaan")
         self.k_crop_replace.clicked.connect(lambda: self.save_crop(True))
         self.k_crop_copy = Knop(t("Opslaan als kopie", "Save as copy"), "hoofd", "lijn:opslaan")
         self.k_crop_copy.clicked.connect(lambda: self.save_crop(False))
@@ -1585,7 +1587,7 @@ class Fotos(QWidget):
         lay.addWidget(label(t("Vergelijken", "Comparing"), "kop3", wrap=False))
         self.compare_names = label("", "klein", wrap=False)
         lay.addWidget(self.compare_names, 1)
-        klaar = Knop(t("Klaar", "Done"), "gewoon")
+        klaar = Knop(t("Klaar", "Done"), "gewoon", "lijn:vink")
         klaar.clicked.connect(self.end_compare)
         lay.addWidget(klaar)
         f.hide()

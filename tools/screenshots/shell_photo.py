@@ -55,6 +55,7 @@ ap.add_argument("--running", default="bugos-store.desktop",
 ap.add_argument("--open", default="", help="more open apps (not in front), as .desktop names, comma separated")
 ap.add_argument("--bar", default="", help="only photograph the taskbar, saved as bar-<BAR>-<theme>.png")
 ap.add_argument("--taskbar", default="{}", help="the taskbar choices (JSON, as ~/.config/bugos/taakbalkstijl)")
+ap.add_argument("--menus", action="store_true", help="only the menus of a right click, saved as menu-<NAME>-<theme>.png")
 ap.add_argument("--true-black", action="store_true", help="the true black (OLED) palette, with --bar and dark")
 args = ap.parse_args()
 DARK = args.theme == "dark"
@@ -272,6 +273,9 @@ class Command(QObject):
 class Shell(QObject):
     """Stand-in for 'schil': no layer-shell here, so the windows stay where we put them."""
     startmenu = Signal()
+    quickMenuKey = Signal()
+    notificationsKey = Signal()
+    taskKey = Signal(int)
     snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
     closeKey = Signal()  # noqa: N815
     bureaublad = Signal(bool)
@@ -579,6 +583,45 @@ def bar_photo() -> None:
 
 if args.bar:
     bar_photo()
+    shiboken6.delete(engine)
+    sys.exit(0)
+
+
+def menu_photos() -> None:
+    """The menus of a right click: the desktop (folded, and with a part open) and an app on the taskbar: --menus."""
+    from PySide6.QtCore import QMetaObject as _M  # noqa: PLC0415
+    args.out.mkdir(parents=True, exist_ok=True)
+    wait(1500)
+    root.setProperty("gegevens", {**root.property("gegevens").toVariant(), "jump": {"bugos-files.desktop": [
+        {"naam": "Holiday budget.ods", "pad": "/x/a.ods", "icoon": "x-office-spreadsheet"},
+        {"naam": "Letter.odt", "pad": "/x/b.odt", "icoon": "x-office-document"}]}})
+    menu = window("losMenu")
+
+    def save(name: str) -> None:
+        wait(400)
+        grab(menu).save(str(args.out / f"menu-{name}-{args.theme}.png"))
+
+    for name, path in (("desktop", ""), ("file", "/x/Letter.odt")):
+        _M.invokeMethod(root, "bureaubladMenu", Q_ARG("QVariant", None), Q_ARG("QVariant", 300), Q_ARG("QVariant", 200), Q_ARG("QVariant", path))
+        save(name)
+    _M.invokeMethod(root, "bureaubladMenu", Q_ARG("QVariant", None), Q_ARG("QVariant", 300), Q_ARG("QVariant", 200), Q_ARG("QVariant", ""))
+    _M.invokeMethod(menu, "kies", Q_ARG("QVariant", 0))
+    save("view")
+    panel = window("paneel")   # (keep it: without a name Python lets go of what is in it)
+    tasks = panel.contentItem()
+
+    def walk(item):
+        yield item
+        for child in item.childItems():
+            yield from walk(child)
+    list_ = next(i for i in walk(tasks) if i.property("knopMaat") is not None and i.property("taskCount") is not None)
+    button = next(i for i in list_.childItems() if i.property("gap") is not None)
+    _M.invokeMethod(list_, "openMenu", Q_ARG("QVariant", button))
+    save("app")
+
+
+if args.menus:
+    menu_photos()
     shiboken6.delete(engine)
     sys.exit(0)
 

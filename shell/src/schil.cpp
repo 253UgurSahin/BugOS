@@ -59,6 +59,11 @@ const QStringList STARTMENU_ACTIE{QStringLiteral("plasmashell"), QStringLiteral(
 // component (its signal arrives on the same path as the Start menu's).
 const QStringList SNELLE_LIJST_ACTIE{QStringLiteral("plasmashell"), QStringLiteral("bugos quick link menu"),
                                      QStringLiteral("plasmashell"), QStringLiteral("Quick Link Menu")};
+// Win+A (the quick menu), Win+N (the notifications) and Win+1 to Win+9 (the apps on the taskbar, with Plasma's own names for
+// them, so keys that you chose in the classic session stay).
+const QString QUICK_MENU = QStringLiteral("bugos quick menu"), NOTIFICATIONS = QStringLiteral("bugos notifications");
+const QString TASK_ENTRY = QStringLiteral("activate task manager entry ");
+constexpr int TASK_KEYS = 9;
 // KWin's own action to close the window with the keyboard: Alt+F4, or the keys you chose for it.
 const QStringList CLOSE_ACTION{QStringLiteral("kwin"), QStringLiteral("Window Close")};
 // kglobalaccel: SetShortcutFlag (kglobalaccel_interface): SetPresent = 2, NoAutoloading = 4, IsDefault = 8
@@ -115,6 +120,13 @@ void Schil::sneltoetsenAanmelden()
         meld(STARTMENU_ACTIE, {Sneltoets{{int(Qt::Key_Meta), 0, 0, 0}},
                                Sneltoets{{(Qt::ALT | Qt::Key_F1).toCombined(), 0, 0, 0}}});
         meld(SNELLE_LIJST_ACTIE, {Sneltoets{{(Qt::META | Qt::Key_X).toCombined(), 0, 0, 0}}});
+        const auto own = [&](const QString &action, const QString &name, Qt::Key key) {
+            meld({STARTMENU_ACTIE.at(0), action, STARTMENU_ACTIE.at(2), name}, {Sneltoets{{(Qt::META | key).toCombined(), 0, 0, 0}}});
+        };
+        own(QUICK_MENU, QStringLiteral("Quick Menu"), Qt::Key_A);
+        own(NOTIFICATIONS, QStringLiteral("Notifications"), Qt::Key_N);
+        for (int i = 1; i <= TASK_KEYS; ++i)
+            own(TASK_ENTRY + QString::number(i), QStringLiteral("Activate Task Manager Entry %1").arg(i), Qt::Key(Qt::Key_0 + i));
     };
     auto *wachter = new QDBusServiceWatcher(KGLOBALACCEL, bus, QDBusServiceWatcher::WatchForRegistration, this);
     connect(wachter, &QDBusServiceWatcher::serviceRegistered, this, aanmelden);
@@ -129,6 +141,12 @@ void Schil::sneltoetsIngedrukt(const QString &onderdeel, const QString &actie, q
         Q_EMIT startmenu();
     else if (onderdeel == SNELLE_LIJST_ACTIE.at(0) && actie == SNELLE_LIJST_ACTIE.at(1))
         Q_EMIT snelleLijst();
+    else if (onderdeel == STARTMENU_ACTIE.at(0) && actie == QUICK_MENU)
+        Q_EMIT quickMenuKey();
+    else if (onderdeel == STARTMENU_ACTIE.at(0) && actie == NOTIFICATIONS)
+        Q_EMIT notificationsKey();
+    else if (onderdeel == STARTMENU_ACTIE.at(0) && actie.startsWith(TASK_ENTRY))
+        Q_EMIT taskKey(actie.mid(TASK_ENTRY.size()).toInt());
     else if (onderdeel == CLOSE_ACTION.at(0) && actie == CLOSE_ACTION.at(1)) {
         // KWin closes an app or a menu itself, but does nothing when the desktop or the taskbar has the keyboard.
         const QWindow *window = QGuiApplication::focusWindow();

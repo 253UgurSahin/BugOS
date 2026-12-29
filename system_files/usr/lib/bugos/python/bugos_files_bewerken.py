@@ -23,8 +23,8 @@ from bugos_files_open import ask_way, chosen_way, keep_way
 from bugos_uitpakken import is_archief
 from bugos_files_pin import display_name, is_pinned, on_taskbar, pin_id, pin_to_start, taskbar_app_id, taskbar_command
 from bugos_files_acties import (  # noqa: I001
-    SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, is_program, naar_prullenbak,
-    moved_text, name_error, open_places, op_losse_schijf, prullenbak_legen, terugzetten, vrije_naam, zelfde_schijf,
+    SKIP, JobRecord, Klus, Weggooien, achter_uitleg, drives_inside, give_new_name, is_program, make_folder,
+    make_text_file, moved_text, naar_prullenbak, name_error, open_places, op_losse_schijf, prullenbak_legen, terugzetten, zelfde_schijf,
 )
 from bugos_files_move import progress_text
 from bugos_files_drive import drive_title, is_drive_level
@@ -712,53 +712,20 @@ class Bewerken(WaitsForDrives):
         folder = folder or self.here
         if not self.in_folder or self.not_answering([folder]):
             return
-        naam = self.vraag_tekst(t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
-                                t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
-        if not naam:
-            return
-        if "/" in naam or naam in (".", ".."):   # '.' maakte een map naast deze, '..' een verborgen map (U509)
-            self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
-                                "A name cannot contain / or be only dots."), "fout")
-            return
-        doel = vrije_naam(folder / naam)
-        try:
-            doel.mkdir()
-            self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
-            self.choose_soon(doel)
-        except OSError as e:
-            reden = self.naam_fout(e)
-            self.melding.toon(t(f"De map maken lukte niet: {reden}.", f"Could not make the folder: {reden}."), "fout")
+        self._made(*make_folder(folder, self.vraag_tekst))
+
+    def _made(self, made: Path | None, error: str) -> None:
+        if made is not None:
+            self.last_job, self.laatst_weg = JobRecord(False, made=made), []
+            self.choose_soon(made)
+        elif error:
+            self.melding.toon(error, "fout")
 
     def nieuw_tekstbestand(self, folder: Path | None = None) -> None:
-        """Een leeg tekstbestand, zoals Nieuw > Tekstdocument in Windows (C-02). Eerst de naam, met 'Nieuw
-        tekstbestand' al gekozen (zonder .txt), zodat je meteen een eigen naam typt; Annuleren maakt niets. Typ je
-        geen soort, dan komt er .txt achter (de tegel laat .txt niet zien). Bestaat de naam al, dan '(2)' erachter:
-        nooit een bestaand bestand leegmaken."""
         folder = folder or self.here
         if not self.in_folder or self.not_answering([folder]):
             return
-        standaard = t("Nieuw tekstbestand", "New text file")
-        naam = self.vraag_tekst(t("Nieuw tekstbestand", "New text file"), t("Naam van het bestand:", "File name:"),
-                                f"{standaard}.txt", ok=t("Maken", "Make"), kies_tot=len(standaard))
-        if not naam:
-            return
-        if "/" in naam or naam.strip(".") == "":
-            self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
-                                "A name cannot contain / or be only dots."), "fout")
-            return
-        if not Path(naam).suffix:
-            naam += ".txt"
-        doel = vrije_naam(folder / naam)
-        try:
-            # 'x': alleen maken als hij er nog niet is (ook als er intussen iets met die naam kwam).
-            with open(doel, "x", encoding="utf-8"):
-                pass
-            self.last_job, self.laatst_weg = JobRecord(False, made=doel), []
-            self.choose_soon(doel)
-        except OSError as e:
-            reden = self.naam_fout(e)
-            self.melding.toon(t(f"Het bestand maken lukte niet: {reden}.", f"Could not make the file: {reden}."),
-                              "fout")
+        self._made(*make_text_file(folder, self.vraag_tekst))
 
     def weggooien(self) -> None:
         if not self.in_folder or self.not_answering(self.gekozen(), itself=True):

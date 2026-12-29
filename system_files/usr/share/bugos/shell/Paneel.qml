@@ -159,6 +159,7 @@ LaagVenster {
     // (a test) there is none.
     readonly property var activeWindow: takenlijst.item ? takenlijst.item.activeWindow : null
     function hasWindow(info) { return takenlijst.item ? takenlijst.item.hasWindow(info) : false }
+    function useTask(i) { if (takenlijst.item) takenlijst.item.useTask(i) }
     function closeWindow(info) { return takenlijst.item ? takenlijst.item.closeWindow(info) : false }
 
     // The keyboard stays with the window you are typing in, whatever you click on the bar (Schil::laag). Only a click on
@@ -531,6 +532,12 @@ LaagVenster {
                                                                                          -1, regels, terug))
                         item.vastzetten.connect((url, aan) => paneel.r.zetVast(url, aan))
                         item.startIds = Qt.binding(() => paneel.r.startIds)
+                        item.jump = id => paneel.r.jumpList(id)
+                        item.jumpWanted.connect(() => paneel.r.freshenJump())
+                        item.appAction.connect((id, action) => paneel.r.appAction(id, action))
+                        item.endTask.connect(pids => paneel.r.startData(["--end-task"].concat(pids.map(String)), "end-task"))
+                        item.entries = Qt.binding(() => paneel.r.taskEntries)
+                        item.badgeText = Qt.binding(() => paneel.r.o.accentTekst)
                         item.pinToStart.connect((id, pin) => paneel.r.pinToStart(id, pin))
                         item.reordered.connect(order => paneel.r.saveTaskbarOrder(order))
                         item.appUsed.connect(() => paneel.r.sluitAlles())
@@ -803,7 +810,7 @@ LaagVenster {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(height, teller.implicitWidth + 10); height: Math.round(18 * paneel.r.schaal); radius: height / 2
                             color: paneel.r.o.accent
-                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; textFormat: Text.PlainText; color: paneel.r.o.accentTekst; font.pixelSize: Math.round(10 * paneel.r.schaal); font.bold: true }
+                            Text { id: teller; anchors.centerIn: parent; text: klok.nieuw > 9 ? "9+" : klok.nieuw; textFormat: Text.PlainText; color: paneel.r.o.accentTekst; font.pixelSize: Math.round(12 * paneel.r.schaal); font.bold: true }
                         }
                         // Do not disturb: the struck-through bell, in grey.
                         Image {

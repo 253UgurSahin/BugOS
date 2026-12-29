@@ -1070,6 +1070,71 @@ klopt(_said89 == {
     "itself": ("Could not move", "'Map' cannot go inside itself."),
     "no folder": ("Could not move", "The folder 'No such map' does not exist (any more).")},
       f"B089: dropping on the desktop: what did not work, in plain words ({_said89})")
+# Undo on the desktop: what the last thing was, comes back from the shell as JSON.
+_ud = TMP / "undo"
+(_ud / "Map").mkdir(parents=True)
+(_ud / "a.txt").write_text("a")
+_en_undo = {**_py, "LC_ALL": "en_US.UTF-8", "LANGUAGE": "en"}
+_moved = json.loads(draai("--naar-map", "verplaats", str(_ud / "Map"), str(_ud / "a.txt"), env_extra=_en_undo) or "{}")
+klopt(_moved.get("move") is True and _moved.get("pairs") == [[str(_ud / "a.txt"), str(_ud / "Map" / "a.txt")]],
+      f"desktop: after a move the shell knows what went where ({_moved})")
+
+
+def _undo(**what) -> dict:
+    return json.loads(draai("--desktop-undo", json.dumps(what), env_extra=_en_undo) or "null")
+
+
+klopt(_undo(move=True, pairs=_moved["pairs"]) == {} and (_ud / "a.txt").read_text() == "a" and not (_ud / "Map" / "a.txt").exists(),
+      "desktop: Undo move puts it back")
+_copied = json.loads(draai("--naar-map", "kopieer", str(_ud / "Map"), str(_ud / "a.txt"), env_extra=_en_undo) or "{}")
+klopt(_undo(move=False, pairs=_copied["pairs"]) == {} and (_ud / "a.txt").exists() and not (_ud / "Map" / "a.txt").exists(),
+      "desktop: Undo copy takes the copy away and leaves the file")
+(_ud / "New").mkdir()
+klopt(_undo(made=str(_ud / "New")) == {} and not (_ud / "New").exists(), "desktop: Undo new removes the empty folder")
+_answer = _undo(made=str(_ud / "a.txt"))
+klopt(_answer == {"kop": "Could not undo", "tekst": "'a.txt' is not empty, so it stays."} and (_ud / "a.txt").exists(),
+      f"desktop: Undo new never deletes something with work in it ({_answer})")
+_answer = _undo(deleted=[str(_ud / "never.txt")])
+klopt(_answer.get("kop") == "Could not undo" and _answer.get("tekst"), f"desktop: Undo delete of a file that is not in the trash says so ({_answer})")
+draai("--naar-prullenbak", str(_ud / "a.txt"), env_extra=_en_undo)
+klopt(not (_ud / "a.txt").exists() and _undo(deleted=[str(_ud / "a.txt")]) == {} and (_ud / "a.txt").read_text() == "a",
+      "desktop: Undo delete brings the file back from the trash")
+
+# End task on the taskbar: only programs of your own, and one that does not listen has to stop too.
+_stubborn = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(60)"],
+                             stdout=subprocess.PIPE)
+_stubborn.stdout.readline()
+_reaped: list[int] = []
+_reaper = __import__("threading").Thread(target=lambda: _reaped.append(_stubborn.wait()))
+_reaper.start()
+draai("--end-task", str(_stubborn.pid), "1", env_extra=_py)
+_reaper.join(5)
+klopt(_reaped == [-9], f"taskbar: End task also stops a program that does not listen ({_reaped})")
+
+# The menu of an app on the taskbar: the files you last opened in that app.
+_jump_home = TMP / "jump"
+(_jump_home / "share").mkdir(parents=True)
+for _n in ("one.txt", "two.txt"):
+    (_jump_home / _n).write_text("x")
+_write = """import sys, bugos_recent as r
+from pathlib import Path
+print([r.write_recent(p, a) for p, a in zip(sys.argv[1::2], sys.argv[2::2])], oct(r.recent_list().stat().st_mode & 0o777))"""
+_out = subprocess.run([sys.executable, "-c", _write, str(_jump_home / "one.txt"), "own", str(_jump_home / "two.txt"), "own",
+                       str(_jump_home / "one.txt"), "other"], capture_output=True, text=True, timeout=30,
+                      env=dict(os.environ, **_py, XDG_DATA_HOME=str(_jump_home / "share")))
+klopt(_out.stdout.strip() == "[True, True, True] 0o600", f"recent files: the apps of BugOS write in the shared list ({_out.stdout}{_out.stderr[-300:]})")
+sys.path.insert(0, _py["PYTHONPATH"])
+_loader = __import__("importlib.machinery", fromlist=["x"]).SourceFileLoader("start_data_jump", str(SCRIPT))
+_sd = __import__("importlib.util", fromlist=["x"]).module_from_spec(
+    __import__("importlib.util", fromlist=["x"]).spec_from_loader("start_data_jump", _loader))
+_loader.exec_module(_sd)
+_apps = [{"id": "own.desktop", "naam": "Own"}, {"id": "org.x.Other.desktop", "naam": "Something"}, {"id": "third.desktop", "naam": "Third"}]
+_items = {str(_jump_home / "one.txt"): ("2026-01-02", 1, {"own", "other"}), str(_jump_home / "two.txt"): ("2026-01-03", 1, {"own"}),
+          str(_jump_home / "gone.txt"): ("2026-01-04", 1, {"own"})}
+_lists = {k: [r["naam"] for r in v] for k, v in _sd.jump_lists(_items, _apps).items()}
+klopt(_lists == {"own.desktop": ["two.txt", "one.txt"], "org.x.Other.desktop": ["one.txt"]},
+      f"taskbar: each app has its own last files, the newest first, without the ones that are gone ({_lists})")
+
 # B205: a delete from the desktop, and a pin, that did not work (the drive takes no more bytes: a file may have 0 of them).
 _en = dict(_py, LC_ALL="en_US.UTF-8")
 
@@ -1085,10 +1150,12 @@ def _full_drive(*args):
 
 
 (_bb / "old.txt").write_text("x")
+_info205 = TMP / "data" / "Trash" / "info"
+_before205 = set(_info205.iterdir())   # (an undone copy went there)
 _code, uit = _full_drive("--naar-prullenbak", str(_bb / "foto.jpg"), str(_bb / "old.txt"))
 klopt(_code == 1 and uit.get("kop") == "Could not delete" and str(uit.get("tekst")).startswith("'foto.jpg' did not work: ")
       and uit["tekst"].endswith(". And 1 more.") and "Errno" not in uit["tekst"] and (_bb / "foto.jpg").exists()
-      and not list((TMP / "data" / "Trash" / "info").iterdir()),
+      and set(_info205.iterdir()) == _before205,
       f"B205: a delete from the desktop on a full drive says so; the files are still there, and nothing is left in the trash "
       f"({_code}, {uit})")
 uit = json.loads(draai("--naar-prullenbak", str(_bb / "old.txt"), str(_bb / "was-gone.txt"), env_extra=_en) or "[]")

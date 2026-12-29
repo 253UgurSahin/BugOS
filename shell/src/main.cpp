@@ -11,6 +11,8 @@
 
 #include "appstarts.h"
 #include "clipboard.h"
+#include "fileclipboard.h"
+#include "launcherentries.h"
 #include "desktopfiles.h"
 #include "gamepads.h"
 #include "instellingen.h"
@@ -245,6 +247,9 @@ int main(int argc, char *argv[])
     // Game controllers for the controller overlay (the Guide button); the QML turns it on with the setting.
     Gamepads gamepads;
     Clipboard clipboard;   // what you copied stays when the app that you copied from closes (Klipper in a Plasma session)
+    FileClipboard fileClipboard;   // Cut, Copy and Paste on the desktop
+    QObject::connect(&clipboard, &Clipboard::files, &fileClipboard, &FileClipboard::set);
+    LauncherEntries launcherEntries(QDBusConnection::sessionBus());   // unread messages and downloads on the taskbar
     ThemeIcons themeIcons;
     schil.zetInstellingen(&instellingen);   // setWallpaper bewaart de achtergrond zoals Instellingen
     if (!opties.isSet(geenDbus)) {
@@ -266,6 +271,7 @@ int main(int argc, char *argv[])
             std::fprintf(stderr, "bugos-shell: org.kde.plasmashell is al van een ander programma\n");
         osd.aanmelden();   // op dezelfde verbinding als org.kde.plasmashell (Schil)
         systeemvak.start();
+        launcherEntries.start();
         if (!appStarts.start())
             std::fprintf(stderr, "bugos-shell: no systemd user manager on the session bus: app starts are not seen\n");
     }
@@ -287,6 +293,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("schermkeuze"), &schermKeuze);
     engine.rootContext()->setContextProperty(QStringLiteral("appStarts"), &appStarts);
     engine.rootContext()->setContextProperty(QStringLiteral("gamepads"), &gamepads);
+    engine.rootContext()->setContextProperty(QStringLiteral("fileClipboard"), &fileClipboard);
+    engine.rootContext()->setContextProperty(QStringLiteral("launcherEntries"), &launcherEntries);
     engine.rootContext()->setContextProperty(QStringLiteral("themeIcons"), &themeIcons);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);

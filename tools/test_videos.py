@@ -343,8 +343,8 @@ def plek(w) -> tuple:
 _bar = v.titlebar
 _zp = plek(v.zoekveld)
 klopt(isinstance(_bar, bugos_titlebar.TitleBar) and plek(_bar) == (0, 0, v.width(), 39) and _bar.line
-      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 6, 28, 26) and _bar.title.text() == "Video's"
-      and v.zoekveld is _bar.search and _zp[2:] == (340, 26) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
+      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 4, 32, 30) and _bar.title.text() == "Video's"
+      and v.zoekveld is _bar.search and _zp[2:] == (340, 28) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
       and len(_bar.window_buttons.buttons()) == 3,
       f"title bar: the ≡ menu and the name on the left, the search field in the middle ({plek(_bar)}, {_zp})")
 klopt(not [w for w in v.findChildren(QWidget) if w.isVisible() and w.objectName() in ("bovenbalk", "appmenu",
@@ -433,14 +433,14 @@ midden = plaat.pixelColor(plaat.width() // 2, plaat.height() // 3)
 klopt(midden.lightness() > 20, f"en staat echt op het scherm (niet zwart: {midden.name()})")
 klopt(v.s_onder.isVisible() and v.s_boven.isVisible() and v.s_titel.text() == "Film" and v.s_map == "",
       "de knoppen liggen op het beeld, bovenin de naam (geen map: hij staat gewoon in Video's)")
-# Playing (design step 8): no bar around the video; the title bar lies over it, see-through: Back 28x26 at x=8, the
+# Playing (design step 8): no bar around the video; the title bar lies over it, see-through: Back 32x30 at x=8, the
 # name 6 px after it in white, minimize, maximize and close, and it goes and comes with the other controls.
 _sb = v.s_balk
 _kn = _sb.window_buttons.buttons()
 klopt(_sb.overlay and not _sb.auto_hide and not _sb.line and _sb.bar_colour() is None
-      and plek(_sb) == (0, 0, v.width(), 38) and plek(v.k_terug) == (8, 6, 28, 26) and v.k_terug is _sb.back_button
-      and plek(v.s_titel)[0] == 42 and v.s_titel.colour().name() == "#ffffff"
-      and len(_kn) == 3 and plek(_kn[-1])[0] + 32 == v.width() - 6 and all(k.overlay for k in _kn + [v.k_terug]),
+      and plek(_sb) == (0, 0, v.width(), 38) and plek(v.k_terug) == (8, 4, 32, 30) and v.k_terug is _sb.back_button
+      and plek(v.s_titel)[0] == 46 and v.s_titel.colour().name() == "#ffffff"
+      and len(_kn) == 3 and plek(_kn[-1])[0] + 44 == v.width() - 6 and all(k.overlay for k in _kn + [v.k_terug]),
       f"playing: the see-through title bar over the video, Back, the name, the window buttons ({plek(_sb)})")
 # A long name and folder ('name · folder' on one line) in a narrow window: cut off with '…' 12 px before the window
 # buttons, never under them.

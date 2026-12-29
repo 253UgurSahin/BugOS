@@ -48,9 +48,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (  # noqa: E402
     Q_ARG, Q_RETURN_ARG, Property, QAbstractItemModel, QCoreApplication, QEnum, QEvent, QMetaObject, QModelIndex,
-    QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
+    QMimeData, QObject, QPointF, QRect, QRectF, Qt, QUrl, Signal, Slot, qInstallMessageHandler,
 )
-from PySide6.QtGui import QAccessible, QColor, QGuiApplication, QMouseEvent  # noqa: E402
+from PySide6.QtGui import QAccessible, QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent, QGuiApplication, QMouseEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine, QQmlExpression, qmlRegisterType  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -96,7 +96,7 @@ class TasksModel(QAbstractItemModel):
              Qt.ItemDataRole.UserRole + 11: b"IsKeepAbove", Qt.ItemDataRole.UserRole + 12: b"Geometry",
              Qt.ItemDataRole.UserRole + 13: b"IsFullScreen", Qt.ItemDataRole.UserRole + 14: b"IsMaximized",
              Qt.ItemDataRole.UserRole + 15: b"SkipTaskbar", Qt.ItemDataRole.UserRole + 16: b"IsWindow",
-             Qt.ItemDataRole.UserRole + 17: b"IsDemandingAttention"}
+             Qt.ItemDataRole.UserRole + 17: b"IsDemandingAttention", Qt.ItemDataRole.UserRole + 18: b"AppPid"}
     launcherListChanged = Signal()
     last = None   # the model the QML made last (for the test)
     made: list = []   # every model the QML made, in order
@@ -482,6 +482,10 @@ class TasksModel(QAbstractItemModel):
     def requestNewInstance(self, index):  # noqa: N802
         self.calls.append(f"new:{self._name(index)}")
 
+    @Slot(QModelIndex, "QVariantList")
+    def requestOpenUrls(self, index, urls):  # noqa: N802
+        self.calls.append(f"open:{self._name(index)}:" + ",".join(QUrl(u).toString() for u in urls))
+
     def _is_group(self, index):
         item = self._item(index)
         return bool(item and item["children"] and index.internalId() == 0)
@@ -690,6 +694,9 @@ Window {{
     property var taskbarPins: []
     property var tooltips: []
     property var opened: []
+    property var actions: []
+    property var ended: []
+    property var known: ({{}})
     property alias list: taskList
     property alias preview: previewWin
     // The part of Shell.qml (root) that the window preview reads.
@@ -716,6 +723,9 @@ Window {{
         startIds: ["browser.desktop"]
         onMenuVraag: (rows, x, back) => {{ menus.push({{ rows: rows, back: back }}) }}
         onReordered: order => {{ reorders.push(order) }}
+        jump: id => known[id]
+        onAppAction: (id, action) => {{ actions.push(id + ":" + action) }}
+        onEndTask: pids => {{ ended.push(pids) }}
         onAppUsed: appUses++
         onAppOpened: launcher => {{ opened.push(launcher) }}
         onPinToStart: (id, pin) => {{ startPins.push(id + ":" + pin) }}
@@ -770,6 +780,12 @@ def wait(ms: int = 50) -> None:
 def prop(obj, name):
     v = obj.property(name)
     return v.toVariant() if hasattr(v, "toVariant") else v
+
+
+def walk(item):
+    yield item
+    for child in item.childItems():
+        yield from walk(child)
 
 
 def buttons():
@@ -966,6 +982,57 @@ QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 1), Q_ARG("QVariant", 
 check(prop(win, "startPins")[-1] == "browser.desktop:false" and model.calls[-1] == "close:browser",
       f"Unpin from Start and Close window ({prop(win, 'startPins')}, {model.calls[-1:]})")
 
+# The menu of an app: its last files, its own actions and End task. And what the app says about itself, on its button.
+win.setProperty("menus", [])
+win.setProperty("known", {"browser.desktop": {"recent": [{"naam": "a b.txt", "pad": "/home/x/a b#.txt", "icoon": "text-plain"}],
+                                              "acties": [{"id": "private", "naam": "New Private Window", "icoon": ""}]}})
+next(r for r in model.rows if r["display"] == "browser")["AppPid"] = 4321
+model.dataChanged.emit(model.index(0, 0), model.index(model.rowCount() - 1, 0))
+_browser = model.names().index("browser")
+click(_browser, Qt.MouseButton.RightButton)
+_rows = prop(win, "menus")[0]["rows"]
+check([k["tekst"] for k in _rows[0].get("kinderen", [])] == ["a b.txt"]
+      and [r["tekst"] for r in _rows if r.get("tekst")][1:3] == ["New Private Window", "New window"]
+      and _rows[-1].get("tekst") == "End task", f"the menu of an app: recent files, its own actions, End task last ({_rows})")
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 0), Q_ARG("QVariant", "actie"))
+QMetaObject.invokeMethod(win, "choose", Q_ARG("QVariant", 0), Q_ARG("QVariant", "end"))
+_expr = QQmlExpression(engine.rootContext(), win, "menus[0].back(menus[0].rows[0].kinderen[0])")
+_expr.evaluate()
+wait(50)
+check(prop(win, "actions") == ["browser.desktop:private"] and prop(win, "ended") == [[4321]],
+      f"an action goes to the app, End task to the program behind the window ({prop(win, 'actions')}, {prop(win, 'ended')})")
+check(model.calls[-1] == "open:browser:file:///home/x/a b%23.txt", f"a recent file opens in that app ({model.calls[-1]})")
+task_list.setProperty("entries", {"browser.desktop": {"count": 128, "progress": 0.5, "urgent": False}})
+wait(50)
+_button = buttons()[_browser]
+_badge, _bar = (next(i for i in walk(_button) if i.objectName() == n) for n in ("taskBadge", "taskProgress"))
+check(_badge.isVisible() and _bar.isVisible() and "128" in QQmlExpression(engine.contextForObject(_button), _button, "Accessible.description").evaluate()[0]
+      and _badge.mapToItem(_button, QPointF(_badge.width(), 0)).x() <= _button.width(),
+      "the number and the progress an app gives are on its button, inside it")
+task_list.setProperty("entries", {})
+wait(50)
+check(not _badge.isVisible() and not _bar.isVisible(), "and gone again when the app takes them back")
+_n = len(model.calls)
+QMetaObject.invokeMethod(task_list, "useTask", Q_ARG("QVariant", _browser))
+QMetaObject.invokeMethod(task_list, "useTask", Q_ARG("QVariant", 40))
+wait(50)
+check(len(model.calls) == _n + 1 and model.calls[-1].endswith(":browser"), f"Win+number is a click on that app ({model.calls[_n:]})")
+# Files dragged to an app: held there its window comes, dropped it opens them.
+_mime = QMimeData()
+_mime.setUrls([QUrl.fromLocalFile("/home/x/letter.txt")])
+_at = _button.mapToScene(QPointF(_button.width() / 2, _button.height() / 2))
+_n = len(model.calls)
+_args = (Qt.DropAction.CopyAction, _mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+QCoreApplication.sendEvent(win, QDragEnterEvent(_at.toPoint(), *_args))
+QCoreApplication.sendEvent(win, QDragMoveEvent(_at.toPoint(), *_args))
+wait(750)
+_held = model.calls[_n:]
+QCoreApplication.sendEvent(win, QDropEvent(_at, *_args))
+wait(50)
+check(len(_held) <= 1 and model.calls[-1] == "open:browser:file:///home/x/letter.txt",
+      f"files dropped on an app open in it ({_held}, {model.calls[_n:]})")
+win.setProperty("known", {})
+
 # KDE's task model writes the address of a pinned app as a web address: % # and ? in a name (a Windows program, "100% Orange
 # Juice") have a code there. Without it the button of "C# Tool" was an empty one, and "100%..." could not be unpinned (B202).
 win.setProperty("menus", [])
@@ -995,10 +1062,6 @@ def flush_deletes() -> None:
     app.processEvents()
 
 
-def walk(item):
-    yield item
-    for child in item.childItems():
-        yield from walk(child)
 
 
 def named(window, name):

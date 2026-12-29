@@ -37,6 +37,7 @@ from bugos_reader import PATIENCE, Reader  # noqa: E402
 from bugos_settings_onderdelen import in_own_thread  # noqa: E402
 from bugos_shell import als_dialoog  # noqa: E402
 from bugos_titlebar import DETAIL_LINE, TitleBar, TitleTabBar  # noqa: E402
+from bugos_recent import remember_file  # noqa: E402
 from bugos_ui import (CONFIG, K, Banner, DropDown, KeuzeKaart, Knop, Tree, button_text, for_once, label, lijn_icoon, maak_app,  # noqa: E402
                       name_clear_button, ronde_knop, size_text, start, t, uitvoeren, vraag_ja, vraag_tekst)
 from PySide6.QtCore import (QBuffer, QEvent, QFileSystemWatcher, QIODevice, QLocale, QMargins, QModelIndex,  # noqa: E402
@@ -741,9 +742,9 @@ class HandtekeningDialoog(QDialog):
         self.k_wis.clicked.connect(self.vlak.wis)
         knoppen.addWidget(self.k_wis)
         knoppen.addStretch(1)
-        nee = Knop(t("Annuleren", "Cancel"), "stil")
+        nee = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         nee.clicked.connect(self.reject)
-        self.k_ok = Knop(t("Gebruiken", "Use"), "hoofd")
+        self.k_ok = Knop(t("Gebruiken", "Use"), "hoofd", "lijn:vink")
         self.k_ok.clicked.connect(self.accept)
         self.k_ok.setEnabled(False)
         knoppen.addWidget(nee)
@@ -805,9 +806,9 @@ class OpslaanDialoog(QDialog):
         lay.addLayout(rij)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        nee = Knop(t("Annuleren", "Cancel"), "stil")
+        nee = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         nee.clicked.connect(self.reject)
-        ja = Knop(t("Verder", "Continue"), "hoofd")
+        ja = Knop(t("Verder", "Continue"), "hoofd", "lijn:rechts")
         ja.clicked.connect(self.accept)
         ja.setDefault(True)
         knoppen.addWidget(nee)
@@ -949,7 +950,7 @@ class FormKant(QFrame):
         self.hand = HandtekeningVak(blad.lezer)
         lay.addWidget(self.hand)
         lay.addSpacing(4)
-        self.k_opslaan = Knop(t("Opslaan als nieuwe PDF", "Save as a new PDF"), "hoofd")
+        self.k_opslaan = Knop(t("Opslaan als nieuwe PDF", "Save as a new PDF"), "hoofd", "lijn:opslaan")
         self.k_opslaan.setToolTip(t("Opslaan als een nieuwe PDF (Ctrl+S)", "Save as a new PDF (Ctrl+S)"))
         self.k_opslaan.clicked.connect(lambda: self.blad.lezer.bewaar_bewerkingen(self.blad))
         lay.addWidget(self.k_opslaan)
@@ -1168,7 +1169,7 @@ class Bewerkbalk(QFrame):
         self.k_ander.clicked.connect(lambda: self.lezer.teken_handtekening() and self.lezer.kies_gereedschap("signature",
                                                                                                               aan=True))
         lay.addWidget(self.k_ander)
-        self.k_stop = Knop(t("Stoppen", "Stop"), "stil")
+        self.k_stop = Knop(t("Stoppen", "Stop"), "stil", "lijn:stop")
         self.k_stop.clicked.connect(lambda: self.lezer.stop_bewerken(self.lezer.blad()))
         lay.addWidget(self.k_stop)   # saving is in the panel on the right (FormKant)
         for k in (*self.knoppen.values(), self.k_ander):
@@ -2361,7 +2362,7 @@ class PdfLezer(QWidget):
             QFrame#zijbalk {{ background: {K['zijbalk']}; border: none; border-right: 1px solid {K['rand']}; }}
             QTreeView#inhoud, QListWidget#paginas {{ background: transparent; border: none; }}
             QTreeView#inhoud::item {{ padding: 5px 2px; }}
-            QListWidget#paginas::item {{ border: 2px solid transparent; border-radius: 8px; color: {K['tekst3']}; font-size: 11px; }}
+            QListWidget#paginas::item {{ border: 2px solid transparent; border-radius: 8px; color: {K['tekst3']}; font-size: 12px; }}
             QListWidget#paginas[ring="true"]::item:focus {{ border-color: {K['accent']}; }}
             QListWidget#paginas::item:selected {{ background: transparent; color: {K['tekst']}; }}
             QListWidget#paginas::item:hover:!selected {{ background: transparent; color: {K['tekst']}; }}
@@ -2456,6 +2457,7 @@ class PdfLezer(QWidget):
         if not silent.drive_of(pad):   # (for those, see _look_outside)
             self.wachter.addPath(str(pad))
         self._begin_plek(blad)
+        remember_file(pad, "bugos-pdf")
         if front:
             blad.beeld.setFocus()
         return True
@@ -2954,7 +2956,7 @@ class PdfLezer(QWidget):
         knoppen = QHBoxLayout()
         toon = Knop(t("Tonen in Bestanden", "Show in Files"), "rand", "lijn:map")
         toon.clicked.connect(self.toon_in_bestanden)
-        sluit = Knop(t("Sluiten", "Close"), "hoofd")
+        sluit = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         sluit.clicked.connect(d.accept)
         knoppen.addWidget(toon)
         knoppen.addStretch(1)

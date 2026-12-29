@@ -20,6 +20,7 @@ Gebruik:  bugos-files [map of bestand]
           bugos-files --kies <pad>...     (de map van het eerste pad, met deze dingen gekozen: 'Toon in map')
           bugos-files --eigenschappen <pad>  (hetzelfde, en meteen Eigenschappen)
           bugos-files --rename <path>     (only the question for another name: F2 and Rename on the desktop)
+          bugos-files --new-folder <folder>, --new-text <folder>, --open-with <path>   (the same, for the desktop's menu)
           bugos-files --dbus              (de dienst org.freedesktop.FileManager1; D-Bus start die zelf)
           bugos-files 'C:\\Users'          (a Windows path, %APPDATA% or shell:downloads: bugos_files_windows_paths)
 """
@@ -50,7 +51,7 @@ from bugos_files_plekken import (  # noqa: E402,F401
     vrije_ruimte, xdg_map, zit_in,
 )
 from bugos_files_acties import (  # noqa: E402,F401
-    Klus, give_new_name, kopieer_een, lees_herkomst, naar_prullenbak, prullenbak, prullenbak_inhoud, prullenbak_legen,
+    Klus, give_new_name, kopieer_een, lees_herkomst, make_folder, make_text_file, naar_prullenbak, prullenbak, prullenbak_inhoud, prullenbak_legen,
     ruim_op, terugzetten, vrije_naam, zelfde_schijf,
 )
 from bugos_files_tegels import (  # noqa: E402,F401
@@ -109,6 +110,15 @@ def rename_one(pad: str) -> int:
     return 0
 
 
+def make_one(maker, folder: str) -> int:
+    """New folder and New text file on the desktop. Says how it went like rename_one."""
+    made, error = maker(Path(folder), lambda *a, **k: vraag_tekst(None, *a, **k))
+    print(json.dumps({"nieuw": [str(made)] if made else [],
+                      **({"kop": t("Maken lukte niet", "Could not make it"), "tekst": visible_name(error)} if error else {})}),
+          flush=True)
+    return 0
+
+
 def main() -> int:
     # Het startbewijs waarmee dit venster startte (XDG_ACTIVATION_TOKEN, van het startmenu of van de dienst voor
     # 'Toon in map'): Qt gebruikt het zelf als het venster verschijnt; we onthouden het alleen (luister_venster).
@@ -116,6 +126,12 @@ def main() -> int:
     app = maak_app("bugos-files", "bugos-files", sys.argv)
     if sys.argv[1:2] == ["--rename"] and len(sys.argv) == 3:
         return rename_one(sys.argv[2])
+    if len(sys.argv) == 3 and (maker := {"--new-folder": make_folder, "--new-text": make_text_file}.get(sys.argv[1])):
+        return make_one(maker, sys.argv[2])
+    if sys.argv[1:2] == ["--open-with"] and len(sys.argv) == 3:
+        import bugos_open_with
+        bugos_open_with.choose(None, Path(sys.argv[2]))
+        return 0
     app.aboutToQuit.connect(laat_klembord_los)
     opdracht = lees_opdracht(sys.argv[1:])
     if opdracht is not None:

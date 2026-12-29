@@ -569,6 +569,10 @@ if [ -x "$NEP" ]; then
         "Win+X: the shell registers the quick link menu with kglobalaccel"
     klopt "grep -q \"aanroep setShortcutKeys plasmashell|bugos quick link menu.*\[268435544,0,0,0\] 2\$\" \"\$S/nep\"" \
         "Win+X: with Meta+X (active: SetPresent)"
+    for row in "bugos quick menu:268435521:Win+A" "bugos notifications:268435534:Win+N" "activate task manager entry 1:268435505:Win+1" "activate task manager entry 9:268435513:Win+9"; do
+        IFS=: read -r action code keys <<<"$row"
+        klopt "grep -q \"aanroep setShortcutKeys plasmashell|$action|.*\[$code,0,0,0\] 2\$\" \"\$S/nep\"" "$keys: the shell registers it (active: SetPresent)"
+    done
     ingedrukt="$(sed -n "s/^ingedrukt //p" "$S/nep")"
     na="$(awk -v t="$ingedrukt" "\$1 > t { n++ } END { print n + 0 }" "$S/gegevens" 2>/dev/null)"
     klopt "[ -n \"\$ingedrukt\" ] && [ \"\$na\" -ge 1 ]" "Windows-toets: ingedrukt, dan gaat het startmenu open (het vraagt zijn gegevens: $na keer)"
@@ -663,6 +667,16 @@ if [ -x "$AT" ]; then
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 else
     echo "(no appstarts-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
+fi
+
+# The number and the progress that an app shows on its button of the taskbar (shell/test/launcherentries_test.cpp).
+LT="$(dirname "$BIN")/launcherentries-test"
+if [ -x "$LT" ]; then
+    echo "--- numbers and progress of apps on the taskbar (launcherentries-test)"
+    dbus-run-session -- "$LT" 2>&1 | grep -v "fd limit\|XDG_RUNTIME_DIR"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+else
+    echo "(no launcherentries-test next to bugos-shell: build with cmake -DBUGOS_TESTS=ON)"
 fi
 
 # Settings from kdeglobals (shell/test/kdeglobaal_test.cpp): one click to open on the desktop and the length of the

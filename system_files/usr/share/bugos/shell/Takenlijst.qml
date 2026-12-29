@@ -3,8 +3,14 @@
 // bugos-shell mag die lijst lezen (X-KDE-Wayland-Interfaces in bugos-shell.desktop). Paneel.qml laadt dit bestand met
 // een Loader: is de module er niet (een test), dan blijft de takenlijst gewoon leeg.
 //
-// Rechtermuisknop op een app: Nieuw venster, Vastmaken aan / Losmaken van taakbalk, Vastmaken aan / Losmaken van Start,
-// Venster sluiten. Het menu zelf tekent de schil (menuVraag); vastzetten bewaart de schil in ~/.config/bugos/taakbalk.
+// Right click on an app (like the jump lists of Windows): the files you last opened in it, its own actions (New private
+// window), New window, Pin to taskbar and Start, Close window and End task. The shell draws the menu (menuVraag) and keeps
+// the pinned apps in ~/.config/bugos/taakbalk.
+//
+// Drag files to an app: held for a moment its window comes to the front, dropped it opens them.
+//
+// The app's own number (unread messages) is a badge on its icon, and how far a download is a bar under it: 'entries'
+// (shell/src/launcherentries.h).
 //
 // Drag to reorder (like Windows 11): press an app and move the mouse a little (dragThreshold); the button follows the
 // mouse and the others slide aside to show where it lands. On release the model moves the task (TasksModel.move, in
@@ -72,6 +78,12 @@ Row {
     property var dodgeRects: []              // the bar's pieces in screen coordinates
     readonly property bool nederlands: Qt.locale().name.indexOf("nl") === 0
     function tr(nl, en) { return nederlands ? nl : en }
+    property var entries: ({})               // desktop id -> { count, progress, urgent }
+    property color badgeText: "white"
+    property var jump: null                  // function(desktop id): { recent: [{ naam, pad, icoon }], acties: [{ id, naam, icoon }] }
+    signal jumpWanted()                      // the mouse is on an app: its menu can come
+    signal appAction(string desktopId, string action)
+    signal endTask(var pids)
     signal menuVraag(var regels, real x, var terug)
     signal vastzetten(string url, bool aan)
     signal pinToStart(string desktopId, bool pin)
@@ -531,7 +543,14 @@ Row {
             readonly property bool isActive: !!model.IsActive
             // A window of this app wants to come forward (a chat message, a link that opened in the browser behind): KWin
             // says so until it is in front. Like Windows: a red plate and the pill in the accent.
-            readonly property bool attention: model.IsDemandingAttention === true && !isActive
+            readonly property bool attention: (model.IsDemandingAttention === true || entry.urgent === true) && !isActive
+            // What the app says about itself: a number and how far it is.
+            readonly property var entry: {
+                const url = lijst.launcherNaam(model.LauncherUrlWithoutIcon)
+                return url.indexOf("applications:") === 0 ? lijst.entries[url.substring(13)] || {} : {}
+            }
+            readonly property int count: entry.count || 0
+            readonly property real progress: typeof entry.progress === "number" ? entry.progress : -1
             onIsActiveChanged: if (isActive) lijst.lastActive = knop
             Component.onCompleted: if (isActive) lijst.lastActive = knop
             // With names: an open app gets its title next to the icon (a pinned app that is not open stays an icon).
@@ -561,7 +580,8 @@ Row {
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             Accessible.name: spokenName
             Accessible.role: Accessible.Button
-            Accessible.description: attention ? lijst.tr("Vraagt aandacht", "Needs attention") : ""
+            Accessible.description: [attention ? lijst.tr("Vraagt aandacht", "Needs attention") : "", count > 0 ? count : "",
+                                     progress >= 0 ? Math.round(100 * progress) + " %" : ""].filter(x => x !== "").join(", ")
             Accessible.onPressAction: lijst.useButton(knop, false, true)
             // The keyboard, like PaneelKnop: Tab, Enter or Space (a left click), the Menu key or Shift+F10 (the menu).
             activeFocusOnTab: visible
@@ -647,6 +667,25 @@ Row {
                 lijst.useButton(knop, mouse.button === Qt.MiddleButton, false)
             }
 
+            DropArea {
+                id: drop
+                objectName: "taskDrop"
+                anchors.fill: parent
+                onEntered: drag => {
+                    drag.accept(drag.hasUrls ? Qt.CopyAction : Qt.IgnoreAction)
+                    raiseSoon.restart()
+                }
+                onExited: raiseSoon.stop()
+                onDropped: event => {
+                    raiseSoon.stop()
+                    if (!event.hasUrls)
+                        return
+                    event.accept(Qt.CopyAction)   // (the other program has nothing to delete)
+                    taken.requestOpenUrls(taken.makeModelIndex(knop.index), event.urls)
+                }
+                Timer { id: raiseSoon; interval: 600; onTriggered: lijst.raiseApp(knop) }
+            }
+
             Rectangle {
                 objectName: "taskPlate"
                 anchors.fill: parent
@@ -654,7 +693,7 @@ Row {
                 color: knop.dragging ? lijst.zweefKleur
                      : knop.attention && !knop.pressed ? lijst.attentionPlate
                      : knop.pressed || (knop.model.IsActive && !knop.model.IsLauncher) ? lijst.actiefVlak
-                     : knop.containsMouse ? lijst.zweefKleur : "transparent"
+                     : knop.containsMouse || drop.containsDrag ? lijst.zweefKleur : "transparent"
                 // Keyboard focus: the 2 px ring of PaneelKnop.
                 border.width: knop.activeFocus ? 2 : 0
                 border.color: lijst.focusKleur
@@ -680,6 +719,37 @@ Row {
                     scale: knop.pressed && !knop.dragging && lijst.dragIndex < 0 ? 0.86 : 1
                     Behavior on scale { NumberAnimation { duration: Math.round(120 * (typeof kdeGlobaal !== "undefined" ? kdeGlobaal.animatieFactor : 1)); easing.type: Easing.OutCubic } }
                 }
+                Rectangle {
+                    objectName: "taskBadge"
+                    visible: knop.count > 0
+                    x: Math.min(appIcon.x + appIcon.width - 9, knop.iconArea - iconSlot.x - width - 1)
+                    y: appIcon.y - 5
+                    height: 17
+                    width: Math.max(height, badgeNumber.implicitWidth + 8)
+                    radius: height / 2
+                    color: lijst.actiefKleur
+                    Text {
+                        id: badgeNumber
+                        anchors.centerIn: parent
+                        text: knop.count > 99 ? "99+" : knop.count
+                        textFormat: Text.PlainText
+                        color: lijst.badgeText
+                        font { pixelSize: 12; bold: true }
+                    }
+                }
+            }
+            Rectangle {   // how far a download or a copy is
+                objectName: "taskProgress"
+                visible: knop.progress >= 0
+                x: iconSlot.x; y: iconSlot.y + iconSlot.height + 4
+                width: iconSlot.width; height: 4
+                radius: 2
+                color: Qt.rgba(lijst.openKleur.r, lijst.openKleur.g, lijst.openKleur.b, 0.4)
+                Rectangle {
+                    width: Math.max(4, parent.width * Math.max(0, knop.progress)); height: parent.height
+                    radius: 2
+                    color: lijst.actiefKleur
+                }
             }
             Text {
                 id: nameText
@@ -700,7 +770,7 @@ Row {
             Rectangle {
                 readonly property bool pill: knop.isActive || knop.attention
                 objectName: "taskIndicator"
-                visible: !knop.model.IsLauncher
+                visible: !knop.model.IsLauncher && knop.progress < 0
                 x: iconSlot.x + Math.round((iconSlot.width - width) / 2)
                 y: iconSlot.y + iconSlot.height + 4
                 width: pill ? 16 : 5
@@ -895,6 +965,7 @@ Row {
             previewRequest(null, x, button)
             return
         }
+        jumpWanted()
         if (dragIndex >= 0 || button.pressed)
             return
         const preview = previewFor(button)
@@ -1051,16 +1122,43 @@ Row {
         })
     }
 
+    // The processes of an app's windows.
+    function pidsOf(knop) {
+        const pids = []
+        const add = pid => { if (pid > 1 && pids.indexOf(pid) < 0) pids.push(pid) }
+        if (!hasTask(knop))
+            return pids
+        if (windowsOf(knop).every(w => w.child < 0))
+            add(Number(knop.model.AppPid || 0))
+        else   // (windowsOf has just put the windows of this button in groupWindows)
+            for (let i = 0; i < groupWindows.items.count; i++)
+                add(Number(groupWindows.items.get(i).model.AppPid || 0))
+        return pids
+    }
+
+    // Win+1 to Win+9: the app in this place, as a click on it.
+    function useTask(i) {
+        const b = i >= 0 && i < taskCount ? knoppen.itemAt(i) : null
+        if (b)
+            useButton(b, false, true)
+    }
+
     function openMenu(knop) {
         const key = taskKey(knop)
         const url = key.url
         const vast = lijst.launchers.indexOf(url) >= 0
         const desktopId = url.indexOf("applications:") === 0 ? url.substring(13) : ""
         const onStart = desktopId !== "" && lijst.startIds.indexOf(desktopId) >= 0
-        const regels = [{ tekst: appName(knop.model), kinderen: [] }]
-        regels[0].aan = false
+        const known = lijst.jump && desktopId !== "" ? lijst.jump(desktopId) || {} : {}
+        const regels = [{ tekst: appName(knop.model), aan: false }]
+        if ((known.recent || []).length > 0)
+            regels[0] = { tekst: appName(knop.model), kinderen: known.recent.map(f => ({ tekst: f.naam, icoon: f.icoon, pad: f.pad, doe: "file" })) }
         const acties = []
-        acties.push({ tekst: lijst.tr("Nieuw venster", "New window"), icoon: "window-new", doe: "nieuw" })
+        for (const a of known.acties || [])
+            acties.push({ tekst: a.naam, icoon: a.icoon || "go-next", actie: a.id, doe: "actie" })
+        acties.push(knop.model.IsLauncher ? { tekst: lijst.tr("Openen", "Open"), icoon: "window-new", doe: "nieuw" }
+                                          : { tekst: lijst.tr("Nieuw venster", "New window"), icoon: "window-new", doe: "nieuw" })
+        acties.push({ scheiding: true })
         if (url !== "")
             acties.push(vast ? { tekst: lijst.tr("Losmaken van taakbalk", "Unpin from taskbar"), icoon: "window-unpin", doe: "los" }
                              : { tekst: lijst.tr("Vastmaken aan taakbalk", "Pin to taskbar"), icoon: "window-pin", doe: "vast" })
@@ -1072,12 +1170,24 @@ Row {
             acties.push({ tekst: (knop.model.ChildCount || 0) > 1 ? lijst.tr("Alle vensters sluiten", "Close all windows")
                                                                 : lijst.tr("Venster sluiten", "Close window"),
                           icoon: "window-close", doe: "sluit" })
+            if (pidsOf(knop).length > 0)
+                acties.push({ tekst: lijst.tr("Taak beëindigen", "End task"), icoon: "process-stop", doe: "end" })
         }
         lijst.menuVraag(regels.concat([{ scheiding: true }]).concat(acties), knop.x, regel => {
             if (regel.doe === "nieuw") {
                 const b = lijst.buttonFor(key)
                 if (b)
                     taken.requestNewInstance(taken.makeModelIndex(b.index))
+            } else if (regel.doe === "file") {
+                const b = lijst.buttonFor(key)
+                if (b)   // in this app, also when it is not the one that opens this kind of file
+                    taken.requestOpenUrls(taken.makeModelIndex(b.index), ["file://" + regel.pad.split("/").map(encodeURIComponent).join("/")])
+            } else if (regel.doe === "actie") {
+                lijst.appAction(desktopId, regel.actie)
+            } else if (regel.doe === "end") {
+                const b = lijst.buttonFor(key)
+                if (b)
+                    lijst.endTask(lijst.pidsOf(b))
             } else if (regel.doe === "vast" || regel.doe === "los") {
                 lijst.vastzetten(url, regel.doe === "vast")
             } else if (regel.doe === "startVast" || regel.doe === "startLos") {

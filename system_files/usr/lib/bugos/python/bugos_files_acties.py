@@ -513,6 +513,53 @@ def give_new_name(oud: Path, ask) -> tuple[Path | None, str]:
     return doel, ""
 
 
+def _bad_name(name: str) -> str:
+    # '.' made a folder next to this one, '..' a hidden one (U509).
+    return t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
+             "A name cannot contain / or be only dots.") if "/" in name or name.strip(".") == "" else ""
+
+
+def make_folder(folder: Path, ask) -> tuple[Path | None, str]:
+    """New folder, in Files and on the desktop: ask for the name (ask: vraag_tekst) and make it. Returns its path, and what
+    went wrong in plain words; no path and no words: cancelled."""
+    name = ask(t("Nieuwe map", "New folder"), t("Naam van de map:", "Folder name:"),
+               t("Nieuwe map", "New folder"), ok=t("Maken", "Make"))
+    if not name:
+        return None, ""
+    if wrong := _bad_name(name):
+        return None, wrong
+    made = vrije_naam(folder / name)
+    try:
+        made.mkdir()
+    except OSError as e:
+        reason = name_error(e)
+        return None, t(f"De map maken lukte niet: {reason}.", f"Could not make the folder: {reason}.")
+    return made, ""
+
+
+def make_text_file(folder: Path, ask) -> tuple[Path | None, str]:
+    """An empty text file, like New > Text Document in Windows (C-02). First the name, with 'New text file' selected
+    (without .txt), so you type your own at once; Cancel makes nothing. A name without a kind gets .txt. Is there one
+    with that name, then '(2)' comes after it: a file that exists is never emptied."""
+    standard = t("Nieuw tekstbestand", "New text file")
+    name = ask(standard, t("Naam van het bestand:", "File name:"), f"{standard}.txt", ok=t("Maken", "Make"),
+               kies_tot=len(standard))
+    if not name:
+        return None, ""
+    if wrong := _bad_name(name):
+        return None, wrong
+    if not Path(name).suffix:
+        name += ".txt"
+    made = vrije_naam(folder / name)
+    try:
+        with open(made, "x", encoding="utf-8"):   # 'x': never over something that got this name just now
+            pass
+    except OSError as e:
+        reason = name_error(e)
+        return None, t(f"Het bestand maken lukte niet: {reason}.", f"Could not make the file: {reason}.")
+    return made, ""
+
+
 def with_counts(fout: str, gelukt: int, n_done: int, verplaats: bool) -> str:
     """Niet alleen de laatste fout: hoeveel er wel en niet mee zijn, zodat je weet wat er mist (U103)."""
     if not fout or n_done <= 1:

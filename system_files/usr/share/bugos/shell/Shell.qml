@@ -436,6 +436,8 @@ Houder {
                 root.leesInstellingen()
             else if (naam === "taakbalkstijl")
                 root.leesTaakbalkStijl()
+            else if (naam === "desktop-icons")
+                root.readDesktopIcons()
             else if (naam === "start-menu")
                 root.readStartMenu()
             else if (naam === "start-recent-apps")
@@ -499,6 +501,25 @@ Houder {
     function appWithId(desktopId) {
         return (gegevens.apps || []).find(a => a.id === desktopId && a.soort !== "instelling") || null
     }
+    // For the menu of an app on the taskbar (Takenlijst.qml): the files you last opened in it, and its own actions.
+    function jumpList(desktopId) {
+        const app = appWithId(desktopId)
+        return { recent: (gegevens.jump || {})[desktopId] || [], acties: app ? app.acties || [] : [] }
+    }
+    // Those files are read again when you point at the taskbar, not more often than once a minute.
+    property double jumpRead: 0
+    function freshenJump() {
+        if (Date.now() - jumpRead < 60000 || open !== "")
+            return
+        jumpRead = Date.now()
+        startData([], "gegevens")
+    }
+    function appAction(desktopId, action) {
+        const app = appWithId(desktopId)
+        if (app)
+            openData(["--actie", app.pad, action])
+    }
+    readonly property var taskEntries: typeof launcherEntries !== "undefined" ? launcherEntries.entries : ({})
     // In de gegevens van het startmenu: welke apps op de taakbalk staan (dan zegt het menu 'Losmaken van taakbalk').
     function metTaakbalk(g) {
         const kopie = Object.assign({}, g)
@@ -531,10 +552,17 @@ Houder {
             } else if (sleutel.startsWith("snel:")
                        && (root.snelZetBezig > 0 || Number(sleutel.slice(5)) !== root.snelZetKlaar))
                 return   // read before a change was done: it would show the state from before that change
-            if (sleutel.startsWith("desktop-delete:") && code !== 0)
-                root.startData(["--naar-prullenbak"].concat(JSON.parse(sleutel.slice(15))), "desktop-deleted")
-            if (sleutel === "desktop-deleted" && code !== 0) {
-                let answer = { kop: root.tr("Weggooien lukte niet", "Could not delete") }
+            if (sleutel.startsWith("desktop-delete:")) {
+                const paths = JSON.parse(sleutel.slice(15))
+                if (code !== 0)
+                    root.startData(["--naar-prullenbak"].concat(paths), "desktop-deleted")
+                root.desktopLast = { deleted: paths }
+            }
+            if (sleutel === "desktop-deleted" && code !== 0)
+                root.desktopLast = null
+            if ((sleutel === "desktop-deleted" || sleutel === "desktop-undone") && code !== 0) {
+                let answer = { kop: sleutel === "desktop-undone" ? root.tr("Ongedaan maken lukte niet", "Could not undo")
+                                                                 : root.tr("Weggooien lukte niet", "Could not delete") }
                 try {
                     answer = JSON.parse(uitvoer)
                 } catch (e) {
@@ -652,6 +680,7 @@ Houder {
     Component.onCompleted: {
         volgSchermen(schermenNu)
         leesInstellingen()
+        readDesktopIcons()
         startData([], "gegevens")
     }
 
@@ -811,24 +840,83 @@ Houder {
                                                                           : (asked.scherm ? asked.scherm.height : 800) - root.paneelRuimte)
         }
     }
-    // Rechtermuisknop op het bureaublad (pad leeg) of op een bestand erop.
-    signal hernoemPictogram(string pad)   // Rename in that menu: Bureaublad.qml does it
+    // Right click on the desktop (pad empty) or on a file on it. What needs the icons (their places, a new name) is done by
+    // Bureaublad.qml: it hears it from desktopDo.
+    signal hernoemPictogram(string pad)   // Rename in that menu
+    signal desktopDo(string what, real x, real y)   // "paste", "new-folder", "new-text", "undo", "sort:name" ... at x, y
+    readonly property var pasteFiles: typeof fileClipboard !== "undefined" ? fileClipboard.files : []
+    // The last thing that was done on the desktop, for Undo (bugos-start-data --desktop-undo): { move, pairs }, { made } or
+    // { deleted }; null: nothing.
+    property var desktopLast: null
+    readonly property string undoWords: desktopLast === null ? ""
+        : desktopLast.deleted ? tr("Weggooien ongedaan maken", "Undo delete")
+        : desktopLast.made ? tr("Nieuw ongedaan maken", "Undo new")
+        : desktopLast.renamed ? tr("Naam wijzigen ongedaan maken", "Undo rename")
+        : desktopLast.move ? tr("Verplaatsen ongedaan maken", "Undo move") : tr("Kopiëren ongedaan maken", "Undo copy")
+    function desktopUndo() {
+        const last = desktopLast
+        desktopLast = null
+        if (last !== null)
+            startData(["--desktop-undo", JSON.stringify(last)], "desktop-undone")
+    }
+    // How the desktop shows its icons (~/.config/bugos/desktop-icons, JSON): size "small", "medium" or "large", and hidden.
+    property var desktopIcons: ({})
+    function readDesktopIcons() {
+        try {
+            desktopIcons = JSON.parse(instellingen.lees("desktop-icons") || "{}") || {}
+        } catch (e) {
+            console.warn("BugOS shell: desktop-icons:", e)
+        }
+    }
+    function setDesktopIcons(change) {
+        desktopIcons = Object.assign({}, desktopIcons, change)
+        instellingen.bewaar("desktop-icons", JSON.stringify(desktopIcons))
+    }
     function bureaubladMenu(scherm, x, y, pad) {
+        const onDesktop = instellingen.bureaubladMap
         if (pad === "") {
-            toonMenu(scherm, x, y, [
-                { tekst: tr("Achtergrond wijzigen", "Change background"), icoon: "preferences-desktop-wallpaper", doe: () => instelling("uiterlijk") },
-                { tekst: tr("Beeldscherm", "Display"), icoon: "video-display", doe: () => instelling("scherm") },
+            const size = desktopIcons.size || "medium"
+            const sizeRow = (key, nl, en) => ({ tekst: tr(nl, en), vink: "radio", gevinkt: size === key, doe: () => setDesktopIcons({ size: key }) })
+            const sortRow = (key, nl, en) => ({ tekst: tr(nl, en), doe: () => desktopDo("sort:" + key, x, y) })
+            const rows = [
+                { tekst: tr("Beeld", "View"), icoon: "view-list-icons", closed: true, kinderen: [
+                    sizeRow("large", "Grote pictogrammen", "Large icons"),
+                    sizeRow("medium", "Normale pictogrammen", "Medium icons"),
+                    sizeRow("small", "Kleine pictogrammen", "Small icons"),
+                    { tekst: tr("Pictogrammen tonen", "Show desktop icons"), vink: "checkmark", gevinkt: desktopIcons.hidden !== true,
+                      doe: () => setDesktopIcons({ hidden: desktopIcons.hidden !== true }) }] },
+                { tekst: tr("Sorteren op", "Sort by"), icoon: "view-sort-ascending", closed: true, kinderen: [
+                    sortRow("name", "Naam", "Name"), sortRow("modified", "Gewijzigd op", "Date modified"),
+                    sortRow("type", "Soort", "Type"), sortRow("size", "Grootte", "Size")] },
+                { scheiding: true }]
+            if (onDesktop !== "")
+                rows.push({ tekst: tr("Nieuwe map", "New folder"), icoon: "folder-new", doe: () => desktopDo("new-folder", x, y) },
+                          { tekst: tr("Nieuw tekstbestand", "New text file"), icoon: "document-new", doe: () => desktopDo("new-text", x, y) })
+            if (onDesktop !== "" && pasteFiles.length > 0)
+                rows.push({ tekst: tr("Plakken", "Paste"), icoon: "edit-paste", doe: () => desktopDo("paste", x, y) })
+            if (undoWords !== "")
+                rows.push({ tekst: undoWords, icoon: "edit-undo", doe: () => desktopUndo() })
+            rows.push({ scheiding: true },
+                { tekst: tr("Openen in Terminal", "Open in Terminal"), icoon: "bugos-terminal",
+                  doe: () => opdracht.open(["bugos-terminal", "--map", onDesktop], "bugos-terminal") },
+                { tekst: tr("Bureaubladmap openen", "Open desktop folder"), icoon: "folder", doe: () => opdracht.open(["bugos-files", onDesktop], "bugos-files") },
                 { scheiding: true },
-                // De plekken vergeten: alle pictogrammen weer op naam, van linksboven naar beneden (Bureaublad.qml).
-                { tekst: tr("Pictogrammen sorteren op naam", "Sort icons by name"), icoon: "view-sort-ascending-name", doe: () => instellingen.bewaar("bureaublad-plekken", "{}") },
-                { tekst: tr("Bureaubladmap openen", "Open desktop folder"), icoon: "folder", doe: () => opdracht.open(["bugos-files", instellingen.bureaubladMap], "bugos-files") }
-            ], r => r.doe())
+                { tekst: tr("Beeldscherm", "Display"), icoon: "video-display", doe: () => instelling("scherm") },
+                { tekst: tr("Achtergrond wijzigen", "Change background"), icoon: "preferences-desktop-wallpaper", doe: () => instelling("uiterlijk") })
+            toonMenu(scherm, x, y, rows, r => r.doe())
             return
         }
         const klein = pad.toLowerCase()
         const desktopId = pad.endsWith(".desktop") ? pad.substring(pad.lastIndexOf("/") + 1) : ""
         const app = desktopId !== "" ? appWithId(desktopId) : null
+        const folder = desktopIsFolder(pad)
         const regels = [{ tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => openBestand(pad) }]
+        if (folder)
+            regels.push({ tekst: tr("Openen in Terminal", "Open in Terminal"), icoon: "bugos-terminal",
+                          doe: () => opdracht.open(["bugos-terminal", "--map", pad], "bugos-terminal") })
+        else if (desktopId === "")
+            regels.push({ tekst: tr("Openen met…", "Open with…"), icoon: "view-grid",
+                          doe: () => opdracht.open(["bugos-files", "--open-with", pad], "bugos-files") })
         // Of a shortcut only Start knows if its app can (B255): a game of Steam or a Windows program cannot.
         if ([".exe", ".msi", ".appimage"].some(e => klein.endsWith(e)) || (app !== null && app.quarantaine === true))
             regels.push({ tekst: tr("Openen in quarantaine", "Open in quarantine"), icoon: "security-medium",
@@ -845,27 +933,48 @@ Houder {
                 ? { tekst: tr("Losmaken van taakbalk", "Unpin from taskbar"), icoon: "window-unpin", doe: () => zetVast(launcher, false) }
                 : { tekst: tr("Vastmaken aan taakbalk", "Pin to taskbar"), icoon: "window-pin", doe: () => zetVast(launcher, true) })
         }
-        regels.push({ tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
-                      doe: () => opdracht.open(["bugos-files", pad.substring(0, pad.lastIndexOf("/"))], "bugos-files") })
-        regels.push({ scheiding: true })
+        if (desktopId === "")
+            regels.push(...packRows([pad]))
+        regels.push({ tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open", doe: () => showInFiles("--kies", [pad]) })
+        regels.push(...editRows([pad]))
         if (!pad.endsWith(".desktop"))   // (the name you see of a launcher is inside the file)
-            regels.push({ tekst: tr("Naam wijzigen", "Rename"), icoon: "edit-rename", doe: () => hernoemPictogram(pad) })
-        regels.push({ tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles([pad]) })
+            regels.splice(regels.length - 1, 0,
+                          { tekst: tr("Naam wijzigen", "Rename"), icoon: "edit-rename", doe: () => hernoemPictogram(pad) })
+        regels.push({ scheiding: true }, { tekst: tr("Eigenschappen", "Properties"), icoon: "document-properties",
+                                           doe: () => showInFiles("--eigenschappen", [pad]) })
         toonMenu(scherm, x, y, regels, r => r.doe())
     }
-    // Right click on one of several selected icons on the desktop (Bureaublad.qml): open them all, show them in Files,
-    // or move them all to the trash, like Windows.
+    // Rows that the menus of one icon and of more icons share.
+    function editRows(paths) {
+        return [{ scheiding: true },
+                ...(typeof fileClipboard === "undefined" ? [] : [
+                    { tekst: tr("Knippen", "Cut"), icoon: "edit-cut", doe: () => fileClipboard.put(paths, true) },
+                    { tekst: tr("Kopiëren", "Copy"), icoon: "edit-copy", doe: () => fileClipboard.put(paths, false) }]),
+                { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles(paths) }]
+    }
+    function packRows(paths) {
+        const packed = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.[a-z0-9]+|gz|xz|bz2|zst)$/i
+        return paths.every(p => packed.test(p))
+            ? [{ tekst: tr("Alles uitpakken", "Extract all"), icoon: "bugos-uitpakken", doe: () => opdracht.open(["bugos-uitpakken", "--uitpakken"].concat(paths), "bugos-uitpakken") }]
+            : [{ tekst: tr("Inpakken als zip", "Compress to zip"), icoon: "bugos-uitpakken", doe: () => opdracht.open(["bugos-uitpakken", "--inpakken"].concat(paths), "bugos-uitpakken") }]
+    }
+    function showInFiles(how, paths) { opdracht.open(["bugos-files", how].concat(paths), "bugos-files") }
+    function desktopIsFolder(pad) {
+        for (let i = 0; typeof desktopFiles !== "undefined" && i < desktopFiles.count; i++)
+            if (desktopFiles.get(i, "filePath") === pad)
+                return desktopFiles.get(i, "likeFolder") === true
+        return false
+    }
+    // Right click on one of several selected icons on the desktop (Bureaublad.qml): what can be done with all of them.
     function bureaubladMenuMeer(scherm, x, y, paden) {
         const lijst = (paden || []).filter(p => typeof p === "string" && p.indexOf("/") === 0)
         if (lijst.length === 0)
             return
-        const eerste = lijst[0]
         toonMenu(scherm, x, y, [
             { tekst: tr("Openen", "Open"), icoon: "document-open", doe: () => lijst.forEach(p => openBestand(p)) },
-            { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open",
-              doe: () => opdracht.open(["bugos-files", eerste.substring(0, eerste.lastIndexOf("/"))], "bugos-files") },
-            { scheiding: true },
-            { tekst: tr("Weggooien", "Delete"), icoon: "edit-delete", doe: () => deleteFiles(lijst) }
+            ...packRows(lijst),
+            { tekst: tr("Tonen in Bestanden", "Show in Files"), icoon: "folder-open", doe: () => showInFiles("--kies", lijst) },
+            ...editRows(lijst)
         ], r => r.doe())
     }
     // A character that turns the rest of a name around is shown as a mark (visible_name in bugos_base.py).
@@ -899,6 +1008,13 @@ Houder {
         target: schil
         function onStartmenu() { root.toon("start", root.hoofdScherm) }
         function onCloseKey() { root.aanUitKeuze() }
+        function onQuickMenuKey() { root.toon("snel", root.hoofdScherm) }          // Win+A
+        function onNotificationsKey() { root.toon("meldingen", root.hoofdScherm) }   // Win+N
+        function onTaskKey(number) {   // Win+1 to Win+9: that app on the taskbar, as a click on it
+            const bar = root.paneelOp(root.hoofdScherm)
+            if (bar)
+                bar.useTask(number - 1)
+        }
         // Win+X: the Start button's right-click menu on the main screen; pressed again, it closes.
         function onSnelleLijst() {
             if (root.open === "menu") {

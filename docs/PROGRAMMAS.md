@@ -359,8 +359,8 @@ Eerlijk over de grenzen:
 - Win+pijl omhoog op een venster dat al gemaximaliseerd is, zet het terug: KWin kent alleen 'maximaliseren aan/uit'.
   Win+pijl omlaag minimaliseert een gewoon venster niet (Windows wel); minimaliseren kan met Win+PgDn of de knop.
 - Win+R en Win+S openen of sluiten het startmenu, net als de Windows-toets zelf.
-- Nog niet in de BugOS-sessie: Win+V (klembord), Win+A (snelmenu), Win+N (meldingen), Win+X (het menu van de startknop)
-  en Win+1 tot Win+9 (de apps op de taakbalk). Die moet bugos-shell zelf aanmelden.
+- bugos-shell registers Win+X (the menu of the Start button), Win+A (quick menu), Win+N (notifications) and Win+1 to Win+9
+  (the apps on the taskbar) itself.
 - Win+. (emoji) doet niets tot BugOS er iets eigens voor heeft. Win+PrtSc opent het Knipprogramma (kies 'Alles');
   in Windows maakt hij meteen een foto van het hele scherm.
 - Win+P opent nog het schermkeuzevenster van KDE.

@@ -28,7 +28,8 @@ public:
     // icon         for image://icon/: a name of the theme, the path of a picture, or "type:" and the kind of file
     // mark         "nowhere": a shortcut to something that is not there; "silent": on a drive that does not answer
     // target       what a shortcut points to: the whole path
-    enum Role { FileName = Qt::UserRole + 1, FilePath, FileIsDir, LikeFolder, Title, Icon, Mark, Target };
+    // modified, size   of a file: when it was changed (seconds) and its bytes, to sort by; 0 and -1 for anything else
+    enum Role { FileName = Qt::UserRole + 1, FilePath, FileIsDir, LikeFolder, Title, Icon, Mark, Target, Modified, Size };
 
     explicit DesktopFiles(const QString &folder, QObject *parent = nullptr);
     ~DesktopFiles() override;
@@ -52,7 +53,7 @@ public:
         Kind kind = Regular;
         bool likeFolder = false;
         quint64 inode = 0;   // of a file: when these three are the same, it still has the same title and icon
-        qint64 size = -1, time = 0;
+        qint64 size = -1, time = 0, modified = 0;
         bool operator==(const File &other) const;
     };
 

@@ -23,6 +23,7 @@ add_executable(bugos-shell
     src/schil.cpp
     src/outputorder.cpp
     src/clipboard.cpp
+    src/fileclipboard.cpp
     src/drives.cpp
     src/desktopfiles.cpp
     src/instellingen.cpp
@@ -30,6 +31,7 @@ add_executable(bugos-shell
     src/themeicons.cpp
     src/osd.cpp
     src/appstarts.cpp
+    src/launcherentries.cpp
     src/gamepads.cpp
     src/kdeglobaal.cpp
 )
@@ -94,7 +96,7 @@ if(BUGOS_TESTS)
     add_executable(outputorder-test test/outputorder_test.cpp src/outputorder.cpp)
     target_link_libraries(outputorder-test PRIVATE Qt6::Core Qt6::Network)
     # What you copied stays when its app closes, from the same kind of stand-in.
-    add_executable(clipboard-test test/clipboard_test.cpp src/clipboard.cpp src/plaatjes.cpp src/picturereader.cpp src/drives.cpp)
+    add_executable(clipboard-test test/clipboard_test.cpp src/clipboard.cpp src/fileclipboard.cpp src/plaatjes.cpp src/picturereader.cpp src/drives.cpp)
     target_link_libraries(clipboard-test PRIVATE Qt6::Core Qt6::Gui)
     # The wallpaper choice: light, dark and true black (the black Dot only for BugOS's own wallpaper).
     add_executable(instellingen-test test/instellingen_test.cpp src/instellingen.cpp src/kdebestand.cpp src/plaatjes.cpp
@@ -104,6 +106,9 @@ if(BUGOS_TESTS)
     add_executable(desktopfiles-test test/desktopfiles_test.cpp src/desktopfiles.cpp src/drives.cpp src/kdebestand.cpp)
     target_link_libraries(desktopfiles-test PRIVATE silentdrive Qt6::Core)
     # Recently used apps: which systemd units are app starts, and the UnitNew signal from a stand-in user manager.
+    # What an app says about its button on the taskbar: a number and how far it is.
+    add_executable(launcherentries-test test/launcherentries_test.cpp src/launcherentries.cpp)
+    target_link_libraries(launcherentries-test PRIVATE Qt6::Core Qt6::DBus)
     add_executable(appstarts-test test/appstarts_test.cpp src/appstarts.cpp)
     target_link_libraries(appstarts-test PRIVATE Qt6::Core Qt6::DBus)
     # The controller overlay's input: Guide by press or hold, directions, A and B, Steam's games, from fake devices.

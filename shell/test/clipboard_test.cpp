@@ -6,15 +6,20 @@
 //   clipboard-test                              the class itself
 //   clipboard-test <bugos-shell> <file.qml>     the shell starts it, on a D-Bus of its own (tools/test_shell_dbus.sh)
 #include "../src/clipboard.h"
+#include "../src/fileclipboard.h"
 
 #include <QBuffer>
-#include <QCoreApplication>
+#include <QClipboard>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QHash>
 #include <QImage>
+#include <QMimeData>
+#include <QPair>
 #include <QProcess>
 #include <QSocketNotifier>
 #include <QTemporaryDir>
+#include <QUrl>
 
 #include <cerrno>
 #include <csignal>
@@ -425,7 +430,8 @@ static QString show(const QList<QByteArray> &all)
 
 int main(int argc, char *argv[])
 {
-    QCoreApplication app(argc, argv);
+    qputenv("QT_QPA_PLATFORM", "offscreen");   // (the compositor here has no windows)
+    QGuiApplication app(argc, argv);
     QTemporaryDir tmp;
     qputenv("XDG_RUNTIME_DIR", tmp.path().toUtf8());
     qunsetenv("WAYLAND_DISPLAY");
@@ -452,6 +458,8 @@ int main(int argc, char *argv[])
 
     Compositor kwin(tmp.filePath(QStringLiteral("wayland-test")).toUtf8());
     auto clipboard = std::make_unique<Clipboard>();
+    QList<QPair<QStringList, bool>> told;   // what the desktop hears of the files on the clipboard
+    QObject::connect(clipboard.get(), &Clipboard::files, qGuiApp, [&told](const QStringList &paths, bool cut) { told << qMakePair(paths, cut); });
     clipboard->start(limits);
     check(until([&]() { return kwin.ready(); }), "the shell follows the clipboard");
     clipboard->start(limits);
@@ -504,6 +512,8 @@ int main(int argc, char *argv[])
     read();
     kwin.close();
     kept();
+    check(until([&]() { return !told.isEmpty() && told.last() == QPair{QStringList{"/home/me/a b.txt"}, true}; }),
+          "the desktop hears which files were cut, for Paste");
     check(paste("text/uri-list") == "file:///home/me/a%20b.txt\r\n" && paste("application/x-kde-cutselection") == "1"
               && paste("x-special/gnome-copied-files").startsWith("cut") && paste("image/jpeg") == "JPEG",
           "a file that was cut is still a file that was cut: " + show(kwin.onClipboard()));
@@ -673,6 +683,24 @@ int main(int argc, char *argv[])
     until([&]() { return kwin.connections == 3; });
     kept();
     check(paste() == "five", "after a restart of KWin, what was copied is there: " + paste());
+
+    // --- Cut, Copy and Paste on the desktop
+    FileClipboard desktop;
+    desktop.put({"/home/me/a b.txt", "/home/me/c.txt"}, true);
+    check(desktop.files().size() == 2 && desktop.cut(), "Ctrl+X on the desktop: these can be pasted, and move");
+    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+    check(data && data->urls().size() == 2 && data->data("application/x-kde-cutselection") == "1"
+              && data->data("x-special/gnome-copied-files") == "cut\nfile:///home/me/a%20b.txt\nfile:///home/me/c.txt",
+          "... with the marks of the file managers of KDE and GNOME");
+    desktop.pasted();
+    check(desktop.files().isEmpty(), "... after Paste there is nothing more to paste");
+    desktop.set({"/home/me/a b.txt", "/home/me/c.txt"}, true);
+    check(desktop.files().isEmpty(), "... also when the clipboard of the other program still has them");
+    desktop.set({"/home/me/c.txt"}, false);
+    desktop.pasted();
+    check(desktop.files().size() == 1 && !desktop.cut(), "what was copied can be pasted again and again");
+    desktop.putPaths({"/a", "/b"});
+    check(QGuiApplication::clipboard()->text() == "/a\n/b" && desktop.files().isEmpty(), "Copy as path is text");
 
     clipboard.reset();   // the shell stops; not while KWin waits for it, and at once
     kwin.restart();

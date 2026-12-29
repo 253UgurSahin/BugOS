@@ -8,9 +8,10 @@
 //   slepen: een pictogram naar een andere plek (BugOS onthoudt die), of op een map: erin verplaatsen; with more icons
 //   selected, dragging one of them moves them all (they keep their places relative to each other)
 //   iets uit een ander venster (Bestanden) hierheen slepen: kopiëren, met Shift verplaatsen (zoals in Bestanden)
-//   rechtermuisknop op een pictogram: Openen, Openen in quarantaine (een programma), Tonen in Bestanden, Rename, Weggooien
-//   the keyboard: arrows, Home, End and letters choose, Space selects, Enter, Delete, F2 and the menu key (toets)
-//   rechtermuisknop op het bureaublad: Achtergrond wijzigen, Beeldscherm, Pictogrammen op volgorde, Bureaubladmap
+//   right click on an icon: Open, Open with, Compress, Show in Files, Cut, Copy, Delete, Rename, Properties (Shell.qml)
+//   the keyboard: arrows, Home, End and letters choose, Space selects, Enter, Delete, F2, Ctrl+C, X, V and Z, Ctrl+Shift+N,
+//   Alt+Enter, F5 and the menu key (toets)
+//   right click on the desktop: View, Sort by, New folder, New text file, Paste, Undo, Terminal, the desktop folder, Display
 //   a shortcut that leads nowhere, or to a drive that does not answer, has the same sign as in Files (markWords)
 //
 // De plekken staan in ~/.config/bugos/bureaublad-plekken: {"naam": [kolom, rij]}. Een nieuw bestand (of een plek die
@@ -34,8 +35,10 @@ LaagVenster {
     // ------------------------------------------------------------------------------------- het raster
     readonly property int rand: 12
     // An icon with two lines of name (tileW x tileH, 96 x 100 with normal letters) and the room around it.
-    readonly property int celB: Math.round(100 * r.schaal)
-    readonly property int celH: 74 + Math.round(30 * r.schaal)
+    // The size of the icons: View in the menu of the desktop.
+    readonly property int iconSize: ({ small: 32, large: 72 })[r.desktopIcons.size] || 48
+    readonly property int celB: Math.round((iconSize > 48 ? 124 : iconSize < 48 ? 88 : 100) * r.schaal)
+    readonly property int celH: iconSize + 26 + Math.round(30 * r.schaal)
     readonly property int tileW: celB - 4
     readonly property int tileH: celH - 4
     readonly property int kolommen: Math.max(1, Math.floor((width - 2 * rand) / celB))
@@ -97,19 +100,43 @@ LaagVenster {
         return a.length - b.length
     }
 
+    // Folders first, then by name, or by what you chose in Sort by: the newest first, by kind of file, the biggest first.
+    function order(info, by) {
+        const kind = n => n.lastIndexOf(".") > 0 ? n.substring(n.lastIndexOf(".") + 1).toLowerCase() : ""
+        return (a, b) => info[b].likeFolder - info[a].likeFolder
+            || (by === "modified" ? info[b].modified - info[a].modified : by === "size" ? info[b].size - info[a].size
+                : by === "type" ? kind(a).localeCompare(kind(b)) : 0)
+            || compareKeys(info[a].key, info[b].key) || (a < b ? -1 : 1)
+    }
+    function sortBy(by) {
+        if (by === "name") {   // no places of their own: a new file goes in its place by name as well
+            instellingen.bewaar("bureaublad-plekken", "{}")
+            return
+        }
+        const nieuw = {}
+        Object.keys(info).sort(order(info, by)).forEach((n, i) => {
+            if (i < kolommen * rijen)
+                nieuw[n] = [Math.floor(i / rijen), i % rijen]
+        })
+        plekken = nieuw
+        bewaarPlekken()
+        herindelen()
+    }
+
     // Wie staat waar: eerst de bewaarde plekken (die nog in beeld vallen en vrij zijn), dan de rest op de eerste vrije
     // plek, van boven naar beneden en dan de volgende kolom (zoals Windows): folders first, then by name.
     function herindelen() {
         if (typeof schil === "undefined")   // called later (vraagHerindelen), and this desktop went away with its screen meanwhile
             return
-        const namen = [], nieuwInfo = {}, keys = {}
+        const namen = [], nieuwInfo = {}
         for (let i = 0; bestanden !== null && i < bestanden.count; i++) {
             const naam = bestanden.get(i, "fileName")
             namen.push(naam)
-            nieuwInfo[naam] = { pad: bestanden.get(i, "filePath"), map: bestanden.get(i, "fileIsDir"), likeFolder: bestanden.get(i, "likeFolder") }
-            keys[naam] = sortKey(shownName(naam, bestanden.get(i, "title")))
+            nieuwInfo[naam] = { pad: bestanden.get(i, "filePath"), map: bestanden.get(i, "fileIsDir"), likeFolder: bestanden.get(i, "likeFolder"),
+                                key: sortKey(shownName(naam, bestanden.get(i, "title"))),
+                                modified: Number(bestanden.get(i, "modified")) || 0, size: Number(bestanden.get(i, "size")) || 0 }
         }
-        namen.sort((a, b) => nieuwInfo[b].likeFolder - nieuwInfo[a].likeFolder || compareKeys(keys[a], keys[b]) || (a < b ? -1 : 1))
+        namen.sort(order(nieuwInfo, "name"))
         const bezet = {}, uit = {}
         for (const naam of namen) {
             const p = plekken[naam]
@@ -326,6 +353,24 @@ LaagVenster {
             naar = alle[alle.length - 1]
         } else if (ctrl && e.key === Qt.Key_A) {
             kiesAlles()
+        } else if (ctrl && !shift && (e.key === Qt.Key_C || e.key === Qt.Key_X)) {
+            if (typeof fileClipboard !== "undefined")
+                fileClipboard.put(paden, e.key === Qt.Key_X)
+        } else if (ctrl && !shift && e.key === Qt.Key_V) {
+            if (!e.isAutoRepeat)
+                paste(nu ? nu.x : rand, nu ? nu.y : bovenRand)
+        } else if (ctrl && !shift && e.key === Qt.Key_Z) {
+            if (!e.isAutoRepeat)
+                r.desktopUndo()
+        } else if (ctrl && shift && e.key === Qt.Key_N) {
+            if (!e.isAutoRepeat)
+                make("new-folder", rand, bovenRand)
+        } else if (e.key === Qt.Key_F5) {
+            if (bestanden !== null)
+                bestanden.read()
+        } else if ((e.modifiers & Qt.AltModifier) && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) {
+            if (!e.isAutoRepeat && paden.length === 1)
+                r.showInFiles("--eigenschappen", paden)
         } else if (e.key === Qt.Key_Space && nu && (ctrl || pictogrammen.getypt === "")) {
             kies(nu.fileName, ctrl ? Qt.ControlModifier : Qt.ShiftModifier)
         } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
@@ -411,6 +456,27 @@ LaagVenster {
         r.startData(["--naar-map", verplaatsen ? "verplaats" : "kopieer", doel].concat(bronnen), "bureaublad-neerzetten")
         return doel === instellingen.bureaubladMap ? "bureaublad" : "map"
     }
+    // Paste: what was copied or cut comes at x, y. On the desktop itself a copy gets a name of its own (as in Files).
+    function paste(x, y) {
+        const files = r.pasteFiles, cut = files.length > 0 && fileClipboard.cut
+        const here = p => p.substring(0, p.lastIndexOf("/")) === instellingen.bureaubladMap
+        if (files.length === 0 || instellingen.bureaubladMap === "" || (cut && files.every(here)))
+            return
+        wachtOpPlek = [x, y]
+        r.startData(["--naar-map", cut ? "verplaats" : "kopieer", instellingen.bureaubladMap].concat(files), "bureaublad-neerzetten")
+        if (cut)
+            fileClipboard.pasted()
+    }
+    // New folder and New text file: Files asks for the name (one question at a time) and makes it.
+    property bool making: false
+    function make(what, x, y) {
+        if (making || instellingen.bureaubladMap === "")
+            return
+        making = true
+        wachtOpPlek = [x, y]
+        opdracht.voerUit(["bugos-files", "--" + what, instellingen.bureaubladMap], "bureaublad-nieuw")
+    }
+
     // De nieuwe bestanden van zetNeer krijgen een plek bij waar je losliet, ook als ze nog niet in de lijst staan.
     function plaatsNieuwe(paden) {
         if (wachtOpPlek.length !== 2)
@@ -436,10 +502,12 @@ LaagVenster {
     Connections {
         target: opdracht
         function onKlaar(sleutel, code, uitvoer) {
-            const naam = sleutel === "bureaublad-naam", was = bureaublad.hernoemt
+            const naam = sleutel === "bureaublad-naam", was = bureaublad.hernoemt, made = sleutel === "bureaublad-nieuw"
+            if (made)
+                bureaublad.making = false
             if (naam)
                 bureaublad.hernoemt = null
-            if (!bureaublad.hoofd || (!naam && sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen"))
+            if (!bureaublad.hoofd || (!naam && !made && sleutel !== "bureaublad-neerzetten" && sleutel !== "bureaublad-slepen"))
                 return
             let uit = { kop: naam ? r.tr("Naam wijzigen lukte niet", "Could not rename")
                                   : r.tr("Kopiëren of verplaatsen lukte niet", "Could not copy or move"),
@@ -451,8 +519,15 @@ LaagVenster {
             }
             if (sleutel === "bureaublad-neerzetten")
                 bureaublad.plaatsNieuwe(uit.nieuw || [])
-            else if (naam && was && uit.nieuw && uit.nieuw.length > 0)
+            else if (made && (uit.nieuw || []).length > 0) {
+                bureaublad.plaatsNieuwe(uit.nieuw)
+                r.desktopLast = { made: uit.nieuw[0] }
+            } else if (naam && was && uit.nieuw && uit.nieuw.length > 0)
                 bureaublad.nieuweNaam(was, uit.nieuw[0])
+            if (naam && was && uit.nieuw && uit.nieuw.length > 0)
+                r.desktopLast = { move: true, renamed: true, pairs: [[instellingen.bureaubladMap + "/" + was.naam, uit.nieuw[0]]] }
+            else if ((uit.pairs || []).length > 0)
+                r.desktopLast = { move: uit.move === true, pairs: uit.pairs }
             for (const f of uit.fouten || [])
                 console.warn("BugOS-schil: niet gelukt:", f.pad, f.reden)
             if (uit.kop)
@@ -463,6 +538,16 @@ LaagVenster {
     Connections {
         target: bureaublad.r
         function onHernoemPictogram(pad) { if (bureaublad.hoofd) bureaublad.hernoem(pad) }
+        function onDesktopDo(what, x, y) {
+            if (!bureaublad.hoofd)
+                return
+            if (what === "paste")
+                bureaublad.paste(x, y)
+            else if (what.startsWith("sort:"))
+                bureaublad.sortBy(what.substring(5))
+            else
+                bureaublad.make(what, x, y)
+        }
     }
 
     // 'Pictogrammen op volgorde zetten' (rechtermuisknop) wist de plekken; Instellingen of een ander venster ook.
@@ -564,7 +649,7 @@ LaagVenster {
     FocusScope {
         id: pictogrammen
         objectName: "bureaubladPictogrammen"
-        visible: bureaublad.hoofd
+        visible: bureaublad.hoofd && bureaublad.r.desktopIcons.hidden !== true
         anchors.fill: parent
         readonly property int count: lijst.count
         property string gekozen: ""      // de naam van het gekozen pictogram (the last one clicked)
@@ -638,7 +723,8 @@ LaagVenster {
                 y: bureaublad.bovenRand + plek[1] * bureaublad.celH
                 width: bureaublad.tileW
                 height: bureaublad.tileH
-                opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : 1
+                readonly property bool cut: bureaublad.r.pasteFiles.indexOf(filePath) >= 0 && fileClipboard.cut
+                opacity: pictogrammen.sleept !== "" && pictogram.gekozen ? 0.4 : cut ? 0.5 : 1
                 readonly property bool gekozen: pictogrammen.selectie.indexOf(fileName) >= 0
                 // In a contrast theme a name lies on the colour of the theme and not on the wallpaper, and a chosen icon is as solid
                 // as a chosen row.
@@ -684,8 +770,8 @@ LaagVenster {
                     id: plaatje
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 6
-                    width: 48; height: 48
-                    sourceSize.width: 96; sourceSize.height: 96
+                    width: bureaublad.iconSize; height: bureaublad.iconSize
+                    sourceSize.width: 2 * width; sourceSize.height: 2 * width
                     source: "image://icon/" + encodeURIComponent(pictogram.icon)
                 }
                 Rectangle {   // the sign: a round badge on the bottom right, as in Files
@@ -865,7 +951,7 @@ LaagVenster {
                     text: sleepBeeld.aantal
                     textFormat: Text.PlainText
                     color: bureaublad.r.o ? bureaublad.r.o.accentTekst : "white"
-                    font.pixelSize: Math.round(11 * bureaublad.r.schaal)
+                    font.pixelSize: Math.round(12 * bureaublad.r.schaal)
                     font.bold: true
                 }
             }

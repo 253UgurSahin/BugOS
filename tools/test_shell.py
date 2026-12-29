@@ -139,6 +139,9 @@ class NepSchil(QObject):
     startmenu = Signal()
     snelleLijst = Signal()  # noqa: N815 (the C++ signal's name)
     closeKey = Signal()  # noqa: N815
+    quickMenuKey = Signal()  # noqa: N815
+    notificationsKey = Signal()  # noqa: N815
+    taskKey = Signal(int)  # noqa: N815
     bureaublad = Signal(bool)
 
     def __init__(self):
@@ -362,11 +365,48 @@ class NepInstellingen(QObject):
         return str(pakket / ("images_black" if donker and zwart else "images_dark" if donker else "images") / "3840x2160.jpg")
 
 
+class FakeFileClipboard(QObject):
+    """The files on the clipboard (shell/src/fileclipboard.h)."""
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._files: list[str] = []
+        self._cut = False
+
+    files = Property("QStringList", lambda self: self._files, notify=changed)
+    cut = Property(bool, lambda self: self._cut, notify=changed)
+
+    @Slot("QStringList", bool)
+    def put(self, paths, cut):
+        self._files, self._cut = list(paths), cut
+        self.changed.emit()
+
+    @Slot()
+    def pasted(self):
+        self.put([], False)
+
+
+class FakeLauncherEntries(QObject):
+    """What apps say on their button of the taskbar (shell/src/launcherentries.h)."""
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._entries: dict = {}
+
+    entries = Property("QVariantMap", lambda self: self._entries, notify=changed)
+
+    def set(self, entries: dict) -> None:
+        self._entries = entries
+        self.changed.emit()
+
+
 class FakeDesktopFiles(QAbstractListModel):
     """What is on the desktop (shell/src/desktopfiles.h; shell/test/desktopfiles_test.cpp tests the real one). marks: which name has which
     mark, and icons: which name has which icon."""
     changed = Signal()
-    ROLES = ("fileName", "filePath", "fileIsDir", "likeFolder", "title", "icon", "mark", "target")
+    ROLES = ("fileName", "filePath", "fileIsDir", "likeFolder", "title", "icon", "mark", "target", "modified", "size")
 
     def __init__(self, folder: Path):
         super().__init__()
@@ -385,7 +425,8 @@ class FakeDesktopFiles(QAbstractListModel):
         folder = path.is_dir() or mark != "" and "." not in name
         kind = "folder" if folder else "type:text/plain" if name.endswith(".txt") else "type:application/octet-stream"
         return dict(zip(self.ROLES, (name, str(path), path.is_dir(), folder, title[1] if title else "", self.icons.get(name, kind), mark,
-                                     os.path.normpath(self.folder / os.readlink(path)) if path.is_symlink() else ""), strict=True))
+                                     os.path.normpath(self.folder / os.readlink(path)) if path.is_symlink() else "",
+                                     path.lstat().st_mtime, path.lstat().st_size), strict=True))
 
     def look(self, *_):
         rows = sorted((self._row(p) for p in self.folder.iterdir() if not p.name.startswith(".")),
@@ -702,6 +743,9 @@ desktop_files = FakeDesktopFiles(BUREAUBLAD)
 desktop_files.icons["Boodschappen.txt"] = "/games/100% Orange #1? & co/a b.png"   # (B117)
 desktop_files.look()
 ctx.setContextProperty("desktopFiles", desktop_files)
+file_clipboard, launcher_entries = FakeFileClipboard(), FakeLauncherEntries()
+ctx.setContextProperty("fileClipboard", file_clipboard)
+ctx.setContextProperty("launcherEntries", launcher_entries)
 ctx.setContextProperty("systeemvak", systeemvak)
 ctx.setContextProperty("osd", osd)
 ctx.setContextProperty("schermkeuze", schermkeuze)
@@ -1648,7 +1692,7 @@ teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
 klopt(any(t in ("Openen in quarantaine", "Open in quarantine") for t in teksten),
       f"rechtermuisknop op een programma op het bureaublad: 'Openen in quarantaine' ({teksten})")
 opdracht.gestart.clear()
-roep(los, "kies", 1)
+roep(los, "kies", next(i for i, t in enumerate(teksten) if t in ("Openen in quarantaine", "Open in quarantine")))
 wacht()
 klopt(opdracht.gestart == [["bugos-quarantaine", "--venster", exe]], f"quarantaine vanaf het bureaublad ({opdracht.gestart})")
 roep(root, "bureaubladMenu", None, 300, 200, str(BUREAUBLAD / "Boodschappen.txt"))
@@ -1954,11 +1998,11 @@ wacht(100)
 _na = {n: indeling()[n] for n in ("Boodschappen.txt", "Setup.exe")}
 klopt(all(_na[n] == [_voor[n][0], _voor[n][1] + 1] for n in _na) and plekken_bestand().get("Setup.exe") == _na["Setup.exe"],
       f"desktop: dragging one of several selected icons moves them all, and their places are saved ({_voor} -> {_na})")
-# Right click on one of them: the menu for both (Open, Show in Files, Delete).
+# Right click on one of them: the menu for both (Open, Compress, Show in Files, Cut, Copy, Delete).
 QTest.mouseClick(bb, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(*midden(*_na["Setup.exe"])))
 wacht()
 teksten = [r.get("tekst", "") for r in los.property("platteRegels").toVariant()]
-klopt(teksten[0] in ("Openen", "Open") and teksten[-1] in ("Weggooien", "Delete") and len(teksten) == 4,
+klopt(teksten[0] in ("Openen", "Open") and teksten[-1] in ("Weggooien", "Delete") and len(teksten) == 7,
       f"desktop: right click on one of several selected icons: one menu for all of them ({teksten})")
 opdracht.uitgevoerd.clear()
 
@@ -2037,14 +2081,26 @@ uit = QMetaObject.invokeMethod(bb, "zetNeer", Qt.ConnectionType.DirectConnection
                                Q_ARG("QVariant", 300), Q_ARG("QVariant", False))
 klopt(uit == "", "een bestand dat al op het bureaublad staat, wordt niet nog eens gekopieerd")
 
-# Rechtermuisknop op het bureaublad: 'Pictogrammen sorteren op naam' zet alles weer op volgorde.
-roep(root, "bureaubladMenu", None, 300, 200, "")
-wacht()
-regels = los.property("platteRegels").toVariant()
-i_sorteer = next((i for i, r in enumerate(regels) if r.get("tekst") in ("Pictogrammen sorteren op naam", "Sort icons by name")), -1)
-klopt(i_sorteer >= 0, f"rechtermuisknop op het bureaublad: 'Pictogrammen sorteren op naam' ({[r.get('tekst') for r in regels]})")
-roep(los, "kies", i_sorteer)
-wacht(100)
+# Right click on the desktop > Sort by > Name puts everything in order again.
+def desktop_menu(path: str = "") -> list[str]:
+    roep(root, "bureaubladMenu", None, 300, 200, path)
+    wacht()
+    return [r.get("tekst") for r in los.property("platteRegels").toVariant()]
+
+
+def pick(*names: str) -> bool:
+    """Choose this row of the open menu: its Dutch or its English name."""
+    rows = [r.get("tekst") for r in los.property("platteRegels").toVariant()]
+    at = next((i for i, r in enumerate(rows) if r in names), -1)
+    if at >= 0:
+        roep(los, "kies", at)
+        wacht(100)
+    return at >= 0
+
+
+regels = desktop_menu()
+klopt(pick("Sorteren op", "Sort by") and los.isVisible() and pick("Naam", "Name") and not los.isVisible(),
+      f"right click on the desktop: Sort by opens inside the menu, with Name in it ({regels})")
 klopt(plekken_bestand() == {} and indeling().get("Setup.exe") == [0, 2],
       f"... dan staat alles weer op naam, van linksboven ({indeling()})")
 
@@ -2068,6 +2124,108 @@ for _n in _sorted:
 _eind = _t.monotonic() + 3
 while pictogrammen.property("count") > 3 and _t.monotonic() < _eind:
     wacht(50)
+
+# Sort by date and by size, View, and the files of the menu: New folder, New text file, Cut, Copy, Paste and Undo.
+import os as _os  # noqa: E402
+_now = _t.time()
+for _n, _age, _size in (("Boodschappen.txt", 100, 10), ("Setup.exe", 50, 5000)):
+    (BUREAUBLAD / _n).write_text("x" * _size)
+    _os.utime(BUREAUBLAD / _n, (_now - _age, _now - _age))
+desktop_files.look()
+_sorted_by = []
+for _by in (("Gewijzigd op", "Date modified"), ("Grootte", "Size"), ("Soort", "Type"), ("Naam", "Name")):
+    desktop_menu()
+    pick("Sorteren op", "Sort by")
+    pick(*_by)
+    _sorted_by.append(sorted(indeling(), key=lambda n: indeling()[n]))
+klopt(_sorted_by == [["Foto's", "Setup.exe", "Boodschappen.txt"], ["Foto's", "Setup.exe", "Boodschappen.txt"],
+                     ["Foto's", "Setup.exe", "Boodschappen.txt"], ["Foto's", "Boodschappen.txt", "Setup.exe"]],
+      f"desktop: Sort by date, size, type and name, folders first ({_sorted_by})")
+_cells = []
+for _size in (("Grote pictogrammen", "Large icons"), ("Kleine pictogrammen", "Small icons"), ("Normale pictogrammen", "Medium icons")):
+    desktop_menu()
+    pick("Beeld", "View")
+    pick(*_size)
+    _cells.append(bb.property("iconSize"))
+klopt(_cells == [72, 32, 48], f"desktop: View makes the icons large, small and medium ({_cells})")
+for _shown in (False, True):
+    desktop_menu()
+    pick("Beeld", "View")
+    pick("Pictogrammen tonen", "Show desktop icons")
+    klopt(pictogrammen.property("visible") is _shown, f"desktop: View > Show desktop icons {'on' if _shown else 'off'}")
+
+opdracht.uitgevoerd.clear()
+klopt("Paste" not in (_rows := desktop_menu()) and "Plakken" not in _rows, "desktop: no Paste while the clipboard has no files")
+pick("Nieuwe map", "New folder")
+klopt((["bugos-files", "--new-folder", str(BUREAUBLAD)], "bureaublad-nieuw") in opdracht.uitgevoerd,
+      f"desktop: New folder ({opdracht.uitgevoerd})")
+(BUREAUBLAD / "Holiday plans").mkdir()
+desktop_files.look()
+opdracht.klaar.emit("bureaublad-nieuw", 0, json.dumps({"nieuw": [str(BUREAUBLAD / "Holiday plans")]}))
+wacht(100)
+_at = indeling().get("Holiday plans")
+klopt(_at == [int((300 - bb.property("rand")) // bb.property("celB")), int((200 - bb.property("bovenRand")) // bb.property("celH"))],
+      f"desktop: the new folder is where you clicked ({_at})")
+
+
+def _undo() -> dict | None:
+    opdracht.uitgevoerd.clear()
+    desktop_menu()
+    if not pick("Nieuw ongedaan maken", "Undo new", "Verplaatsen ongedaan maken", "Undo move", "Kopiëren ongedaan maken", "Undo copy",
+                "Naam wijzigen ongedaan maken", "Undo rename", "Weggooien ongedaan maken", "Undo delete"):
+        roep(los, "sluit")
+        return None
+    return next((json.loads(c[2]) for c, _k in opdracht.uitgevoerd if c[1:2] == ["--desktop-undo"]), None)
+
+
+klopt((_u := _undo()) == {"made": str(BUREAUBLAD / "Holiday plans")} and _undo() is None, f"desktop: Undo new, once ({_u})")
+(BUREAUBLAD / "Holiday plans").rmdir()
+_exe = str(BUREAUBLAD / "Setup.exe")
+desktop_menu(_exe)
+pick("Knippen", "Cut")
+_item = next(i for i in pictogrammen.childItems() if i.objectName() == "pictogram:Setup.exe")
+klopt(file_clipboard.files == [_exe] and file_clipboard.cut and _item.property("cut") is True, "desktop: Cut puts the file on the clipboard and dims it")
+opdracht.uitgevoerd.clear()
+desktop_menu()
+pick("Plakken", "Paste")
+klopt(not any(c[1:2] == ["--naar-map"] for c, _k in opdracht.uitgevoerd), "desktop: a file cut here and pasted here stays where it is")
+file_clipboard.put(["/home/x/a.txt"], True)
+desktop_menu()
+pick("Plakken", "Paste")
+klopt((["bugos-start-data", "--naar-map", "verplaats", str(BUREAUBLAD), "/home/x/a.txt"], "bureaublad-neerzetten") in opdracht.uitgevoerd
+      and file_clipboard.files == [], f"desktop: Paste moves what was cut, and it is off the clipboard then ({opdracht.uitgevoerd})")
+_pairs = [["/home/x/a.txt", str(BUREAUBLAD / "a.txt")]]
+opdracht.klaar.emit("bureaublad-neerzetten", 0, json.dumps({"nieuw": [], "move": True, "pairs": _pairs}))
+wacht()
+klopt((_u := _undo()) == {"move": True, "pairs": _pairs}, f"desktop: Undo move ({_u})")
+meldingen.eigen.clear()
+opdracht.klaar.emit("desktop-undone", 1, json.dumps({"kop": "Could not undo", "tekst": "The file is gone."}))
+klopt([m[:2] for m in meldingen.eigen] == [("Could not undo", "The file is gone.")], f"desktop: an undo that does not work says so ({meldingen.eigen})")
+meldingen.eigen.clear()
+opdracht.gestart.clear()
+desktop_menu(_exe)
+pick("Eigenschappen", "Properties")
+desktop_menu(str(BUREAUBLAD / "Boodschappen.txt"))
+pick("Openen met…", "Open with…")
+desktop_menu(str(BUREAUBLAD / "Boodschappen.txt"))
+pick("Inpakken als zip", "Compress to zip")
+desktop_menu(str(BUREAUBLAD / "Foto's"))
+pick("Openen in Terminal", "Open in Terminal")
+klopt(opdracht.gestart == [["bugos-files", "--eigenschappen", _exe], ["bugos-files", "--open-with", str(BUREAUBLAD / "Boodschappen.txt")],
+                           ["bugos-uitpakken", "--inpakken", str(BUREAUBLAD / "Boodschappen.txt")],
+                           ["bugos-terminal", "--map", str(BUREAUBLAD / "Foto's")]],
+      f"desktop: Properties, Open with, Compress to zip and Open in Terminal ({opdracht.gestart})")
+klopt("Alles uitpakken" in (_rows := desktop_menu(str(BUREAUBLAD / "x.zip"))) or "Extract all" in _rows, "desktop: a zip file has Extract all")
+roep(los, "sluit")
+
+# The keys of Windows: Win+A, Win+N.
+for _key, _menu in ((schil.quickMenuKey, "snel"), (schil.notificationsKey, "meldingen")):
+    _key.emit()
+    wacht()
+    _open = root.property("open")
+    _key.emit()
+    wacht()
+    klopt(_open == _menu and root.property("open") == "", f"Win+{'A' if _menu == 'snel' else 'N'} opens and closes its menu ({_open})")
 
 # A launcher on the desktop shows its own name, not its file name (the live installer: "liveinst.desktop").
 (BUREAUBLAD / "liveinst.desktop").write_text("[Desktop Entry]\nType=Application\nName=Install BugOS\nExec=bugos-install\n")
