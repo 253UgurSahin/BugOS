@@ -14,7 +14,6 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_quick_tiles as qt
-from bugos_base import t
 
 OPENVPN_PLUGINS = (Path("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name"),
                    Path("/etc/NetworkManager/VPN/nm-openvpn-service.name"))
@@ -31,7 +30,7 @@ class Vpn:
     automatic: bool = False   # connects by itself (NetworkManager only does that for WireGuard)
 
 
-bi._VB.setdefault("vpns", [Vpn("example-1", "Office", True, "vpn"), Vpn("example-2", t("Thuis (WireGuard)", "Home (WireGuard)"), False, "wireguard")])
+bi._VB.setdefault("vpns", [Vpn("example-1", "Office", True, "vpn"), Vpn("example-2", "Home (WireGuard)", False, "wireguard")])
 
 
 def parse(nmcli_out: str) -> list[Vpn]:

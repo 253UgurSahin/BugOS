@@ -2,6 +2,7 @@
 """The page VPN of Settings and bugos_vpn: read the list, add a file (WireGuard, OpenVPN), sign in, connect, remove. nmcli is a
 stand-in that writes down what it was asked, so nothing of this computer changes."""
 
+import fcntl
 import json
 import os
 import sys
@@ -18,11 +19,14 @@ os.environ.pop("BUGOS_INSTELLINGEN_VOORBEELD", None)
 sys.path.insert(0, str(ROOT / "system_files/usr/lib/bugos/python"))
 (TMP / "bin").mkdir()
 STATE = TMP / "state.json"
+LOCK = TMP / "state.lock"
 NMCLI = TMP / "bin/nmcli"
 NMCLI.write_text(f"""#!{sys.executable}
-import json, sys
+import fcntl, json, sys
 from pathlib import Path
 state = Path({str(STATE)!r})
+lock = open({str(LOCK)!r}, "w")
+fcntl.flock(lock, fcntl.LOCK_EX)     # (the page can run two at once: each call must stay in the list)
 s = json.loads(state.read_text())
 a = sys.argv[1:]
 stdin = sys.stdin.read() if "edit" in a else ""
@@ -61,11 +65,15 @@ def check(ok, what: str) -> None:
 
 def state(**changes) -> None:
     s = {"calls": [], "list": [], **changes}
-    STATE.write_text(json.dumps(s))
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        STATE.write_text(json.dumps(s))
 
 
 def calls() -> list[dict]:
-    return json.loads(STATE.read_text())["calls"]
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return json.loads(STATE.read_text())["calls"]
 
 
 OFFICE = ["Office: main", "u-1", "vpn", "yes", "no"]
@@ -179,6 +187,9 @@ state(list=[OFFICE, HOME])
 asked = iter(["me", "secret"])
 page_module.vraag_tekst = lambda *a, **k: next(asked)
 page.add(str(ovpn))
+_until = time.monotonic() + 20   # (it takes a few commands one after the other: on a busy computer longer than one settle())
+while time.monotonic() < _until and not any("set vpn.secrets" in x["stdin"] for x in calls()):
+    settle(1)
 settle()
 check(any("import" in x["args"] for x in calls()) and any("set vpn.secrets password=secret" in x["stdin"] for x in calls()),
       "the page: a file that needs a sign-in asks for it at once")

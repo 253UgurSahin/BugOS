@@ -351,19 +351,6 @@
    }
   },
   {
-   "page": "vpn",
-   "anchor": "home-wireguard",
-   "kind": "row",
-   "title": {
-    "en": "Home (WireGuard)",
-    "nl": "Thuis (WireGuard)"
-   },
-   "description": {
-    "en": "Not connected",
-    "nl": "Niet verbonden"
-   }
-  },
-  {
    "page": "bluetooth",
    "anchor": "section-your-devices",
    "kind": "section",

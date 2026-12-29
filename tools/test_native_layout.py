@@ -80,6 +80,7 @@ ZELFDE_MAG = {
     "Adobe Photoshop 2025",   # a sample program in Windows apps
     # Sample controllers and games (Devices > Controllers, Gaming > Recent games): product and game names.
     "Xbox Wireless Controller", "Baldur's Gate 3", "Cyberpunk 2077", "Hearts of Iron IV",
+    "Home (WireGuard)",   # a sample VPN: the name that somebody gave it
     "In games",   # Controllers: a card heading that is the same in Dutch
     # Namen die het systeem zelf geeft (PipeWire, BlueZ): die vertaalt BugOS niet, ook niet in de voorbeeldstand.
     "Bugie's headphones", "Built-in speakers", "TV (HDMI)",
