@@ -1452,6 +1452,15 @@ class Fotos(QWidget):
         extra = (self.crop_title, self.crop_size)
         for x in extra:
             x.show()
+        # In a very small window Cancel is only its cross: the words of the two that save stay readable.
+        cancel = t("Annuleren", "Cancel")
+        self.k_crop_cancel.setAccessibleName(cancel)
+        for words in (cancel, ""):
+            self.k_crop_cancel.setText(words)
+            self.k_crop_cancel.setToolTip(platte_tip("" if words else cancel))
+            self.crop_buttons.invalidate()
+            if self.crop_buttons.sizeHint().width() <= room:
+                break
         bar.activate()      # (the two rows remember their width: also while the bar itself is not there yet)
         row = self.crop_row.sizeHint().width()
         one = row + bar.spacing() + self.crop_buttons.sizeHint().width() <= room

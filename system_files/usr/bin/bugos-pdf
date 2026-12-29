@@ -1172,7 +1172,7 @@ class Bewerkbalk(QFrame):
         self.k_stop = Knop(t("Stoppen", "Stop"), "stil", "lijn:stop")
         self.k_stop.clicked.connect(lambda: self.lezer.stop_bewerken(self.lezer.blad()))
         lay.addWidget(self.k_stop)   # saving is in the panel on the right (FormKant)
-        for k in (*self.knoppen.values(), self.k_ander):
+        for k in (*self.knoppen.values(), self.k_ander, self.k_stop):
             k.setAccessibleName(k.text())
 
     @staticmethod
@@ -1186,10 +1186,12 @@ class Bewerkbalk(QFrame):
         its room is always kept free: choosing a tool does not move the tools."""
         lay, other = self.layout(), self.k_ander
         self.hint.hide()
-        for names, other_name in ((True, True), (True, False), (False, True), (False, False)):
+        for names, other_name, stop_name in ((True, True, True), (True, False, True), (False, True, True), (False, False, True),
+                                             (False, False, False)):
             for k in self.knoppen.values():
                 self._write(k, names)
             self._write(other, other_name)
+            self._write(self.k_stop, stop_name)
             needs = lay.sizeHint().width()
             if needs + (0 if other.isVisibleTo(self) else other.sizeHint().width() + lay.spacing()) <= self.width():
                 break
