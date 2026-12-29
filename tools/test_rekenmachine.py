@@ -229,13 +229,13 @@ _sp = w.soort.mapTo(w, QPoint(0, 0))
 _knoppen = [k.objectName() for k in _bar.window_buttons.buttons()]
 klopt(_bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == w.width() and _bar.height() == 38
       and not _bar.line, "title bar: on top, full width, 38 px, no hairline")
-klopt((_kp.x(), _kp.y(), w.k_menu.width(), w.k_menu.height()) == (8, 6, 28, 26) and w.k_menu.menu_ is w.menu,
-      f"title bar: the ≡ 28x26 at x=8 opens the calculator menu ({_kp.toTuple()})")
+klopt((_kp.x(), _kp.y(), w.k_menu.width(), w.k_menu.height()) == (8, 4, 32, 30) and w.k_menu.menu_ is w.menu,
+      f"title bar: the ≡ 32x30 at x=8 opens the calculator menu ({_kp.toTuple()})")
 _vrij = (_kp.x() + w.k_menu.width(), _bar.window_buttons.mapTo(w, QPoint(0, 0)).x())
 klopt(w.soort.parentWidget() is _bar.centre_zone and abs(_sp.x() + w.soort.width() / 2 - sum(_vrij) / 2) <= 1
-      and _sp.y() == 6 and w.soort.height() == 26 and all(k.height() == 22 for k in w.soort.knoppen),
+      and _sp.y() == 4 and w.soort.height() == 30 and all(k.height() == 26 for k in w.soort.knoppen),
       f"title bar: the Standard | Scientific segment centred between ≡ and the window buttons, as on the canvas, "
-      f"22 px items ({_sp.toTuple()}, {w.soort.width()}, room {_vrij})")
+      f"26 px items ({_sp.toTuple()}, {w.soort.width()}, room {_vrij})")
 # At its narrowest the window still fits the whole segment ('Wetenschap' was cut off at 300 px in Dutch).
 _breed = w.size()
 w.resize(200, w.height())
@@ -249,8 +249,8 @@ klopt(w.width() >= 300 and w.width() >= _bar.minimumSizeHint().width()
 w.resize(_breed)
 QTest.qWait(30)
 klopt(_knoppen == ["titlebar_min", "titlebar_close"]
-      and _bar.window_buttons.buttons()[-1].mapTo(w, QPoint(0, 0)).x() + 32 == w.width() - 6,
-      f"title bar: minimize and close (32x26, no maximize) flush right ({_knoppen})")
+      and _bar.window_buttons.buttons()[-1].mapTo(w, QPoint(0, 0)).x() + 44 == w.width() - 6,
+      f"title bar: minimize and close (44x30, no maximize) flush right ({_knoppen})")
 klopt(w.strook.mapTo(w, QPoint(0, 0)).y() >= 38, "the strip starts under the bar")
 
 

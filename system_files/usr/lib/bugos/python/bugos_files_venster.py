@@ -203,7 +203,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         rechts.setContentsMargins(20, 10, 20, 8)
         rechts.setSpacing(8)
         bar = self.titlebar
-        bar.set_window_button_gap(4)   # (step 3 lays this bar out with a 4 px gap, also between the window buttons)
         self.terug_knop = bar.add_back(self.terug)
         self.vooruit_knop = bar.add_forward(self.vooruit)
         self.pad_vak = PadVak()

@@ -593,7 +593,7 @@ klopt(_pen.size().toTuple() == (34, 30) and bw.knop_ongedaan.size().toTuple() ==
       f"tool cells 34x30, undo and redo 30x30 ({_pen.size().toTuple()}, {bw.knop_ongedaan.size().toTuple()})")
 klopt(_bar.window_buttons.buttons() == [_bar.window_buttons.close_], "only a close button")
 _wk = _bar.window_buttons.mapTo(bw, QPoint(0, 0))
-klopt(_wk.x() + _bar.window_buttons.width() == bw.width() - 6 and _wk.y() == 9,
+klopt(_wk.x() + _bar.window_buttons.width() == bw.width() - 6 and _wk.y() == 7,
       f"close sits flush right, 6 px in, and centred in the bar ({_wk.x()},{_wk.y()})")
 _opslaan = [k for k in _bar.right_zone.findChildren(QPushButton) if k.property("rol") == "opslaanals"]
 klopt(len(_opslaan) == 1 and _opslaan[0].mapTo(bw, QPoint(0, 0)).x() + _opslaan[0].width() <= _wk.x(),

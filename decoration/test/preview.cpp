@@ -636,14 +636,14 @@ int main(int argc, char **argv)
                 continue;
             }
             if (scale == 1.0) {
-                // The canvas, 'other app': buttons 32 x 26 at x 436, 478 and 520 in a 558 px bar, icon at 14, 11.
-                check(min->geometry() == QRectF(436, 6, 32, 26) && max->geometry() == QRectF(478, 6, 32, 26) && close->geometry() == QRectF(520, 6, 32, 26),
-                      QStringLiteral("%1: buttons where the canvas has them (%2, %3, %4)")
+                // The canvas, 'other app': buttons 44 x 30 at x 420, 464 and 508 in a 558 px bar, icon at 14, 11.
+                check(min->geometry() == QRectF(420, 4, 44, 30) && max->geometry() == QRectF(464, 4, 44, 30) && close->geometry() == QRectF(508, 4, 44, 30),
+                      QStringLiteral("%1: buttons where they should be (%2, %3, %4)")
                           .arg(tag)
                           .arg(min->geometry().x())
                           .arg(max->geometry().x())
                           .arg(close->geometry().x()));
-                check(menu->geometry() == QRectF(8, 6, 28, 26), QStringLiteral("%1: the icon button is 28 x 26 at 8, so the icon is at 14").arg(tag));
+                check(menu->geometry() == QRectF(6, 4, 32, 30), QStringLiteral("%1: the icon button is 32 x 30 at 6, so the icon is at 14").arg(tag));
             }
             check(near(pixel(img, QPointF(m + 200, m + 4)), BugOS::rgb(theme.tokens->achter)), QStringLiteral("%1: the bar is %2").arg(tag, BugOS::rgb(theme.tokens->achter).name()));
             check(near(pixel(img, QPointF(m + 200, m + top - 0.3)), BugOS::rgb(theme.tokens->rand)), QStringLiteral("%1: the hairline under the bar is %2").arg(tag, BugOS::rgb(theme.tokens->rand).name()));
@@ -905,7 +905,7 @@ int main(int argc, char **argv)
             settle(d.decoration);
             const QString now = places(d);
             check(now == places(like), QStringLiteral("a window that changes what it can do: its buttons move (%1; expected %2)").arg(now, places(like)));
-            check(can == 0 || now.endsWith(QLatin1String(" 520,6 32x26")), QStringLiteral("the last one stands at the edge (%1)").arg(now));
+            check(can == 0 || now.endsWith(QLatin1String(" 508,4 44x30")), QStringLiteral("the last one stands at the edge (%1)").arg(now));
             like.window->setCloseable(true);
             like.window->setMaximizeable(true);
             like.window->setMinimizeable(true);

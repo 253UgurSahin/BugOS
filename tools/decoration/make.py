@@ -260,6 +260,7 @@ def make() -> str:
         "AppIcon": tb["icon"],
         "ButtonWidth": tb["window_button"][0],
         "ButtonHeight": tb["window_button"][1],
+        "MenuButtonWidth": tb["menu_button"][0],
         "ButtonRadius": tb["button_radius"],
         "GlyphSize": tb["glyph"],
         "GlyphLine": tb["glyph_line"],

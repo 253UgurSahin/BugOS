@@ -950,14 +950,14 @@ class Muziek(QWidget):
             QPushButton#nav:hover {{ background: {K['knop']}; }}
             QPushButton#nav:checked {{ {bugos_ui.chosen_css('knop_hover')} font-weight: 600; }}
             {bugos_ui.row_ring_css(7, 10, 'QPushButton#nav', button=True)}
-            QPushButton#navsectie {{ text-align: left; padding: 4px 10px; border: none; border-radius: 6px;
-                background: transparent; color: {K['tekst3']}; font-size: {bugos_ui.px(11)}px; font-weight: 600;
+            QPushButton#navsectie {{ text-align: left; padding: 7px 10px; border: none; border-radius: 6px;
+                background: transparent; color: {K['tekst3']}; font-size: {bugos_ui.px(12)}px; font-weight: 600;
                 letter-spacing: 0.6px; }}
             QPushButton#navsectie:hover {{ color: {K['tekst']}; }}
             QPushButton#navsectie:checked {{ {bugos_ui.chosen_css('achter')} }}
-            {bugos_ui.row_ring_css(4, 10, 'QPushButton#navsectie', button=True)}
-            QPushButton#navplus {{ border: none; background: transparent; border-radius: 6px; min-width: 22px;
-                max-width: 22px; min-height: 22px; max-height: 22px; }}
+            {bugos_ui.row_ring_css(7, 10, 'QPushButton#navsectie', button=True)}
+            QPushButton#navplus {{ border: none; background: transparent; border-radius: 6px; min-width: 28px;
+                max-width: 28px; min-height: 28px; max-height: 28px; }}
             QPushButton#navplus:hover {{ background: {K['knop']}; }}
             QPushButton#navplus[ring="true"] {{ border: 2px solid {K['accent']}; padding: 4px 14px; }}
             QListWidget#zijlijsten {{ background: transparent; border: none; }}

@@ -1115,7 +1115,7 @@ klopt(not w.balk.isVisible() and not w.voet.isVisible(), "zonder archief: alleen
 
 def bar_checks(win, tag: str, title_x: int) -> None:
     """The window's own title bar (design step 12): on top, 38 px, no hairline, only close, flush right; the name
-    after ≡ (x=42), or alone at 14 px in the progress window (canvas Switch pattern)."""
+    after ≡ (x=46), or alone at 14 px in the progress window (canvas Switch pattern)."""
     bar = win.titlebar
     tx = bar.title.mapTo(win, QPoint(0, 0)).x()
     last = bar.window_buttons.buttons()[-1].mapTo(win, QPoint(0, 0))
@@ -1123,13 +1123,13 @@ def bar_checks(win, tag: str, title_x: int) -> None:
     klopt(bar.mapTo(win, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == win.width() and bar.height() == 38
           and not bar.line, f"{tag}: title bar on top, full width, 38 px, no hairline ({bar.height()})")
     klopt(tx == title_x and (menu is None and not win.k_meer.isVisible() if title_x == 14
-                             else menu.isVisible() and menu.mapTo(win, QPoint(0, 0)).toTuple() == (8, 6)),
+                             else menu.isVisible() and menu.mapTo(win, QPoint(0, 0)).toTuple() == (8, 4)),
           f"{tag}: the name at x={title_x}" + (" without ≡" if title_x == 14 else " after ≡ at x=8") + f" ({tx})")
     klopt([k.objectName() for k in bar.window_buttons.buttons()] == ["titlebar_close"]
-          and (last.x() + 32, last.y()) == (win.width() - 6, 6), f"{tag}: only close, flush right ({last.toTuple()})")
+          and (last.x() + 44, last.y()) == (win.width() - 6, 4), f"{tag}: only close, flush right ({last.toTuple()})")
 
 
-bar_checks(w, "window", 42)
+bar_checks(w, "window", 46)
 
 # Een zip openen.
 W = TMP / "venster"

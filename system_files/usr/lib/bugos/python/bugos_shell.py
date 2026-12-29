@@ -10,7 +10,7 @@ import sys
 from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QColor, QIcon
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSlider, QAccessibleWidget, QBoxLayout, QDialog, QFrame, QGraphicsDropShadowEffect,
+    QAbstractButton, QAbstractSlider, QAccessibleWidget, QBoxLayout, QComboBox, QDialog, QFrame, QGraphicsDropShadowEffect,
     QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout,
     QWidget,
 )
@@ -101,6 +101,8 @@ class Rij(QFrame):
     """Eén regel in een kaart: icoontje, naam, een regel uitleg, en rechts een schuifje, knop of pijltje.
 
     klikbaar=True: de hele regel is een knop (muis, Enter of spatie) en geeft 'geklikt'.
+    Otherwise a click anywhere on the row is for the one thing on the right that it is about: it flips the switch, opens the
+    list or opens the '…' menu (row_target). Not for the keyboard: Tab already goes to that switch or button.
     Is de regel te smal (klein venster, 150 %, grote letters), dan gaan de knoppen of keuzes rechts onder de tekst,
     zoals een instellingenkaart in Windows 11. Getallen (Taakbeheer) blijven altijd rechts staan, onder hun kopjes."""
 
@@ -154,6 +156,37 @@ class Rij(QFrame):
         if self._kan_stapelen():
             # Anders legt de layout de breedte van één regel vast als minimum, en wordt de regel nooit smaller.
             lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+
+    def row_target(self) -> QWidget | None:
+        """What a click on the row itself is for: the only switch, drop-down list or button that opens a menu (property
+        'row_opens') on the right. Two of them, a button that does something at once ("Remove"), or something that is
+        off or hidden: a click on the row does nothing."""
+        r = self.rechts
+        if r is None or r.isHidden() or self.property("klikbaar") == "true":
+            return None
+        around = [w for w in (r, *r.findChildren(QWidget)) if isinstance(w, (QAbstractButton, QComboBox, QAbstractSlider))
+                  and w.isVisibleTo(self) and not isinstance(w.parentWidget(), QComboBox)]
+        if len(around) != 1 or not around[0].isEnabled():
+            return None
+        w = around[0]
+        return w if isinstance(w, (Schuif, QComboBox)) or w.property("row_opens") is True else None
+
+    def enterEvent(self, e) -> None:  # noqa: N802
+        self._row_hover(self.row_target() is not None)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self._row_hover(False)
+        super().leaveEvent(e)
+
+    def _row_hover(self, on: bool) -> None:
+        """The row lights up under the mouse when a click on it does something."""
+        if self.property("klikbaar") == "true" or on == (self.property("rowtarget") == "true"):
+            return
+        self.setProperty("rowtarget", "true" if on else "false")
+        self.setCursor(Qt.CursorShape.PointingHandCursor) if on else self.unsetCursor()
+        self.style().unpolish(self)
+        self.style().polish(self)
 
     def _kan_stapelen(self) -> bool:
         """Alleen iets om te bedienen (keuzes, knoppen, een schuifbalk) mag onder de tekst; getallen niet."""
@@ -291,6 +324,10 @@ class Rij(QFrame):
         elif self.property("klikbaar") == "true" and e.button() == Qt.MouseButton.LeftButton \
                 and self.rect().contains(e.position().toPoint()):
             self.geklikt.emit()
+        elif e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()) \
+                and (target := self.row_target()) is not None:
+            # (After this event: a menu that opens in it would keep the mouse.)
+            QTimer.singleShot(0, target, target.showPopup if isinstance(target, QComboBox) else target.click)
         super().mouseReleaseEvent(e)
 
     def keyPressEvent(self, e) -> None:  # noqa: N802
@@ -713,7 +750,7 @@ class Venster(QWidget):
             self.statusregel = QWidget()
             self.statusregel.setObjectName("statusregel")
             self.statusregel.setProperty("titlebar", True)
-            self.statusregel.setFixedHeight(bugos_ui.px(26))
+            self.statusregel.setFixedHeight(bugos_ui.px(32))
             self.status_lay = QHBoxLayout(self.statusregel)
             self.status_lay.setContentsMargins(14, 1, 14, 0)   # 1: the hairline on top
             self.status_lay.setSpacing(16)
@@ -876,7 +913,7 @@ class VraagDialoog(QDialog):
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
         knoppen.addStretch(1)
-        self.nee = Knop(nee or t("Annuleren", "Cancel"), "stil")
+        self.nee = Knop(nee or t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.nee.clicked.connect(self.reject)
         self.ja = Knop(ja, "hoofd")
         self.ja.clicked.connect(self.accept)

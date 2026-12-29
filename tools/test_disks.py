@@ -636,13 +636,13 @@ _vv = venster.ververs.mapTo(venster, QPoint(0, 0))
 _last = _bar.window_buttons.buttons()[-1].mapTo(venster, QPoint(0, 0))
 klopt(_bar.mapTo(venster, QPoint(0, 0)) == QPoint(0, 0) and _bar.width() == venster.width() and _bar.height() == 38
       and not _bar.line, f"Disks: title bar on top, full width, 38 px, no hairline ({_bar.height()})")
-klopt(venster.k_menu.mapTo(venster, QPoint(0, 0)).toTuple() == (8, 6) and _tx == 42,
+klopt(venster.k_menu.mapTo(venster, QPoint(0, 0)).toTuple() == (8, 4) and _tx == 46,
       f"Disks: ≡ at x=8 and the name 6 px after it ({_tx})")
-klopt(venster.ververs.objectName() == "titlebar_action" and venster.ververs.size().toTuple() == (32, 26)
-      and _vv.y() == 6 and _vv.x() + 32 + 12 == _wb.x(),
-      f"Disks: refresh is a 32x26 title bar action, 12 px before the window buttons ({_vv.toTuple()}, {_wb.toTuple()})")
+klopt(venster.ververs.objectName() == "titlebar_action" and venster.ververs.size().toTuple() == (36, 30)
+      and _vv.y() == 4 and _vv.x() + 36 + 12 == _wb.x(),
+      f"Disks: refresh is a 36x30 title bar action, 12 px before the window buttons ({_vv.toTuple()}, {_wb.toTuple()})")
 klopt([k.objectName() for k in _bar.window_buttons.buttons()] == ["titlebar_min", "titlebar_max", "titlebar_close"]
-      and (_last.x() + 32, _last.y()) == (venster.width() - 6, 6),
+      and (_last.x() + 44, _last.y()) == (venster.width() - 6, 4),
       f"Disks: minimize, maximize and close flush right ({_last.toTuple()})")
 
 

@@ -176,12 +176,12 @@ class ZoomControl(QWidget):
     def stijl() -> str:
         """A small, quiet slider and small buttons for the thin status line (those of every app are made for a settings page)."""
         return f"""
-QPushButton#rond_klein {{ min-width: {px(24)}px; max-width: {px(24)}px; min-height: {px(24)}px; max-height: {px(24)}px;
-  border-radius: {px(24) // 2}px; }}
-QSlider#zoomschuif {{ min-height: 18px; max-height: 18px; }}
+QPushButton#rond_klein {{ min-width: {px(28)}px; max-width: {px(28)}px; min-height: {px(28)}px; max-height: {px(28)}px;
+  border-radius: {px(28) // 2}px; }}
+QSlider#zoomschuif {{ min-height: 24px; max-height: 24px; }}
 QSlider#zoomschuif::groove:horizontal {{ height: 4px; border-radius: 2px; background: {K['rand_sterk']}; }}
 QSlider#zoomschuif::sub-page:horizontal {{ height: 4px; border-radius: 2px; background: {K['tekst3']}; }}
-QSlider#zoomschuif::handle:horizontal {{ width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;
+QSlider#zoomschuif::handle:horizontal {{ width: 16px; height: 16px; margin: -7px 0; border-radius: 8px;
   background: #FFFFFF; border: 1px solid {K['rand_sterk']}; }}
 QSlider#zoomschuif::handle:horizontal:hover {{ border-color: {K['accent']}; }}
 QSlider#zoomschuif[ring="true"]::handle:horizontal {{ border: 3px solid {K['accent']}; }}

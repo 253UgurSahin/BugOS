@@ -1306,8 +1306,8 @@ pg = venster.paginas["programmas"]
 venster.ga_naar("programmas")
 wacht()
 klopt(len(pg.rijen) == 11 and list(pg.rijen)[5:10] == ["pdf", "kantoor", "rekenen", "presentaties", "zip"]
-      and pg.rijen["kantoor"].uitleg.text() == "LibreOffice Writer" and pg.rijen["zip"].uitleg.text() == "Uitpakken"
-      and pg.rijen["presentaties"].uitleg.text() == "LibreOffice Impress"
+      and pg.choices["kantoor"].currentText() == "LibreOffice Writer" and pg.choices["zip"].currentText() == "Uitpakken"
+      and pg.choices["presentaties"].currentText() == "LibreOffice Impress"
       and pg.ander.text() == "Een ander soort bestand…",
       f"programma's: elf soorten (ook Word, Excel, PowerPoint en zip) en 'Een ander soort bestand...' "
       f"({[(k, r.uitleg.text()) for k, r in pg.rijen.items()]})")
@@ -1419,20 +1419,26 @@ klopt(_gestart == [("bugos-store", "appstream://org.kde.skanpage")],
 _gestart.clear()
 _echt_apps_voor = sm.bi.apps_voor
 sm.bi.apps_voor = lambda sleutel, taal="nl": []
-_items19 = venster.paginas["programmas"].keuzes("mail")
+_apps_page = venster.paginas["programmas"]
+_apps_page.toon({"mail": ("", [])})
 sm.bi.apps_voor = _echt_apps_voor
-_items19[0][2]()
-klopt(len(_items19) == 1 and _gestart == [("bugos-store", "--zoek", "mail")]
-      and _items19[0][1] == "Een app zoeken in de Winkel",
-      f"B-19: geen mailprogramma: de Winkel zoekt meteen naar mail-apps ({_gestart})")
+_choice = _apps_page.choices["mail"]
+_lines = [_choice.itemText(i) for i in range(_choice.count()) if _choice.itemText(i)]
+_apps_page.picked("mail", _choice.count() - 1)
+klopt(_lines == ["Nog niets gekozen", "Een app zoeken in de Winkel"] and _gestart == [("bugos-store", "--zoek", "mail")]
+      and _choice.currentText() == "Nog niets gekozen",
+      f"B-19: geen mailprogramma: de Winkel zoekt meteen naar mail-apps ({_lines} {_gestart})")
 # With apps: they come first, 'Get an app in the Store' last (Windows: "Look for an app in the Microsoft Store").
 _gestart.clear()
-_items_pres = venster.paginas["programmas"].keuzes("presentaties")
-_items_pres[-1][2]()
+_now = sm.bi.standaard_app("presentaties")
+_apps_page.toon({"presentaties": (_now, sm.bi.apps_voor("presentaties", "nl"))})
+_choice = _apps_page.choices["presentaties"]
+_lines = [_choice.itemText(i) for i in range(_choice.count()) if _choice.itemText(i)]
+_apps_page.picked("presentaties", _choice.count() - 1)
 sm.start = _echt_start
-klopt([x[1] for x in _items_pres] == ["LibreOffice Impress", "Een app zoeken in de Winkel"]
-      and _items_pres[0][0] == "vink" and _gestart == [("bugos-store", "--zoek", "office")],
-      f"Default apps: Presentations lists Impress (chosen), then 'Get an app in the Store' for office apps ({_gestart})")
+klopt(_lines == ["LibreOffice Impress", "Een app zoeken in de Winkel"] and _choice.currentText() == "LibreOffice Impress"
+      and _choice.isEnabled() and _gestart == [("bugos-store", "--zoek", "office")],
+      f"Default apps: Presentations lists Impress (chosen), then 'Get an app in the Store' for office apps ({_lines} {_gestart})")
 klopt("presentaties" in venster.paginas["programmas"].rijen
       and venster.paginas["programmas"].rijen["presentaties"].titel.text() == "Presentaties (PowerPoint)",
       "Default apps: the page has a Presentations (PowerPoint) row")

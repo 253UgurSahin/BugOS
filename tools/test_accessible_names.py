@@ -89,6 +89,7 @@ ROLE_EXCEPTIONS = {
 # What you can click and do not reach with Tab, with the reason.
 MOUSE_EXCEPTIONS = {
     "Minikaart": "the small map next to a text: a second scroll bar, and the keys that move the cursor move it too",
+    "SchakelRij": "a click on the row is the same as one on its switch, which Tab reaches",
 }
 
 fouten = 0

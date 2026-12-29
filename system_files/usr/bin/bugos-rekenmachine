@@ -115,7 +115,8 @@ def _meng(a: str | QColor, b: str | QColor, deel: float) -> QColor:
 
 
 class Toets(QAbstractButton):
-    """One key, painted: round like on a good desk calculator (step 9 design), the scientific ones as soft squares.
+    """One key, painted: with round ends and as wide as its place (what you see is what you can press), the scientific ones
+    as soft squares.
 
     soort: 'cijfer' (light), 'bewerking' (dark: ÷ × − +), 'is' (the red =), 'functie' (a ring: ± % ⌫),
     'wis' (C, red letters in a ring) or 'wetenschap' (sin, cos ...)."""
@@ -151,12 +152,12 @@ class Toets(QAbstractButton):
         return None, QColor(K["tekst2"]), QColor(K["rand"]), 18, QFont.Weight.Medium
 
     def vorm(self) -> QRectF:
-        """Where the key is drawn: a circle (or a soft square) in the middle of the space it gets."""
+        """Where the key is drawn: a pill (or a soft square) that fills the space it gets."""
         r = QRectF(self.rect()).adjusted(1, 1, -1, -3)
         if self.soort == "wetenschap":
             w, h = min(r.width(), bugos_ui.px(64)), min(r.height(), bugos_ui.px(64))
         else:
-            w = h = min(r.width(), r.height(), bugos_ui.px(76))
+            w, h = min(r.width(), bugos_ui.px(120)), min(r.height(), bugos_ui.px(76))
         return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
 
     def paintEvent(self, _e) -> None:  # noqa: N802 (Qt name)
@@ -164,7 +165,7 @@ class Toets(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         vak = self.vorm()
-        hoek = bugos_ui.px(12) if self.soort == "wetenschap" else vak.width() / 2
+        hoek = bugos_ui.px(12) if self.soort == "wetenschap" else min(vak.width(), vak.height()) / 2
         if not self.isEnabled():
             p.setOpacity(0.4)
         richting = "#FFFFFF" if bugos_ui.DONKER else "#000000"
@@ -469,7 +470,7 @@ class Rekenmachine(QWidget):
             for c, (code, tekst, soort, uitleg) in enumerate(rij):
                 rooster.addWidget(self._knop(code, tekst, soort, uitleg), r, c)
         toetsen.addLayout(rooster, 4)
-        lay.addLayout(toetsen, 5)
+        lay.addLayout(toetsen, 7)
 
         self.zet_wetenschappelijk(self.inst["wetenschappelijk"], bewaar=False)
         self.thema_veranderd()
@@ -536,14 +537,14 @@ class Rekenmachine(QWidget):
             QWidget#rekenmachine {{ background: {K['achter']}; }}
             QLabel#somregel {{ color: {K['tekst2']}; font-size: {bugos_ui.px(18)}px; }}
             QLabel#geheugenlabel {{ color: {K['tekst3']}; font-weight: 600; }}
-            QFrame#segment[klein="true"] QPushButton {{ min-height: 20px; max-height: 20px; padding: 0 8px; font-size: 11px;
+            QFrame#segment[klein="true"] QPushButton {{ min-height: 26px; max-height: 26px; padding: 0 10px; font-size: 12px;
                 letter-spacing: 0.4px; }}
             QFrame#wetlijn {{ background: {K['rand']}; margin: 8px 0; }}
-            QFrame#segment[titlebar="true"] QPushButton {{ min-height: {bugos_ui.px(22)}px; max-height: {bugos_ui.px(22)}px;
+            QFrame#segment[titlebar="true"] QPushButton {{ min-height: {bugos_ui.px(26)}px; max-height: {bugos_ui.px(26)}px;
                 padding: 0 10px; }}
-            QFrame#segment[klein="true"] QPushButton[ring="true"] {{ min-height: 16px; max-height: 16px; padding: 0 6px; }}
-            QFrame#segment[titlebar="true"] QPushButton[ring="true"] {{ min-height: {bugos_ui.px(22) - 4}px;
-                max-height: {bugos_ui.px(22) - 4}px; padding: 0 8px; }}
+            QFrame#segment[klein="true"] QPushButton[ring="true"] {{ min-height: 22px; max-height: 22px; padding: 0 8px; }}
+            QFrame#segment[titlebar="true"] QPushButton[ring="true"] {{ min-height: {bugos_ui.px(26) - 4}px;
+                max-height: {bugos_ui.px(26) - 4}px; padding: 0 8px; }}
         """)
         for k in self.knoppen.values():
             k.update()

@@ -31,7 +31,7 @@ from bugos_ui import K, TINTEN, lijn_icoon, lijn_pixmap, zoeksleutel
 
 KNOP_HOOGTE = 32      # a plain button, a pill (redesign 2026-12)
 KNOP_GROOT = 40       # de grote hoofdknop van Welkom, Back-up en Overstap
-SCHUIF_MAAT = (36, 20)  # the on/off switch (redesign 2026-12; Windows 11: 40 x 20)
+SCHUIF_MAAT = (44, 24)  # the on/off switch: big enough to hit and to see from a distance (Windows 11: 40 x 20)
 
 def lettertype(punten: int, vet: bool = False) -> QFont:
     f = QFont()
@@ -817,6 +817,19 @@ class SchakelRij(QFrame):
         self.schuif.setAccessibleName(naam)
         self.schuif.toggled.connect(self.omgezet.emit)
         lay.addWidget(self.schuif, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        e.accept()   # one click, as on the switch itself
+
+    def mousePressEvent(self, e) -> None:  # noqa: N802
+        e.accept()
+
+    def mouseReleaseEvent(self, e) -> None:  # noqa: N802
+        """A click anywhere on the row flips the switch."""
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()) and self.schuif.isEnabled():
+            self.schuif.click()
+        e.accept()
 
 
 class Schakelaar(SchakelRij):

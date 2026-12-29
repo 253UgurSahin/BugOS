@@ -169,7 +169,7 @@ def pas(schaal: str, letters: float = 1.0, teksten: bool = False, smal: bool = F
     the Users, Performance and Services pages slid sideways there, while 1280 x 800 fitted)."""
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import (
-        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QLabel, QLayout, QLineEdit, QPushButton,
+        QAbstractButton, QAbstractItemView, QAbstractScrollArea, QApplication, QComboBox, QLabel, QLayout, QLineEdit, QPushButton,
         QStyle, QStyleOptionFrame, QToolButton, QWidget,
     )
 
@@ -249,6 +249,8 @@ def pas(schaal: str, letters: float = 1.0, teksten: bool = False, smal: bool = F
             for w in venster.findChildren(QWidget):
                 if w.isVisible() and isinstance(w, (QLabel, QAbstractButton)) and w.text().strip():
                     gezien.add(" ".join(w.text().split()))
+                elif w.isVisible() and isinstance(w, QComboBox) and w.currentText().strip():
+                    gezien.add(" ".join(w.currentText().split()))
             for x in sorted(gezien):
                 print(f"TEKST {app_naam} {staat} {x}", flush=True)
             return
@@ -553,7 +555,7 @@ klopt('QLabel[rol="titel"] { font-family: "Inter"; font-size: 22px; font-weight:
       and "font-size: 13px; }" in css.split('QLabel[rol="sub"]')[1].split("\n")[0],
       "P06: page title 22 px semibold, big numbers 32 px thin, the line below 13 px")
 klopt("Funnel" not in css, "P06: one typeface: no Funnel Display in the apps any more")
-klopt(Schuif().sizeHint() == QSize(36, 20) and Schuif().size() == QSize(36, 20), "P07: the on/off switch is 36 x 20")
+klopt(Schuif().sizeHint() == QSize(44, 24) and Schuif().size() == QSize(44, 24), "P07: the on/off switch is 44 x 24")
 klopt("QPushButton#rond { min-width: 36px; max-width: 36px; min-height: 36px; max-height: 36px; border-radius: 18px;" in css
       and "QPushButton#rond_klein { min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; border-radius: 16px;" in css,
       "P08: round buttons 36 and 32 px")
@@ -1209,10 +1211,10 @@ _plus = getattr(_ui, "plus", None)
 klopt(isinstance(_plaatjes, inst.Doorloop) and len(_pl) == 3 and all(k.iconSize() == QSize(144, 81) for k in _pl)
       and _alles[-1:] == [_plus],
       f"D05: Appearance: {len(_pl)} pictures of 144 x 81 and the dashed '+' tile last, in a Doorloop")
-klopt(bool(_pl) and _eigen is not None and _eigen.objectName() == "tekstlink"
+klopt(bool(_pl) and _eigen is not None and _eigen.height() >= 32 and not _eigen.icon().isNull()
       and _eigen.mapTo(_ui, QPoint(0, 0)).y() < _pl[0].mapTo(_ui, QPoint(0, 0)).y()
       and _eigen.width() >= _eigen.sizeHint().width(),
-      "D05 / step 7: 'Choose your own photo' is a red text link above the pictures, with its whole width")
+      "D05 / step 7: 'Choose a photo' is a button with an icon above the pictures, with its whole width")
 if isinstance(_plaatjes, inst.Doorloop) and _pl:
     # De Doorloop zelf, op een vaste breedte (hoe breed de pagina hier is, hangt af van het scherm van de test).
     _plek = _plaatjes.geometry()     # waar de plaatjes nu echt liggen: straks weer terug

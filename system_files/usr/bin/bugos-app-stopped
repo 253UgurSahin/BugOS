@@ -21,7 +21,7 @@ sys.path.insert(0, os.environ.get("BUGOS_PYTHON", "/usr/lib/bugos/python"))
 
 import bugos_crash as bc  # noqa: E402
 import bugos_pictures  # noqa: E402
-from bugos_ui import (K, Knop, label, lijn_icoon, maak_app, px, ring_around, t,  # noqa: E402  (before bugos_shell)
+from bugos_ui import (K, Knop, label, lijn_icoon, maak_app, px, t,  # noqa: E402  (before bugos_shell)
                       zet_label_icoon)
 from bugos_shell import als_dialoog  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (  # noqa: E402
     QDialog,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
 )
 
@@ -113,10 +112,7 @@ class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294
         self.text.setWordWrap(True)
         lay.addWidget(self.text)
 
-        self.more = QPushButton(t("Meer weten", "Details"))
-        self.more.setObjectName("meer")
-        ring_around(self.more, 4)
-        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more = Knop(t("Meer weten", "Details"), "stil", "lijn:onder")
         self.more.setCheckable(True)
         self.more.setAutoDefault(False)   # Space opens the details, Enter is still the main button
         self.details = label(details_text(req), "", kopieerbaar=True)
@@ -129,7 +125,7 @@ class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.close_button = Knop(t("Sluiten", "Close"), "gewoon")
+        self.close_button = Knop(t("Sluiten", "Close"), "gewoon", "lijn:kruis")
         self.close_button.clicked.connect(self.close)
         self.reopen_button = Knop(t("Opnieuw openen", "Reopen"), "hoofd", "lijn:opnieuw")
         self.reopen_button.setMinimumWidth(px(140))
@@ -148,8 +144,6 @@ class Stopped(QDialog):   # a dialog: Enter is the main button, Esc closes (B294
     def thema_veranderd(self) -> None:
         self.setStyleSheet(f"""
 QDialog#gestopt {{ background: {K['achter']}; }}
-QPushButton#meer {{ background: transparent; border: none; color: {K['tekst2']}; padding: 2px 0; text-align: left; }}
-QPushButton#meer:hover {{ color: {K['tekst']}; }}
 QLabel#details {{ color: {K['tekst2']}; font-family: monospace; }}
 """)
 

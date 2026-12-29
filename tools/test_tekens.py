@@ -161,8 +161,8 @@ klopt(w.zoekveld is _bar.search or w.zoekveld.parentWidget() is _bar.left_zone, 
 klopt((_pil.x(), _pil.y(), w.zoekveld.height()) == (12, 7, 30) and _pil.x() + w.zoekveld.width() + 10 == _sluit.x(),
       f"title bar: the search pill 30 px high from x=12 up to 10 px before close ({_pil.toTuple()}, "
       f"{w.zoekveld.width()}, close at {_sluit.x()})")
-klopt([k.objectName() for k in _knoppen] == ["titlebar_close"] and _sluit.x() + 32 == w.width() - 6
-      and _sluit.y() == 9, f"title bar: only close, 32x26, flush right and centred in the 44 px ({_sluit.toTuple()})")
+klopt([k.objectName() for k in _knoppen] == ["titlebar_close"] and _sluit.x() + 44 == w.width() - 6
+      and _sluit.y() == 7, f"title bar: only close, 44x30, flush right and centred in the 44 px ({_sluit.toTuple()})")
 klopt(w.tabs.mapTo(w, QPoint(0, 0)).y() >= 44, "the text tabs sit under the bar, as content")
 # With focus the pill stays the plain vlak pill (canvas step 12: no accent ring, the caret shows the focus), and the
 # text does not move.

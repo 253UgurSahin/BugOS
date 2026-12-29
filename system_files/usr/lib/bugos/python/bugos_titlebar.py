@@ -36,6 +36,7 @@ import os
 import re
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen,
@@ -469,8 +470,8 @@ def draw_text(p: QPainter, rect: QRectF, text: str, colour: QColor | str, weight
 class BarButton(QAbstractButton):
     """A painted button of the bar: a glyph on a rounded tile that only shows on hover, pressed or checked.
 
-    kind: 'window' (minimize, maximize), 'close' (red on hover), 'action' (32x26, 14 px glyph), 'menu' or 'back'
-    (28x26, 14 px glyph), 'tab' (the 26x26 '+' next to tabs, 13 px glyph), 'step' (28x26 with a 1 px rand border:
+    kind: 'window' (minimize, maximize), 'close' (red on hover), 'action' (36x30, 14 px glyph), 'menu' or 'back'
+    (32x30, 14 px glyph), 'tab' (the 28x28 '+' next to tabs, 13 px glyph), 'step' (32x30 with a 1 px rand border:
     the text editor's previous and next difference)."""
 
     def __init__(self, glyph: str, tip: str, kind: str = "action", parent: QWidget | None = None):
@@ -506,7 +507,8 @@ class BarButton(QAbstractButton):
             w, h = TITLE_BAR["action_button"]
             self.glyph_px = TITLE_BAR["menu_glyph"]
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setFixedSize(px(w), px(h))
+        # With large letters it grows from the size it once had: the room of the bar is for the text then.
+        self.setFixedSize(min(px(w), max(w, px(w * 0.75))), px(h))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.set_tip(tip)
 
@@ -607,7 +609,7 @@ class BarButton(QAbstractButton):
             p.setBrush(tegel)
             p.drawRoundedRect(r, straal, straal)
         if self.kind == "step" and not self.overlay:
-            # A 1 px border inside the 28x26 (box-sizing: border-box), on a device pixel.
+            # A 1 px border inside the button (box-sizing: border-box), on a device pixel.
             lijn = 1 / max(1.0, p.deviceTransform().m11())
             p.setPen(QPen(_kleur("rand", self), lijn))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -625,7 +627,7 @@ class BarButton(QAbstractButton):
 
 
 class SearchButton(BarButton):
-    """The magnifier a TitleSearch folds into when the bar is too narrow for it (32x26, like the bar's actions). A
+    """The magnifier a TitleSearch folds into when the bar is too narrow for it (36x30, like the bar's actions). A
     click, Enter or typing a letter opens the field over the bar; the letter goes into the field. It shows the 'on'
     tile (knop) while the folded field holds a search; Escape on it clears that search. Its tooltip is the field's,
     also when the app sets that later."""
@@ -1217,7 +1219,7 @@ class TitleTabBar(QTabBar):
         if close != "none":
             super().setTabsClosable(True)
         # QTabBar's own scroll buttons (Fusion boxes with grey borders) are painted here instead: flat chevrons on the
-        # bar, 26x26, like the '+' (scroll_buttons()).
+        # bar, as big as the '+' (scroll_buttons()).
         for k in self.findChildren(QToolButton):
             k.setAttribute(Qt.WidgetAttribute.WA_Hover)
             k.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1300,15 +1302,17 @@ class TitleTabBar(QTabBar):
         """The room before tab i that belongs to it: the 4 px between two tabs (none before the first)."""
         return self.gap if i > 0 else 0
 
-    # The x: a 16x16 button around a 6 px cross with a 1.2 px line (the canvas' 12.5 px '×' text glyph: 6x6 px of
-    # ink in a box as wide as the advance of '×'), 8 px after the name, softer than the name (soft_on).
-    X_GLYPH = 6
-    X_LINE = 1.2
-    X_BUTTON = 16
+    # The x: a 24x24 button around an 8 px cross, 8 px after the name, softer than the name (soft_on). It was 16x16
+    # around 6 px: too small to hit without aiming.
+    X_GLYPH = 8
+    X_LINE = 1.4
+    X_BUTTON = 24
+    X_ROOM = 12
 
     def x_advance(self, i: int) -> float:
-        """The room the canvas' '×' takes after the name: the advance of '×' in the tab's font."""
-        return text_width("×", self.tab_weight(i))
+        """The room the x takes after the name (its button reaches into the padding of the tab)."""
+        del i
+        return px(self.X_ROOM)
 
     def reserves_x(self, i: int) -> bool:
         """Does tab i keep room for its x? Only the open tab, with close='active' (PDF)."""
@@ -1443,7 +1447,7 @@ class TitleTabBar(QTabBar):
         self._herschik(self.currentIndex())
 
     def _knoppen(self) -> None:
-        """Our own x on each tab (a 16x16 button around an 8 px glyph); it shows where shows_x() says."""
+        """Our own x on each tab (a 24x24 button around an 8 px cross); it shows where shows_x() says."""
         if not self.tabsClosable():
             return
         for i in range(self.count()):
@@ -1451,7 +1455,7 @@ class TitleTabBar(QTabBar):
             if not isinstance(k, BarButton):
                 k = BarButton("close", t("Tabblad sluiten", "Close tab"), "tab")
                 k.setObjectName("titlebar_tab_close")
-                # The cross spans 12 of the 24 grid; with its round line ends it is X_GLYPH (6 px) of ink.
+                # The cross spans 12 of the 24 grid; with its round line ends it is X_GLYPH px of ink.
                 k.glyph_px = (self.X_GLYPH - self.X_LINE) * 24 / 12
                 k.line = self.X_LINE
                 k.setFixedSize(px(self.X_BUTTON), px(self.X_BUTTON))
@@ -1651,6 +1655,9 @@ class TitleBar(QWidget):
         self.left_fill = False   # the left zone reaches up to the centre zone (Files' path)
         self._druk: QPointF | None = None
         self._bewogen = False
+        self._near: BarButton | None = None      # the button the pointer is next to (near_button)
+        self._pressed: BarButton | None = None   # pressed next to it
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self._venster: QWidget | None = None
         self._fullscreen_hidden = False
         self._hints: tuple[QSize, QSize] | None = None   # the size hints the parent's layout last saw
@@ -1676,7 +1683,7 @@ class TitleBar(QWidget):
         self._layout()
 
     def add_menu(self, menu: QMenu, tip: str = "", ink: str = "tekst2") -> BarButton:
-        """The ≡ button (28x26) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open.
+        """The ≡ button (32x30) at the left. It opens `menu` 4 px under the bar and looks pressed while it is open.
         ink: the glyph colour at rest; tekst2 next to tabs (step 2), tekst next to the app's name (steps 8 to 10)."""
         k = BarButton("menu", tip or t("Menu", "Menu"), "menu")
         k.ink = ink
@@ -1710,7 +1717,7 @@ class TitleBar(QWidget):
         self._layout()
 
     def add_back(self, callback, tip: str = "") -> BarButton:
-        """Back (28x26 chevron). setEnabled(False) dims it when there is nowhere to go back to."""
+        """Back (32x30 chevron). setEnabled(False) dims it when there is nowhere to go back to."""
         k = BarButton("back", tip or t("Terug", "Back"), "back")
         k.setObjectName("titlebar_back")
         k.clicked.connect(lambda _c=False: callback())
@@ -1745,7 +1752,7 @@ class TitleBar(QWidget):
         return self.tabs
 
     def add_new_tab(self, callback, tip: str = "", extra: int = 0) -> BarButton:
-        """The 26x26 '+' (13 px glyph, tekst3) right after the last tab, 4 px from it (plus `extra`), as in canvas
+        """The 28x28 '+' (13 px glyph, tekst3) right after the last tab, 4 px from it (plus `extra`), as in canvas
         step 2. It is as high as the tabs."""
         k = BarButton("plus", tip or t("Nieuw tabblad", "New tab"), "tab")
         k.setObjectName("titlebar_new_tab")
@@ -1789,7 +1796,7 @@ class TitleBar(QWidget):
 
         A TitleSearch fits every window width. It keeps its designed `width` when there is room; in a narrower window
         it shrinks, centred on the window while it can, else in the room between the sides (a long title gives way
-        down to TITLE_KEEP px first). Below the field's min_width it folds into a 32x26 magnifier (SearchButton) in
+        down to TITLE_KEEP px first). Below the field's min_width it folds into a magnifier (SearchButton) in
         front of the actions, and the title has its room back: only then is it cut off with '…', and hidden when what
         is left would not mean anything, so it never vanishes and comes back as the window narrows. Files' path
         (no title) shrinks to its minimum before the field folds. A click, Ctrl+F (the field's setFocus) or typing on
@@ -1881,8 +1888,8 @@ class TitleBar(QWidget):
 
     def add_action(self, glyph: str, tip: str, callback=None, checkable: bool = False,
                    kind: str = "action", line: float | None = None) -> BarButton:
-        """A 32x26 icon button at the right, before the window buttons (search, print, view). kind='step': the
-        28x26 bordered button of the editor's previous and next difference. line: the glyph's line in px (default
+        """A 36x30 icon button at the right, before the window buttons (search, print, view). kind='step': the
+        bordered button of the editor's previous and next difference. line: the glyph's line in px (default
         TITLE_BAR glyph_line); a detailed glyph needs a thinner one (DETAIL_LINE)."""
         k = BarButton(glyph, tip, kind)
         k.overlay = self.overlay
@@ -2197,6 +2204,17 @@ class TitleBar(QWidget):
     def event(self, e) -> bool:
         if e.type() == QEvent.Type.LayoutRequest:
             self._layout()
+        elif e.type() in (QEvent.Type.HoverEnter, QEvent.Type.HoverMove):
+            at = e.position()
+            # (Over the button itself its own hover counts.)
+            on = self.near_button(at)
+            inside = on is not None and on.rect().contains(on.mapFrom(self, at.toPoint()))
+            if inside and on is self._near:
+                self._near = None
+            else:
+                self._hover_near(None if inside else at)
+        elif e.type() == QEvent.Type.HoverLeave:
+            self._hover_near(None)
         return super().event(e)
 
     # ---------------------------------------------------------------------------------------------- paint ---
@@ -2335,7 +2353,45 @@ class TitleBar(QWidget):
             self._fullscreen_hidden = False
             self.show()
 
+    def near_button(self, at: QPointF) -> "BarButton | None":
+        """The button a click on the bar next to it is for: right above or below it, and for the outer ones also up to the
+        edge of the window. In a maximized window the corner of the screen is the easiest place to hit."""
+        if not 0 <= at.y() < self.bar_height:
+            return None
+        found = [(k.mapTo(self, QPoint(0, 0)).x(), k) for k in self.findChildren(BarButton)
+                 if k.isVisibleTo(self) and not k.visibleRegion().isEmpty()]
+        if not found:
+            return None
+        found.sort(key=lambda f: f[0])
+        last_x, last = found[-1]
+        if at.x() >= last_x + last.width() and last.kind == "close":
+            return last
+        first_x, first = found[0]
+        if at.x() < first_x and first_x <= self.pad_left:
+            return first
+        return next((k for x, k in found if x <= at.x() < x + k.width()), None)
+
+    def _for(self, k: "BarButton", at: QPointF) -> bool:
+        return self.near_button(at) is k or k.rect().contains(k.mapFrom(self, at.toPoint()))
+
+    def _hover_near(self, at: QPointF | None) -> None:
+        k = self.near_button(at) if at is not None and self._druk is None else None
+        if k is self._near:
+            return
+        for b, on in ((self._near, False), (k, True)):
+            if b is not None and shiboken6.isValid(b) and b._hover != on:
+                b._hover = on
+                b.update()
+        self._near = k
+
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        near = self.near_button(e.position()) if e.button() == Qt.MouseButton.LeftButton else None
+        if near is not None:
+            self._pressed = near
+            if near.isEnabled():
+                near.setDown(True)
+            e.accept()
+            return
         if e.button() == Qt.MouseButton.LeftButton:
             self._druk = e.position()
             self._bewogen = False
@@ -2350,6 +2406,11 @@ class TitleBar(QWidget):
         show_window_menu(self)
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        if self._pressed is not None:
+            if self._pressed.isEnabled():
+                self._pressed.setDown(self._for(self._pressed, e.position()))
+            e.accept()
+            return
         if self._druk is not None and not self._bewogen and e.buttons() & Qt.MouseButton.LeftButton:
             if (e.position() - self._druk).manhattanLength() >= QApplication.startDragDistance():
                 self._bewogen = True
@@ -2362,9 +2423,19 @@ class TitleBar(QWidget):
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802
         self._druk = None
+        near, self._pressed = self._pressed, None
+        if near is not None:
+            e.accept()
+            near.setDown(False)
+            if near.isEnabled() and self._for(near, e.position()):
+                near.click()
+            return
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.near_button(e.position()) is not None:
+            self.mousePressEvent(e)   # two quick clicks on a button, not on the bar
+            return
         if e.button() == Qt.MouseButton.LeftButton:
             e.accept()
             if not self.window().isFullScreen():

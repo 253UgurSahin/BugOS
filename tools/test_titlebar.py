@@ -10,7 +10,7 @@ theme, scale and language each), so a theme, a scale factor or BUGOS_TITLEBAR ne
   - Settings, the first app on the bar (design step 7), in light, dark and true black.
 
 Checked:
-  - sizes: 38 px (44 for tools) plus a 1 px rand hairline when line=True, 28x26 menu and back buttons at x=8, 32x26
+  - sizes: 38 px (44 for tools) plus a 1 px rand hairline when line=True, 32x30 menu and back buttons at x=8, 44x30
     window buttons flush right at width-6 in the order minimize, maximize, close, all 6 px from the top;
   - the centre zone is truly centred on the window, also when one side is wider, and with side_width;
   - a long title with nothing in the middle stops 12 px before the right zone (cut off with '…'), and a too-wide centre
@@ -42,7 +42,7 @@ Checked:
     Videos and Characters themselves, light and dark, English and Dutch, large letters, 200 %): never wider than its
     design width, never narrower than its minimum, never over the window buttons or anything else on the bar, 12 px
     before the actions, the hint whole or cut off with '…', no title cut down to a lone '…'; below its minimum it
-    folds into a 32x26 magnifier that a click, typing or Ctrl+F opens over the bar and Escape or leaving it empty
+    folds into a 36x30 magnifier that a click, typing or Ctrl+F opens over the bar and Escape or leaving it empty
     folds again; a field the app hides stays hidden;
   - Venster(titlebar=True) keeps the app_menu and k_menu aliases (menu=True puts the ≡ in the bar);
   - own_title_bar_active(): only with the BugOS decoration in kwinrc AND the app on /usr/share/bugos/own-title-bar
@@ -149,7 +149,7 @@ def search_fit(check, tag: str, bar, gap_px: int, px) -> str:
     elif state == "folded":
         k = bar.search_button
         kp = k.mapTo(bar, k.rect().topLeft())
-        check(k.isVisibleTo(bar) and not veld.isVisibleTo(bar) and k.size().toTuple() == (px(32), px(26))
+        check(k.isVisibleTo(bar) and not veld.isVisibleTo(bar) and k.size().toTuple() == (min(px(36), max(36, px(27))), px(30))
               and k.glyph == "search" and k.kind == "action",
               f"{tag} {b} px: folded into a {k.width()}x{k.height()} magnifier like the bar's actions")
         voor = eerste_rechts - (px(4) if rechts else 0)
@@ -288,8 +288,8 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(bar.height() == H + 1 and bar.bar_height == H, f"{tag} bar is 38 px plus a 1 px hairline ({bar.height()})")
     check(bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == W, f"{tag} bar starts at 0,0, full width")
     mpos = k_menu.mapTo(w, QPoint(0, 0))
-    check((mpos.x(), mpos.y(), k_menu.width(), k_menu.height()) == (8, 6, 28, 26),
-          f"{tag} ≡ is 28x26 at x=8, y=6 ({mpos.x()},{mpos.y()} {k_menu.width()}x{k_menu.height()})")
+    check((mpos.x(), mpos.y(), k_menu.width(), k_menu.height()) == (8, 4, 32, 30),
+          f"{tag} ≡ is 32x30 at x=8, y=4 ({mpos.x()},{mpos.y()} {k_menu.width()}x{k_menu.height()})")
     knoppen = bar.window_buttons.buttons()
     if kwin:
         check(bar.window_buttons.isHidden() and not bar.window_buttons.isVisible(),
@@ -300,17 +300,17 @@ def child(theme: str, scale: str, lang: str) -> int:
         check([k.property("window_button") for k in knoppen] == ["min", "max", "close"]
               and rects[0][0] < rects[1][0] < rects[2][0],
               f"{tag} window buttons in Windows order: minimize, maximize, close")
-        check(all(r[2:] == (32, 26) and r[1] == 6 for r in rects) and rects[2][0] + 32 == W - 6
-              and rects[1][0] + 32 == rects[2][0] and rects[0][0] + 32 == rects[1][0],
-              f"{tag} window buttons 32x26, 6 px from the top, side by side, flush right at width-6 ({rects})")
+        check(all(r[2:] == (44, 30) and r[1] == 4 for r in rects) and rects[2][0] + 44 == W - 6
+              and rects[1][0] + 44 == rects[2][0] and rects[0][0] + 44 == rects[1][0],
+              f"{tag} window buttons 44x30, 4 px from the top, side by side, flush right at width-6 ({rects})")
         apos = k_action.mapTo(w, QPoint(0, 0)).x()
         # A bar without the 4 px gap rhythm (step 2's 'actions, 12 px, min'): 12 px. With it (window_button_gap=4,
         # below): the bar's 4 px gap, the 12 px spacer, 4 px again (steps 3 and 3b: 1134 -> 1154).
-        check(rects[0][0] - (apos + 32) == TITLE_BAR["gap_before_window_buttons"],
-              f"{tag} 12 px between the action buttons and the window buttons ({rects[0][0] - apos - 32})")
+        check(rects[0][0] - (apos + 36) == TITLE_BAR["gap_before_window_buttons"],
+              f"{tag} 12 px between the action buttons and the window buttons ({rects[0][0] - apos - 36})")
     spos = search.mapTo(w, QPoint(0, 0))
-    check(abs(spos.x() + search.width() / 2 - W / 2) <= 0.5 and search.size().toTuple() == (340, 26) and spos.y() == 6,
-          f"{tag} search 340x26 truly centred on the window (centre {spos.x() + search.width() / 2}, window {W / 2})")
+    check(abs(spos.x() + search.width() / 2 - W / 2) <= 0.5 and search.size().toTuple() == (340, 28) and spos.y() == 5,
+          f"{tag} search 340x28 truly centred on the window (centre {spos.x() + search.width() / 2}, window {W / 2})")
     veld = "vlak" if bugos_ui.DONKER else "knop"
     img, dpr = image(search)
     check(near(pixel(img, dpr, 300, 13), veld, 2) and near(pixel(img, dpr, 300, 0), "rand", 3),
@@ -348,7 +348,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     breed = (cols[-1] - cols[0] + 1) / dpr if cols else 0
     check(cols and abs(breed - tb.text_width("notities.txt")) <= 1.6,
           f"{tag} painted title is {breed:.1f} px wide, the 12.5 px metrics say {tb.text_width('notities.txt'):.1f}")
-    check(tpos.x() == 8 + 28 + 8, f"{tag} title starts 8 px after the ≡ ({tpos.x()})")
+    check(tpos.x() == 8 + 32 + 8, f"{tag} title starts 8 px after the ≡ ({tpos.x()})")
 
     # The title's vertical place at 100, 150 and 200 %, whatever QT_SCALE_FACTOR this run has: a title 'I' rendered
     # into images of each device pixel ratio. Its rows that are at least half inked give the cap top and the baseline.
@@ -417,15 +417,15 @@ def child(theme: str, scale: str, lang: str) -> int:
     if not kwin:
         mn, mx, cl = knoppen
         img, dpr = image(mn)
-        rows = ink_rows(img, dpr, 0, 0, 32, 26, bgc)
+        rows = ink_rows(img, dpr, 0, 0, 44, 30, bgc)
         inkt = mn.colours()[1]
         vol = [y for y, n in rows.items() if all(near(img.pixelColor(x, y), inkt, 10)
-                                                    for x in range(int(13 * dpr), int(19 * dpr)))]
+                                                    for x in range(int(19 * dpr), int(25 * dpr)))]
         check(w.isActiveWindow() and near(inkt, "tekst2", 0), f"{tag} active window: glyphs in tekst2")
         check(rows and max(rows) - min(rows) + 1 <= round(1.6 * dpr) + 1 and len(vol) >= int(1.6 * dpr),
               f"{tag} minimize line is crisp: {len(rows)} inked device rows, {len(vol)} fully inked")
         img, dpr = image(mx)
-        rows = ink_rows(img, dpr, 0, 0, 32, 26, bgc)
+        rows = ink_rows(img, dpr, 0, 0, 44, 30, bgc)
         hoog = (max(rows) - min(rows) + 1) / dpr if rows else 0
         check(8 <= hoog <= 9.5, f"{tag} maximize glyph: a 7 px square with a 1.6 px line ({hoog:.1f} px high)")
         check(mx.glyph == "maximize" and mx.accessibleName() in ("Maximize", "Maximaliseren"),
@@ -440,8 +440,8 @@ def child(theme: str, scale: str, lang: str) -> int:
         QApplication.sendEvent(mn, QEvent(QEvent.Type.Enter))
         QApplication.sendEvent(cl, QEvent(QEvent.Type.Enter))
         img, dpr = image(cl)
-        wit = [img.pixelColor(x, y) for x in range(int(14 * dpr), int(18 * dpr))
-               for y in range(int(11 * dpr), int(15 * dpr))]
+        wit = [img.pixelColor(x, y) for x in range(int(20 * dpr), int(24 * dpr))
+               for y in range(int(13 * dpr), int(17 * dpr))]
         check(near(rust, bgc, 2) and near(tile(mn), "knop_hover") and near(tile(cl), "knop_hoofd")
               and any(near(c, QColor("#FFFFFF"), 8) for c in wit),
               f"{tag} hover: minimize on knop_hover ({hexs(tile(mn))}), close on knop_hoofd ({hexs(tile(cl))}) with a "
@@ -613,6 +613,39 @@ def child(theme: str, scale: str, lang: str) -> int:
                       f"{tag} ... close hover in {K['knop_hoofd']} ({hexs(pixel(i2, d2, 3, 13))})")
                 QApplication.sendEvent(bar.window_buttons.close_, QEvent(QEvent.Type.Leave))
 
+    # A click next to a button is for the button: above and below it, and in the corner of the window (the easiest place to
+    # hit when it is maximized). Real clicks, on what is under the pointer.
+    if not kwin:
+        done = []
+        for name, k in (("min", mn), ("max", mx), ("close", cl)):
+            k.blockSignals(True)
+        for k, name in ((k_menu, "menu"), (k_action, "new")):
+            k.blockSignals(True)
+        real_click = tb.BarButton.click
+        tb.BarButton.click = lambda self: done.append(self)
+        try:
+            for spot, want in ((QPoint(W - 1, 0), cl), (QPoint(W - 3, 20), cl), (QPoint(W - 20, 1), cl),
+                               (QPoint(W - 20, H - 1), cl), (QPoint(W - 6 - 44 - 20, 0), mx), (QPoint(1, 0), k_menu),   # (0, 0 is "the middle" for QTest)
+                              
+                               (QPoint(20, 1), k_menu)):
+                done.clear()
+                target = w.childAt(spot) or w
+                at(QTest.mouseClick, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+                check(done == [want], f"{tag} a click at {spot.toTuple()} is for {want.accessibleName()} "
+                                      f"({type(target).__name__}: {[d.accessibleName() for d in done]})")
+            done.clear()
+            QTest.mousePress(bar, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(W - 1, 0))
+            check(cl.isDown(), f"{tag} pressed in the corner: close looks pressed")
+            QTest.mouseRelease(bar, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(300, 20))
+            check(not done and not cl.isDown(), f"{tag} let go somewhere else: nothing happens")
+            done.clear()
+            at(QTest.mouseClick, w, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 1))
+            check(not done, f"{tag} a click on the bar itself is for no button")
+        finally:
+            tb.BarButton.click = real_click
+            for k in (mn, mx, cl, k_menu, k_action):
+                k.blockSignals(False)
+
     # Full screen hides the bar.
     w.showFullScreen()
     wait(60)
@@ -621,7 +654,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     wait(60)
     check(bar.isVisible(), f"{tag} leaving full screen shows it again")
 
-    # Tabs, as in canvas step 2: ≡ 8..36, 4 px, the first tile at 40, tiles 4 px apart, the '+' 4 px after the last.
+    # Tabs, as in canvas step 2: ≡ 8..40, 4 px, the first tile at 44, tiles 4 px apart, the '+' 4 px after the last.
     wt, bt, _ct = make_window(line=True)
     bt.add_menu(QMenu(wt))
     tabs = bt.add_tabs()
@@ -632,16 +665,16 @@ def child(theme: str, scale: str, lang: str) -> int:
     plus = bt.add_new_tab(lambda: nieuw.append(1))
     show(wt)
     tpos = tabs.mapTo(wt, QPoint(0, 0))
-    check(tabs.height() == 26 and tpos.y() == 6 and tabs.tabRect(0).height() == 26,
-          f"{tag} tabs are 26 px high, 6 px from the top ({tabs.height()} at y={tpos.y()})")
+    check(tabs.height() == 28 and tpos.y() == 5 and tabs.tabRect(0).height() == 28,
+          f"{tag} tabs are 28 px high, 5 px from the top ({tabs.height()} at y={tpos.y()})")
     t0, t1 = tabs.tile_rect(0), tabs.tile_rect(1)
-    check(tpos.x() + t0.x() == 40 and t1.x() - (t0.x() + t0.width()) == 4,
-          f"{tag} the first tab's tile starts at x=40, 4 px after the ≡; the next tile 4 px further "
+    check(tpos.x() + t0.x() == 44 and t1.x() - (t0.x() + t0.width()) == 4,
+          f"{tag} the first tab's tile starts at x=44, 4 px after the ≡; the next tile 4 px further "
           f"({tpos.x() + t0.x()}, {t1.x() - (t0.x() + t0.width())})")
     ppos = plus.mapTo(wt, QPoint(0, 0))
-    check(plus.size().toTuple() == (26, 26) and ppos.y() == 6 and ppos.x() == tpos.x() + t1.x() + t1.width() + 4
+    check(plus.size().toTuple() == (28, 28) and ppos.y() == 5 and ppos.x() == tpos.x() + t1.x() + t1.width() + 4
           and plus.colours()[1] == QColor(K["tekst3"]) and plus.accessibleName() in ("New tab", "Nieuw tabblad"),
-          f"{tag} add_new_tab: a 26x26 '+' in tekst3, 4 px after the last tab ({ppos.x()} vs "
+          f"{tag} add_new_tab: a 28x28 '+' in tekst3, 4 px after the last tab ({ppos.x()} vs "
           f"{tpos.x() + t1.x() + t1.width() + 4})")
     plus.click()
     check(nieuw == [1], f"{tag} the '+' calls back")
@@ -728,8 +761,8 @@ def child(theme: str, scale: str, lang: str) -> int:
           and note.margin_right == bugos_ui.px(6)
           and note.mapTo(wn, QPoint(note.width(), 0)).x() <= step.mapTo(wn, QPoint(0, 0)).x(),
           f"{tag} add_note: a quiet tekst2 label with 6 px after it, before the actions")
-    check((step.width(), step.height()) == (28, 26) and step.mapTo(wn, QPoint(0, 0)).y() == 6,
-          f"{tag} step button is 28x26 at y=6 ({step.width()}x{step.height()})")
+    check((step.width(), step.height()) == (32, 30) and step.mapTo(wn, QPoint(0, 0)).y() == 4,
+          f"{tag} step button is 32x30 at y=4 ({step.width()}x{step.height()})")
     simg, sdpr = image(step)
     edge = pixel(simg, sdpr, 0, 13)
     check(near(edge, "rand", 12), f"{tag} step button has a 1 px rand border ({hexs(edge)} vs {K['rand']})")
@@ -770,21 +803,20 @@ def child(theme: str, scale: str, lang: str) -> int:
     check(ta.reserves_x(0) and ta.shows_x(0) and not ta.reserves_x(1) and not ta.shows_x(1),
           f"{tag} close='active': only the open tab has (and keeps room for) its x")
 
-    # The x of a tab at the canvas' size (step 9: the 12.5 px '×' text glyph is 6x6 px of ink, #868C98 on knop):
-    # a 6 px cross with a 1.2 px line in a 16x16 button, centred in the room of '×' (its advance) after the name.
+    # The x of a tab: an 8 px cross in a 24x24 button (it was 6 px in 16x16), centred in its room after the name.
     wx = QWidget()
     wx.resize(600, 40)
     ta.setParent(wx)
     ta.move(8, 6)
     show(wx)
     kx = ta.tabButton(0, QTabBar.ButtonPosition.RightSide)
-    voorschot = tb.text_width("×", 500)
-    check(isinstance(kx, tb.BarButton) and abs(kx.glyph_px * 12 / 24 + kx.line - 6) < 0.01 and kx.line == 1.2
-          and (kx.width(), kx.height()) == (16, 16),
-          f"{tag} tab x: a 6 px cross (with its round ends) and a 1.2 px line, 16x16 to click")
+    voorschot = tb.TitleTabBar.X_ROOM
+    check(isinstance(kx, tb.BarButton) and abs(kx.glyph_px * 12 / 24 + kx.line - 8) < 0.01 and kx.line == 1.4
+          and (kx.width(), kx.height()) == (24, 24),
+          f"{tag} tab x: an 8 px cross (with its round ends), 24x24 to click")
     breed0 = tb.text_width("a.pdf", 500) + 2 * TITLE_BAR["tab_pad"] + TITLE_BAR["tab_gap"] + voorschot
     check(abs(ta.tile_width(0) - breed0) < 0.01,
-          f"{tag} tab x: the open tab keeps room for '×' as the canvas does ({ta.tile_width(0):.2f} vs {breed0:.2f})")
+          f"{tag} tab x: the open tab keeps room for it ({ta.tile_width(0):.2f} vs {breed0:.2f})")
     kr = ta.close_rect(QRectF(ta.tabRect(0)))
     midden = ta.tile_rect(0).right() - TITLE_BAR["tab_pad"] - voorschot / 2
     check(abs(kr.center().x() - midden) <= 0.5 and kx.geometry().center().x() - kr.center().x() <= 1,
@@ -795,9 +827,9 @@ def child(theme: str, scale: str, lang: str) -> int:
           f"{tag} tab x at rest: tekst3 softened toward the tile ({hexs(kx.colours()[1])}), lighter than the name")
     ximg, xdpr = image(kx)
     bg = pixel(ximg, xdpr, 1, 1)
-    inkt = ink_rows(ximg, xdpr, 0, 0, 16, 16, bg, 60)
+    inkt = ink_rows(ximg, xdpr, 0, 0, 24, 24, bg, 60)
     hoog = (max(inkt) - min(inkt) + 1) / xdpr if inkt else 0
-    check(5 <= hoog <= 7, f"{tag} tab x: about 6 px of ink, like the canvas ({hoog:.1f} px)")
+    check(7 <= hoog <= 9, f"{tag} tab x: about 8 px of ink ({hoog:.1f} px)")
     wx.close()
 
     # An x that only shows under the mouse (text editor, terminal) never shortens the name: it fades the end.
@@ -824,12 +856,12 @@ def child(theme: str, scale: str, lang: str) -> int:
     wh.close()
 
     # Many tabs: the bar scrolls before it cuts a short name (QTabBar squeezes every tab to minimumTabSizeHint
-    # first), with flat 26x26 chevrons at its right end and no Fusion zig-zag.
+    # first), with flat 28x28 chevrons at its right end and no Fusion zig-zag.
     wv = QWidget()
     wv.resize(420, 40)
     tv = tb.TitleTabBar(close="hover")
     tv.setParent(wv)
-    tv.setGeometry(8, 6, 400, 26)
+    tv.setGeometry(8, 5, 400, 28)
     for _n in range(16):
         tv.addTab("Naamloos")
     show(wv)
@@ -843,11 +875,11 @@ def child(theme: str, scale: str, lang: str) -> int:
     lang_.addTab("een heel lange bestandsnaam met nog meer woorden erin.txt")
     check(lang_.minimumTabSizeHint(0).width() == tb.px(tb.TitleTabBar.MIN_TAB) < lang_.tabSizeHint(0).width(),
           f"{tag} overflow: a long name is cut to {tb.TitleTabBar.MIN_TAB} px before the bar scrolls")
-    zichtbaar = [i for i in range(tv.count()) if tv.tabRect(i).right() > 0 and tv.tabRect(i).left() < 348]
-    check(len(pijlen) == 2 and all((k.width(), k.height()) == (26, 26) for k in pijlen)
+    zichtbaar = [i for i in range(tv.count()) if tv.tabRect(i).right() > 0 and tv.tabRect(i).left() < 344]
+    check(len(pijlen) == 2 and all((k.width(), k.height()) == (28, 28) for k in pijlen)
           and max(k.geometry().right() for k in pijlen) == tv.width() - 1
           and all(tv.label_rect(i).width() + 0.5 >= tb.text_width("Naamloos", tv.tab_weight(i)) for i in zichtbaar),
-          f"{tag} overflow: two 26x26 scroll buttons at the right end, the names stay whole "
+          f"{tag} overflow: two 28x28 scroll buttons at the right end, the names stay whole "
           f"({[k.geometry().getRect() for k in pijlen]})")
     opt = QStyleOptionTab()
     tv.initStyleOption(opt, 0)
@@ -857,7 +889,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     hoek = pixel(pimg, pdpr, 0, 0)
     check(near(hoek, "achter", 3) and near(pixel(pimg, pdpr, 25, 25), "achter", 3),
           f"{tag} overflow: the scroll buttons are flat on the bar, no Fusion box ({hexs(hoek)})")
-    p_inkt = ink_rows(pimg, pdpr, 0, 0, 26, 26, hoek, 60)
+    p_inkt = ink_rows(pimg, pdpr, 0, 0, 28, 28, hoek, 60)
     check(bool(p_inkt), f"{tag} overflow: the scroll buttons carry a chevron")
     QApplication.sendEvent(pijlen[1], QEvent(QEvent.Type.Enter))
     pimg, pdpr = image(pijlen[1])
@@ -867,24 +899,23 @@ def child(theme: str, scale: str, lang: str) -> int:
     QApplication.sendEvent(pijlen[1], QEvent(QEvent.Type.Leave))
     wv.close()
 
-    # The gap between the window buttons: 0 by default (Settings, PDF), 4 where the canvas lays the bar out with
-    # its 4 px gap (Files, text editor, terminal: 36 px from button to button).
+    # The gap between the window buttons: 0 by default (no dead strip between two of them), or what a bar asks.
     if not kwin:
         wg, bg_, _ = make_window(window_button_gap=4)
         ka = bg_.add_action("search", "Find")
         show(wg)
         xs = [k.mapTo(wg, QPoint(0, 0)).x() for k in bg_.window_buttons.buttons()]
-        check(xs == [wg.width() - 6 - 32 - 72, wg.width() - 6 - 32 - 36, wg.width() - 6 - 32],
-              f"{tag} window_button_gap=4: buttons 36 px apart, close flush right ({xs})")
+        check(xs == [wg.width() - 6 - 44 - 96, wg.width() - 6 - 44 - 48, wg.width() - 6 - 44],
+              f"{tag} window_button_gap=4: buttons 48 px apart, close flush right ({xs})")
         ax = ka.mapTo(wg, QPoint(0, 0)).x()
-        check(xs[0] - (ax + 32) == TITLE_BAR["gap_before_window_buttons"] + 2 * TITLE_BAR["gap"],
+        check(xs[0] - (ax + 36) == TITLE_BAR["gap_before_window_buttons"] + 2 * TITLE_BAR["gap"],
               f"{tag} window_button_gap=4: 20 px (4 + 12 + 4) from the last action to minimize, as in steps 3 and 3b "
-              f"({xs[0] - ax - 32})")
+              f"({xs[0] - ax - 36})")
         bg_.set_window_button_gap(0)
         wait(20)
         xs = [k.mapTo(wg, QPoint(0, 0)).x() for k in bg_.window_buttons.buttons()]
         ax = ka.mapTo(wg, QPoint(0, 0)).x()
-        check(xs[1] - xs[0] == 32 and xs[2] - xs[1] == 32 and xs[0] - (ax + 32) == TITLE_BAR["gap_before_window_buttons"],
+        check(xs[1] - xs[0] == 44 and xs[2] - xs[1] == 44 and xs[0] - (ax + 36) == TITLE_BAR["gap_before_window_buttons"],
               f"{tag} set_window_button_gap(0): touching again, 12 px after the last action ({xs}, {ax})")
         wg.close()
 
@@ -1127,7 +1158,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     links, rechts, gx = room()
     check(abs(gx + group.width() / 2 - (links + rechts) / 2) <= 1,
           f"{tag} centre='between': the group is centred between ≡ and the window buttons ({links}, {gx}, {rechts})")
-    natuurlijk = px(8) + px(28) + px(200) + (0 if kwin else 2 * px(32)) + px(6)
+    natuurlijk = px(8) + px(32) + px(200) + (0 if kwin else 2 * px(44)) + px(6)
     check(bb.minimumSizeHint().width() == natuurlijk and wb.minimumSizeHint().width() >= natuurlijk,
           f"{tag} the bar's minimum width covers ≡, the whole centre group and the buttons "
           f"({bb.minimumSizeHint().width()}, window {wb.minimumSizeHint().width()}, needs {natuurlijk})")
@@ -1175,7 +1206,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     wait(30)
     gx = wgroup.mapTo(ww, QPoint(0, 0)).x()
     knop_x = wbar.right_zone.mapTo(ww, QPoint(0, 0)).x() + wbar.right_zone.width() - wbar.right_zone.sizeHint().width()
-    check(wgroup.width() == px(200) and gx >= px(8) + px(28) and gx + wgroup.width() <= knop_x,
+    check(wgroup.width() == px(200) and gx >= px(8) + px(32) and gx + wgroup.width() <= knop_x,
           f"{tag} centre='window' at the minimum width ({ww.width()}): the group is whole, between ≡ and the buttons "
           f"({gx}..{gx + wgroup.width()}, buttons at {knop_x})")
     # B673: KWin puts a window in half of the screen without looking at its smallest size (Task Manager with large
@@ -1183,7 +1214,7 @@ def child(theme: str, scale: str, lang: str) -> int:
     ww.setMinimumSize(0, 0)
     ww.layout().setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
     named = []
-    whole = px(8) + px(28) + px(6) + px(200) + wbar.right_zone.sizeHint().width() + px(6)   # all but the name
+    whole = px(8) + px(32) + px(6) + px(200) + wbar.right_zone.sizeHint().width() + px(6)   # all but the name
     for width in (whole + px(10), whole, px(800)):
         ww.resize(width, 300)
         wait(30)
@@ -1478,23 +1509,23 @@ def settings_child(theme: str) -> int:
               f"{tag} no old header row, no ≡, no menu bar ({legacy})")
         back = bar.back_button
         bp = back.mapTo(w, QPoint(0, 0))
-        check((bp.x(), bp.y(), back.width(), back.height()) == (8, 6, 28, 26) and not back.isEnabled()
-              and back is w.terug_knop, f"{tag} Back 28x26 at x=8, dimmed without history")
+        check((bp.x(), bp.y(), back.width(), back.height()) == (8, 4, 32, 30) and not back.isEnabled()
+              and back is w.terug_knop, f"{tag} Back 32x30 at x=8, dimmed without history")
         tp = bar.title.mapTo(w, QPoint(0, 0))
-        check(tp.x() == 44 and bar.title.text() in ("Instellingen", "Settings") and w.naam_label is bar.title,
-              f"{tag} the title '{bar.title.text()}' at x=44, 12.5 px medium")
+        check(tp.x() == 48 and bar.title.text() in ("Instellingen", "Settings") and w.naam_label is bar.title,
+              f"{tag} the title '{bar.title.text()}' at x=48, 12.5 px medium")
         z = w.zoekveld
         zp = z.mapTo(w, QPoint(0, 0))
-        check(z is bar.search and z.size().toTuple() == (340, 26) and zp.y() == 6
+        check(z is bar.search and z.size().toTuple() == (340, 28) and zp.y() == 5
               and abs(zp.x() + 170 - w.width() / 2) <= 0.5 and z.placeholderText() in ("Zoek een instelling",
                                                                                       "Search settings"),
-              f"{tag} the search field 340x26 in the middle ({zp.x() + 170} vs {w.width() / 2})")
+              f"{tag} the search field 340x28 in the middle ({zp.x() + 170} vs {w.width() / 2})")
         zij = w.zij.mapTo(w, QPoint(0, 0))
         check(bar.left_zone.geometry().right() + 1 == w.zij.width() and zij.y() == 39,
               f"{tag} the left zone ends where the sidebar ends ({bar.left_zone.geometry().right() + 1} vs "
               f"{w.zij.width()}); the sidebar starts under the hairline")
         knoppen = bar.window_buttons.buttons()
-        check(len(knoppen) == 3 and knoppen[-1].mapTo(w, QPoint(0, 0)).x() + 32 == w.width() - 6,
+        check(len(knoppen) == 3 and knoppen[-1].mapTo(w, QPoint(0, 0)).x() + 44 == w.width() - 6,
               f"{tag} minimize, maximize, close flush right")
         w.ga_naar("wifi")
         QTest.qWait(30)
@@ -1517,7 +1548,7 @@ def settings_child(theme: str) -> int:
         v.show()
         QTest.qWait(30)
         kp = v.k_menu.mapTo(v, QPoint(0, 0)) if v.k_menu is not None else QPoint(-1, -1)
-        check(v.k_menu is v.titlebar.menu_button and v.k_menu.menu_ is v.app_menu and (kp.x(), kp.y()) == (8, 6),
+        check(v.k_menu is v.titlebar.menu_button and v.k_menu.menu_ is v.app_menu and (kp.x(), kp.y()) == (8, 4),
               f"{tag} Venster(titlebar=True, menu=True): the bar's ≡ at x=8 opens app_menu ({kp.x()},{kp.y()})")
         v.close()
         print(f"CHILD-FAILURES {failures}", flush=True)
@@ -1619,7 +1650,7 @@ def live_child() -> int:
           "[live] back to the BugOS decoration: the window made under Breeze gets its window buttons")
     knoppen = bar2.window_buttons.buttons()
     QTest.qWait(50)
-    check(knoppen[-1].mapTo(w2, QPoint(0, 0)).x() + 32 == W - 6 and bar2._gap.isVisible(),
+    check(knoppen[-1].mapTo(w2, QPoint(0, 0)).x() + 44 == W - 6 and bar2._gap.isVisible(),
           "[live] ... flush right at width-6, with the 12 px gap before them")
     check(bar1.window_buttons.isHidden(), "[live] an app that hid its buttons (full screen) keeps them hidden")
     bar1.window_buttons.set_wanted(True)

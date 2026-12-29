@@ -547,7 +547,7 @@ klopt(len(muis_p.vak.findChildren(mod.Groep)) == 2 and len(muis_p.vak.findChildr
       "muis-pagina: een kaart voor de muis en een voor het touchpad, elk met een snelheidsschuif")
 klopt(venster.paginas["inloggen"].ik.titel.text() == "Bugie" and "bugie" in venster.paginas["inloggen"].ik.uitleg.text(),
       "inloggen-pagina: naam en inlognaam")
-klopt(venster.paginas["programmas"].rijen["pdf"].uitleg.text() == "Firefox", "programma's-pagina: PDF opent nu met Firefox")
+klopt(venster.paginas["programmas"].choices["pdf"].currentText() == "Firefox", "programma's-pagina: PDF opent nu met Firefox")
 # Geïnstalleerde apps (Apps en gamen): dezelfde lijst als 'Mijn apps' in de Winkel, en elke app heeft Verwijderen.
 import bugos_apps  # noqa: E402
 import bugos_settings_apps  # noqa: E402

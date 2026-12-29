@@ -1372,17 +1372,17 @@ try:
     klopt(not _oud and not [x for x in venster.findChildren(tb.Schuif) if x.isVisible() and x.y() < 38
                             and x.window() is venster and x.mapTo(venster, _QP(0, 0)).y() < 38],
           f"title bar: no old tab row and no Advanced switch ({_oud})")
-    klopt(_pos(venster.k_menu) == (8, 6, 28, 26) and venster.k_menu is _bar.menu_button
+    klopt(_pos(venster.k_menu) == (8, 4, 32, 30) and venster.k_menu is _bar.menu_button
           and venster.k_menu.menu_ is venster.app_menu and _bar.title.text() == "Taakbeheer"
-          and _pos(_bar.title)[0] == 44 and venster.naam_label is _bar.title,
-          f"title bar: ≡ 28x26 at x=8, then 'Taakbeheer' at x=44 ({_pos(venster.k_menu)}, {_pos(_bar.title)})")
+          and _pos(_bar.title)[0] == 48 and venster.naam_label is _bar.title,
+          f"title bar: ≡ 32x30 at x=8, then 'Taakbeheer' at x=48 ({_pos(venster.k_menu)}, {_pos(_bar.title)})")
     _seg = venster.tabs
     _sp = _pos(_seg)
     _zien = [k.text() for k in _seg.knoppen if not k.isHidden()]
     klopt(_seg.parentWidget() is _bar.centre_zone and abs(_sp[0] + _sp[2] / 2 - venster.width() / 2) <= 1
-          and _sp[3] == 28 and all(k.height() == 24 for k in _seg.knoppen)
+          and _sp[3] == 30 and all(k.height() == 26 for k in _seg.knoppen)
           and _zien == ["Overzicht", "Prestaties", "Opstarten"],
-          f"title bar: the segment Overzicht/Prestaties/Opstarten (24 px) centred on the window ({_sp}, {_zien})")
+          f"title bar: the segment Overzicht/Prestaties/Opstarten (26 px) centred on the window ({_sp}, {_zien})")
     # The chosen item stands out from the track as in the canvas: vlak on light, knop_druk on dark and true black
     # (the canvas' #34373F on #1F2127; the generic segment's knop_hover is half that step).
     import bugos_ui as _ui9  # noqa: E402
@@ -1429,9 +1429,9 @@ try:
           f"title bar: the chosen segment item on vlak (light) or knop_druk (dark, black), over a knop track ({_uit})")
     _knoppen = _bar.window_buttons.buttons()
     _zk = _pos(venster.zoek_knop)
-    klopt(len(_knoppen) == 3 and _pos(_knoppen[-1])[0] + 32 == venster.width() - 6
-          and _zk == (_pos(_knoppen[0])[0] - 32, 6, 32, 26) and venster.zoek_knop in _bar.actions,
-          f"title bar: search 32x26 right against minimize, maximize, close flush right ({_zk})")
+    klopt(len(_knoppen) == 3 and _pos(_knoppen[-1])[0] + 44 == venster.width() - 6
+          and _zk == (_pos(_knoppen[0])[0] - 36, 4, 36, 30) and venster.zoek_knop in _bar.actions,
+          f"title bar: search 36x30 right against minimize, maximize, close flush right ({_zk})")
     _acties = [a.text() for a in venster.app_menu.actions() if a.text()]
     klopt(venster.menu_geavanceerd in venster.app_menu.actions() and venster.menu_geavanceerd.isCheckable()
           and venster.geavanceerd is venster.menu_geavanceerd and "Alle processen (Details)" in _acties

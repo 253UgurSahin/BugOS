@@ -405,7 +405,7 @@ SCHIJF = stick_map("backup-schijf")
 
 def title_bar_checks(w, tag: str, title_x: int, buttons: list[str]) -> None:
     """The window's own title bar (design steps 11 and 12): on top, full width, 38 px, no hairline; the title at
-    title_x (42 after the ≡ at x=8, or 14 alone); these window buttons, 32x26, flush right 6 px in."""
+    title_x (46 after the ≡ at x=8, or 14 alone); these window buttons, 44x30, flush right 6 px in."""
     from PySide6.QtCore import QPoint
     bar = w.titlebar
     names = [k.objectName() for k in bar.window_buttons.buttons()]
@@ -414,9 +414,9 @@ def title_bar_checks(w, tag: str, title_x: int, buttons: list[str]) -> None:
     x = bar.title.mapTo(w, QPoint(0, 0)).x() if bar.title is not None else None
     klopt(bar.mapTo(w, QPoint(0, 0)) == QPoint(0, 0) and bar.width() == w.width() and bar.height() == 38
           and not bar.line, f"{tag}: title bar on top, full width, 38 px, no hairline ({bar.height()})")
-    klopt(x == title_x and (menu is None if title_x == 14 else menu.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6)),
+    klopt(x == title_x and (menu is None if title_x == 14 else menu.mapTo(w, QPoint(0, 0)).toTuple() == (8, 4)),
           f"{tag}: the title at x={title_x}" + (" alone" if title_x == 14 else ", after ≡ at x=8") + f" ({x})")
-    klopt(names == buttons and (last.x() + 32, last.y()) == (w.width() - 6, 6),
+    klopt(names == buttons and (last.x() + 44, last.y()) == (w.width() - 6, 4),
           f"{tag}: window buttons {buttons}, flush right ({names}, {last.toTuple()})")
 
 os.environ["BUGOS_SCHIJVEN"] = str(SCHIJF)
@@ -429,7 +429,7 @@ klopt(bb.zonder_venster(SCHIJF) == 0 and f"sync -f {bb.backup_doel(SCHIJF)}" in 
       "U012: back-up zonder venster schrijft alles echt weg (sync -f) voor hij klaar zegt")
 LOG.write_text("")
 w = open_venster(bb)
-title_bar_checks(w, "Backup", 42, ["titlebar_min", "titlebar_close"])
+title_bar_checks(w, "Backup", 46, ["titlebar_min", "titlebar_close"])
 w.maak_backup()
 wacht(lambda: "uithalen" in w.melding.tekst.text() or "lukte" in w.melding.tekst.text())
 klopt("sync -f" in LOG.read_text() and "uithalen" in w.melding.tekst.text(),
@@ -907,7 +907,7 @@ klopt(_wb.height() == 38 and not _wb.line and _wb.bar_colour().alpha() == 0 and 
 klopt(_wk_b.zij.parentWidget() is _wb.centre_zone and _wz.x() + _wk_b.zij.width() / 2 == 310
       and _wz.y() + _wk_b.zij.height() / 2 == 19,
       f"Welcome: the step dashes are centred in the bar ({_wz.x()},{_wz.y()} {_wk_b.zij.width()}x{_wk_b.zij.height()})")
-klopt(_wb.window_buttons.buttons() == [_wb.window_buttons.close_] and (_wc.x(), _wc.y()) == (620 - 6 - 32, 6),
+klopt(_wb.window_buttons.buttons() == [_wb.window_buttons.close_] and (_wc.x(), _wc.y()) == (620 - 6 - 44, 4),
       f"Welcome: only close, flush right ({_wc.x()},{_wc.y()})")
 _wk_b.hide()
 _wk_b.deleteLater()

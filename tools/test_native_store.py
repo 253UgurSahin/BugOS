@@ -190,9 +190,9 @@ def _plek(x) -> tuple:
 
 _bar = w.titlebar
 klopt(isinstance(_bar, bugos_titlebar.TitleBar) and _plek(_bar) == (0, 0, w.width(), 39) and _bar.line
-      and _plek(w.k_menu) == (8, 6, 28, 26) and w.k_menu.menu_ is w.menu and _bar.title.text() == "Winkel"
-      and _plek(_bar.title)[0] == 44 and _bar.left_zone.width() == 232,
-      f"title bar: 38 px + hairline, ≡ at x=8 opens the Store menu, 'Winkel' at x=44 ({_plek(_bar)})")
+      and _plek(w.k_menu) == (8, 4, 32, 30) and w.k_menu.menu_ is w.menu and _bar.title.text() == "Winkel"
+      and _plek(_bar.title)[0] == 48 and _bar.left_zone.width() == 232,
+      f"title bar: 38 px + hairline, ≡ at x=8 opens the Store menu, 'Winkel' at x=48 ({_plek(_bar)})")
 _zp = _plek(w.zoek)
 klopt(w.zoek is _bar.search and w.zoek.pill and _zp[1:] == (5, 400, 28) and abs(_zp[0] + 200 - w.width() / 2) <= 0.5,
       f"title bar: the pill search field 400x28 in the middle of the window ({_zp})")

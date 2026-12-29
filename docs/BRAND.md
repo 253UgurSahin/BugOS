@@ -339,7 +339,9 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   the menu bar did together, in three zones: left the menu or Back and the title (12.5 px Inter medium) or the tabs,
   centre the search field, a segment or the document name (truly centred on the window; in Calculator and the Snipping
   Tool, as on the canvas, centred in the free room between the left and the right zone), right the actions, 12 px,
-  then minimize, maximize and close (32 x 26, 6 px corners, a 1.6 px line glyph; close turns red under the pointer).
+  then minimize, maximize and close (44 x 30, touching, 6 px corners, a 1.6 px line glyph; close turns red under the
+  pointer). A click right above, below or outside of a button is for that button, so the corner of the screen closes a
+  maximized window (`TitleBar.near_button`).
   Sizes and glyphs live in `TITLE_BAR` and `WINDOW_GLYPHS` in `bugos_ui.py`; an inactive window dims the title and the
   glyphs. An app that draws this bar is listed in `/usr/share/bugos/own-title-bar`; its window buttons only show when
   the BugOS window decoration is active, so a window never has two sets; they follow a switch of the decoration
@@ -357,20 +359,17 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
 
   | App | Left | Centre | Right |
   |---|---|---|---|
-  | Settings (step 7) | Back 28 x 26, 8 px, "Settings" over the sidebar | search 340 x 26 | min, max, close, touching |
-  | Files (step 3) | Back, Forward, the path from x 80 (Trash and Storage put their name there) | search 320 x 26 | Paste, Empty trash or Safely remove when they apply, the view toggles, 20 px, min, max, close 36 px apart |
-  | Text editor (steps 3, 3b) | ≡, the tabs (red dot = not saved), '+' | | Find (and the explorer in Extended), 20 px, min, max, close 36 px apart; compare: the 'a ↔ b' tab, then the number of differences and up and down |
-  | Terminal (step 3) | ≡, the tabs (a prompt glyph and the folder or host), '+' | | min, max, close 36 px apart |
+  | Settings (step 7) | Back 32 x 30, 8 px, "Settings" over the sidebar | search 340 x 28 | min, max, close |
+  | Files (step 3) | Back, Forward, the path from x 88 (Trash and Storage put their name there) | search 320 x 28 | Paste, Empty trash or Safely remove when they apply, the view toggles, 12 px, min, max, close |
+  | Text editor (steps 3, 3b) | ≡, the tabs (red dot = not saved), '+' | | Find (and the explorer in Extended), 12 px, min, max, close; compare: the 'a ↔ b' tab, then the number of differences and up and down |
+  | Terminal (step 3) | ≡, the tabs (a prompt glyph and the folder or host), '+' | | min, max, close |
   | PDF reader (step 9) | ≡ in `tekst`, the tabs 28 high, 2 px apart, '+' | | Find, Print, min, max, close, all touching |
 
-  Two rhythms: a bar the canvas lays out with its 4 px gap (step 2, Files, the editor, the terminal) puts the window
-  buttons 36 px apart (`TitleBar(window_button_gap=4)`); a bar without one (Settings, PDF, Calculator, Music, the
-  Store) puts them 32 px apart. From the last action to minimize: 12 px in a bar without the gap rhythm
-  (`set_action_gap`: 8 in the Photos viewer, none in Task Manager), 4 + 12 + 4 = 20 px in a bar with it. The status
-  line under Files and the editor is 26 px with 11.5 px text from x 14.
+  The window buttons touch in every bar, 12 px after the last action (`set_action_gap`: 8 in the Photos viewer, none in
+  Task Manager). The status line under Files and the editor has 12 px text from x 14 (32 px high in the editor).
   Tabs: the name is never cut while it fits; when the tabs do not fit, a name shorter than 110 px stays whole and the
-  bar scrolls, with two flat 26 x 26 chevrons at its right end. The x to close a tab is the canvas' small '×' (6 px,
-  a 1.2 px line, `tekst3` softened toward the tab); where the canvas draws none (editor, terminal) it only shows
+  bar scrolls, with two flat 28 x 28 chevrons at its right end. The x to close a tab is an 8 px '×' in a 24 x 24 button (
+  1.4 px line, `tekst3` softened toward the tab); where the canvas draws none (editor, terminal) it only shows
   under the pointer and fades out the end of the name instead of shortening it. Glyphs have a real 1.6 px line,
   except a detailed 14 px one such as the printer (1.2 px, `DETAIL_LINE`), whose gaps would fill up. The terminal's
   bar is one surface with the terminal: dark (black in true black) while the terminal is dark, also when the rest of
@@ -379,7 +378,8 @@ GNOME apps), an app from the Store (Flatpak), the terminal or a Windows program.
   tiles and cards inside, 16 px corners and the same soft shadow.
 - **One size scale.** Buttons are pills (32 px high, 40 for the big main button). Fields, list rows, menus and
   tooltips have 8 px corners, cards and tiles 12, pop-ups and panels 16. Round buttons with only an icon are
-  circles. Sliders: track 6 px with a coral-to-red fill, a white knob of 18 px. The on/off switch is 36 x 20.
+  circles. Sliders: track 6 px with a coral-to-red fill, a white knob of 18 px. The on/off switch is 44 x 24, and a click anywhere on its
+  row flips it.
 - **One set of letters: Inter.** Text 13 px, small 12 px, row names 14 px, section headings 12 px semibold, page
   titles 22 px semibold, big numbers and names (a version, a percentage, a file name) 32 px thin (300). Code is
   JetBrains Mono. The window title uses Inter medium.

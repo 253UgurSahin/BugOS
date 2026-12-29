@@ -393,31 +393,31 @@ void Decoration::updateButtons()
         for (Button *button : std::as_const(shown)) {
             const bool menu = button->type() == KDecoration3::DecorationButtonType::Menu;
             const bool spacer = button->type() == KDecoration3::DecorationButtonType::Spacer;
-            // The icon button is the size of the menu button of the BugOS apps (28 x 26), so the 16 px icon sits
+            // The icon button is the size of the menu button of the BugOS apps (32 x 30), so the 16 px icon sits
             // at 14 px from the edge, as in the canvas.
-            const qreal w = snap(menu ? Tokens::ButtonWidth - 4 : (spacer ? Tokens::ButtonWidth / 2 : Tokens::ButtonWidth));
+            const qreal w = snap(menu ? Tokens::MenuButtonWidth : (spacer ? Tokens::ButtonWidth / 2 : Tokens::ButtonWidth));
             QMarginsF pad(0, top ? buttonTop : 0, 0, top ? h - buttonTop - buttonHeight : 0);
             if (right && button == shown.last() && (edges & Qt::RightEdge)) {
                 pad.setRight(snap(Tokens::PadRight));
             }
             if (!right && button == shown.first() && (edges & Qt::LeftEdge)) {
-                pad.setLeft(snap(Tokens::PadLeftTitleOnly - (Tokens::ButtonWidth - 4 - Tokens::AppIcon) / 2));
+                pad.setLeft(snap(Tokens::PadLeftTitleOnly - (Tokens::MenuButtonWidth - Tokens::AppIcon) / 2));
             }
             button->setPadding(pad);
             button->setGeometry(QRectF(QPointF(0, 0), QSizeF(w + pad.left() + pad.right(), buttonHeight + pad.top() + pad.bottom())));
         }
-        group->setSpacing(right ? gap : snap(4));
+        group->setSpacing(right ? 0 : snap(4));   // (touching, as in the BugOS apps: no dead strip between two buttons)
         const qreal y = top ? 0 : buttonTop;
         if (right) {
             const qreal edge = (edges & Qt::RightEdge) ? width : width - snap(Tokens::PadRight);
             // (Not the width of the group: that has the room next to a last button that is not shown.)
-            qreal row = -gap;
+            qreal row = 0;
             for (const Button *button : std::as_const(shown)) {
-                row += button->size().width() + gap;
+                row += button->size().width();
             }
             group->setPos(QPointF(snap(edge - row), y));
         } else {
-            const qreal start = (edges & Qt::LeftEdge) ? 0 : snap(Tokens::PadLeftTitleOnly - (Tokens::ButtonWidth - 4 - Tokens::AppIcon) / 2);
+            const qreal start = (edges & Qt::LeftEdge) ? 0 : snap(Tokens::PadLeftTitleOnly - (Tokens::MenuButtonWidth - Tokens::AppIcon) / 2);
             group->setPos(QPointF(start, y));
         }
         return shown;

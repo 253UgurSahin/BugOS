@@ -32,7 +32,7 @@ public:
     {
         m_padding = padding;
     }
-    // The visible button: 32 x 26 (the icon button 28 x 26, with the 16 px icon in the middle).
+    // The visible button: 44 x 30 (the icon button 32 x 30, with the 16 px icon in the middle).
     QRectF visual() const
     {
         return geometry().marginsRemoved(m_padding);

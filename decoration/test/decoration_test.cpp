@@ -90,17 +90,17 @@ private Q_SLOTS:
         }
     }
 
-    // The canvas, step 2, 'other app': icon at 14, 11; title from 40; buttons 32 x 26 at 436, 478 and 520.
+    // The canvas, step 2, 'other app': icon at 14, 11; title from 40; buttons 44 x 30 at 420, 464 and 508.
     void layoutFollowsTheCanvas()
     {
         const BarLayout l = layoutBar(558, 3, true);
         QCOMPARE(l.iconRect, QRectF(14, 11, 16, 16));
         QCOMPARE(l.titleRect.left(), 40.0);
         QCOMPARE(l.buttons.size(), 3);
-        QCOMPARE(l.buttons[0], QRectF(436, 6, 32, 26));
-        QCOMPARE(l.buttons[1], QRectF(478, 6, 32, 26));
-        QCOMPARE(l.buttons[2], QRectF(520, 6, 32, 26));
-        QCOMPARE(l.titleRect.right(), 426.0);
+        QCOMPARE(l.buttons[0], QRectF(420, 4, 44, 30));
+        QCOMPARE(l.buttons[1], QRectF(464, 4, 44, 30));
+        QCOMPARE(l.buttons[2], QRectF(508, 4, 44, 30));
+        QCOMPARE(l.titleRect.right(), 410.0);
         // No icon: the title starts where the canvas puts it for a title-only bar.
         QCOMPARE(layoutBar(558, 3, false).titleRect.left(), Tokens::PadLeftTitleOnly);
     }

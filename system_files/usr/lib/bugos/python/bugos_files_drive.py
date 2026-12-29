@@ -178,7 +178,7 @@ def beta_chip():
     class BetaChip(Chip):
         def thema_veranderd(self) -> None:
             self.setStyleSheet(f"background:{K['accent_zacht']};color:{K['accent_gekozen']};border-radius:8px;"
-                               f"padding:1px 7px;font-size:{px(11)}px;font-weight:600;")
+                               f"padding:1px 7px;font-size:{px(12)}px;font-weight:600;")
 
     chip = BetaChip(t("Bèta", "Beta"), "accent")
     chip.setObjectName("beta")

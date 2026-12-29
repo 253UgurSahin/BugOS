@@ -646,14 +646,14 @@ def plek(w) -> tuple:
 _bar = v.titlebar
 _zp = plek(v.zoekveld)
 klopt(isinstance(_bar, bugos_titlebar.TitleBar) and plek(_bar) == (0, 0, v.width(), 39) and _bar.line
-      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 6, 28, 26) and v.k_menu.menu_ is v.menu
-      and _bar.title.text() == "Muziek" and plek(_bar.title)[0] == 44,
-      f"title bar: 38 px + hairline, ≡ 28x26 at x=8, 'Muziek' at x=44 ({plek(_bar)}, {plek(v.k_menu)})")
-klopt(v.zoekveld is _bar.search and _zp[2:] == (340, 26) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
+      and v.k_menu is _bar.menu_button and plek(v.k_menu) == (8, 4, 32, 30) and v.k_menu.menu_ is v.menu
+      and _bar.title.text() == "Muziek" and plek(_bar.title)[0] == 48,
+      f"title bar: 38 px + hairline, ≡ 32x30 at x=8, 'Muziek' at x=48 ({plek(_bar)}, {plek(v.k_menu)})")
+klopt(v.zoekveld is _bar.search and _zp[2:] == (340, 28) and abs(_zp[0] + 170 - v.width() / 2) <= 0.5
       and v.zoekveld.placeholderText() == "Muziek zoeken…",
-      f"title bar: the search field 340x26 in the middle of the window ({_zp})")
+      f"title bar: the search field 340x28 in the middle of the window ({_zp})")
 _knoppen = _bar.window_buttons.buttons()
-klopt(len(_knoppen) == 3 and plek(_knoppen[-1])[0] + 32 == v.width() - 6
+klopt(len(_knoppen) == 3 and plek(_knoppen[-1])[0] + 44 == v.width() - 6
       and not [w for w in v.findChildren(QWidget) if w.isVisible() and w.objectName() in ("bovenbalk", "appmenu",
                                                                                        "appnaam_klein")],
       "title bar: minimize, maximize, close flush right; the old top row is gone")

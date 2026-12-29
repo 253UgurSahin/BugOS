@@ -1151,7 +1151,7 @@ class Terminal(QWidget):
         # rest of BugOS is light (thema_veranderd). The canvas lays it out with a 4 px gap, also between the window
         # buttons.
         self.menu = QMenu(self)
-        self.titlebar = TitleBar(window_button_gap=4)
+        self.titlebar = TitleBar()
         self.k_menu = self.titlebar.add_menu(self.menu)
         self.tabs = TitleTabBar(close="hover", close_alone=False)
         self.tabs.setObjectName("tabs")

@@ -525,8 +525,8 @@ def balk(w, tag: str, menu: bool) -> None:
           and knoppen == ["titlebar_min", "titlebar_close"] and b.title.text() in ("Quarantaine", "Quarantine"),
           f"{tag}: title bar on top, 38 px, no hairline, minimize and close ({knoppen})")
     if menu:
-        klopt(b.menu_button is not None and b.menu_button.mapTo(w, QPoint(0, 0)).toTuple() == (8, 6)
-              and titel_x == 42, f"{tag}: ≡ at x=8, 'Quarantine' 6 px after it ({titel_x})")
+        klopt(b.menu_button is not None and b.menu_button.mapTo(w, QPoint(0, 0)).toTuple() == (8, 4)
+              and titel_x == 46, f"{tag}: ≡ at x=8, 'Quarantine' 6 px after it ({titel_x})")
     else:
         klopt(b.menu_button is None and titel_x == 14, f"{tag}: no ≡, the name alone at 14 px ({titel_x})")
 

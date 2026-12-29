@@ -28,7 +28,7 @@ BarLayout layoutBar(qreal width, int rightButtons, bool icon)
     qreal right = width - Tokens::PadRight;
     for (int i = 0; i < rightButtons; ++i) {
         l.buttons.prepend(QRectF(right - Tokens::ButtonWidth, (h - Tokens::ButtonHeight) / 2, Tokens::ButtonWidth, Tokens::ButtonHeight));
-        right -= Tokens::ButtonWidth + Tokens::GapTitleOnly;
+        right -= Tokens::ButtonWidth;   // (touching: no dead strip between two buttons)
     }
     const qreal titleRight = (l.buttons.isEmpty() ? width - Tokens::PadRight : l.buttons.first().left()) - Tokens::GapTitleOnly;
     l.titleRect = QRectF(left, 0, std::max<qreal>(0, titleRight - left), h);
