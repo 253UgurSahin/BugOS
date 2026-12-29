@@ -196,7 +196,7 @@ class Hallo(Pagina):
         naam = QLocale().nativeLanguageName() or t("Nederlands", "English")   # (U213: met LANG=C is dat Engels)
         blok.addWidget(label(naam[:1].upper() + naam[1:], "kop2"))
         taal.lay.addLayout(blok, 1)
-        knop = Knop(t("Andere taal", "Other language"), "rand")
+        knop = Knop(t("Andere taal", "Other language"), "rand", "lijn:wereld")
         knop.clicked.connect(lambda: start("bugos-settings", "tijd"))
         taal.lay.addWidget(knop)
         self.lay.addWidget(taal)
@@ -915,8 +915,8 @@ class Welkom(WazigVlak):
 
         onder = QHBoxLayout()
         onder.setContentsMargins(48, 12, 48, 30)
-        self.terug = Knop(t("Terug", "Back"), "stil", groot=True)
-        self.volgende = Knop(t("Volgende", "Next"), "hoofd", groot=True)
+        self.terug = Knop(t("Terug", "Back"), "stil", groot=True, icoon="lijn:links")
+        self.volgende = Knop(t("Volgende", "Next"), "hoofd", groot=True, icoon="lijn:rechts")
         self.volgende.setIcon(bugos_ui.lijn_icoon("rechts", "accent_tekst", 18, gekozen=None))
         self.volgende.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the word
         self.volgende.setMinimumWidth(150)

@@ -6,13 +6,13 @@ from pathlib import Path
 
 import bugos_config as bi
 import bugos_settings_dependencies as deps
-from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, px, schermmaat, sectie, sectie_met_knop,
+from bugos_ui import (TAAL, Banner, Chip, Groep, Knop, Rij, button_text, label, leeg_groep, lijn_icoon, px, schermmaat, sectie, sectie_met_knop,
                       start, t, vraag_ja, vraag_tekst)
-from bugos_widgets import lijn
+from bugos_widgets import DropDown, lijn
 from bugos_settings_onderdelen import (Blad, Follow, KiesDialoog, Keuzes, beta_next_to, in_order, in_own_thread, meer_knop, menu_bij,
                                        op_achtergrond, schuifje, tegelijk, run_dialog)
 from bugos_settings_outside import Outside
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
 
@@ -135,7 +135,7 @@ class MeldingenPagina(Blad):
         self.priority_app_rows = {}
         index = self.priority.lay.indexOf(self.add_app_row)
         for app, name in self.chosen_apps:
-            remove = Knop(t("Verwijderen", "Remove"), "gewoon")
+            remove = Knop(t("Verwijderen", "Remove"), "gewoon", "lijn:prullenbak")
             remove.setAccessibleName(t("{0} verwijderen", "Remove {0}").format(name))
             remove.clicked.connect(lambda _c=False, a=app: self.remove_priority_app(a))
             row = Rij("bel", name, "", remove)
@@ -235,8 +235,11 @@ class MeldingenPagina(Blad):
 
 # ===================================================== standaardprogramma's ===
 
+STORE = "store:"   # the last line of a list with apps
+
+
 class ProgrammasPagina(Blad):
-    sleutel, icoon = "programmas", "apps"
+    sleutel, icoon = "programmas", "standaard_app"
     titel_nl, titel_en = "Standaard-apps", "Default apps"
     uitleg_nl = "De apps die links en bestanden openen."
     uitleg_en = "The apps that open links and files."
@@ -247,41 +250,64 @@ class ProgrammasPagina(Blad):
     def bouw(self) -> None:
         self.lijst = self.kaart(t("Links en bestanden", "Links and files"))
         self.rijen: dict[str, Rij] = {}
+        self.choices: dict[str, DropDown] = {}
         for sleutel, ic, (nl, en), _soorten in bi.SOORTEN:
-            rij = Rij(ic, t(nl, en), "…", meer_knop(lambda s=sleutel: self.keuzes(s)))
+            choice = DropDown()
+            choice.setMinimumWidth(px(220))
+            choice.setIconSize(QSize(px(20), px(20)))
+            choice.setEnabled(False)   # until it is known what there is to choose
+            choice.activated.connect(lambda i, s=sleutel: self.picked(s, i))
+            rij = Rij(ic, t(nl, en), "", choice)
+            choice.setAccessibleName(t(nl, en))
             self.lijst.voeg(rij)
-            self.rijen[sleutel] = rij
+            self.rijen[sleutel], self.choices[sleutel] = rij, choice
         self.ander = Knop(t("Een ander soort bestand…", "Another kind of file…"), "stil", "lijn:map")
         self.ander.clicked.connect(lambda _c=False: self.kies_bestand())
         self.lay.addWidget(self.ander, 0, Qt.AlignmentFlag.AlignLeft)
 
     def ververs(self) -> None:
-        def naam_voor(sleutel: str) -> str:
+        def one(sleutel: str) -> tuple[str, list[tuple[str, str]]]:
             app = bi.standaard_app(sleutel)
-            naam = next((n for i, n in bi.apps_voor(sleutel, TAAL) if i == app), None) if app else None
-            return naam or (bi.app_naam(app, TAAL, ook_verborgen=True) if app and not bi.VOORBEELD else "")
+            apps = list(bi.apps_voor(sleutel, TAAL))
+            if app and app not in dict(apps) and not bi.VOORBEELD and (name := bi.app_naam(app, TAAL, ook_verborgen=True)):
+                apps.insert(0, (app, name))   # it opens them now, although it does not say that it can
+            return (app if app in dict(apps) else ""), apps
 
-        def lees() -> dict[str, str]:
+        def lees() -> dict[str, tuple[str, list[tuple[str, str]]]]:
             # Elke soort tegelijk: xdg-mime is een script, dat kost per soort een paar honderd ms (zie tegelijk).
             sleutels = [s[0] for s in bi.SOORTEN]
-            return dict(zip(sleutels, tegelijk(*[lambda s=s: naam_voor(s) for s in sleutels])))
+            return dict(zip(sleutels, tegelijk(*[lambda s=s: one(s) for s in sleutels])))
         op_achtergrond(self, lees, self.toon)
 
     def toon(self, uitkomst) -> None:
-        if not uitkomst:
-            return
-        for sleutel, naam in uitkomst.items():
-            self.rijen[sleutel].zet_uitleg(naam or t("Nog niets gekozen", "Nothing chosen yet"))
+        from bugos_open_with import app_picture
+        for sleutel, (now, apps) in (uitkomst or {}).items():
+            choice = self.choices[sleutel]
+            if choice.view().isVisible():
+                continue   # you are choosing: the list does not change under the mouse
+            choice.clear()
+            if not now:
+                choice.addItem(t("Nog niets gekozen", "Nothing chosen yet"), "")
+            for app, naam in apps:
+                choice.addItem(app_picture(app), naam, app)
+            # Last in the list, like Windows' "Look for an app in the Microsoft Store" (see picked).
+            choice.insertSeparator(choice.count())
+            choice.addItem(lijn_icoon("zoek", "tekst2", 20, gekozen=None), t("Een app zoeken in de Winkel", "Get an app in the Store"), STORE)
+            choice.setCurrentIndex(max(0, choice.findData(now)))
+            choice.setProperty("now", now)
+            choice.setEnabled(True)
 
-    def keuzes(self, sleutel: str) -> list:
-        huidig = bi.standaard_app(sleutel)
-        items = [("vink" if app == huidig else "apps", naam, (lambda a=app: self.kies(sleutel, a)))
-                 for app, naam in bi.apps_voor(sleutel, TAAL)]
-        # Last in the menu, like Windows' "Look for an app in the Microsoft Store": the Store searches for this kind
-        # of app at once, not its front page (B-19). The word fits the BugOS selection and Flathub (WINKEL_ZOEK).
-        zoek = WINKEL_ZOEK.get(sleutel)
-        return items + [("zoek", t("Een app zoeken in de Winkel", "Get an app in the Store"),
-                         (lambda: start("bugos-store", "--zoek", zoek)) if zoek else (lambda: start("bugos-store")))]
+    def picked(self, sleutel: str, index: int) -> None:
+        choice = self.choices[sleutel]
+        app, now = choice.itemData(index), choice.property("now") or ""
+        if app == STORE:
+            # The Store searches for this kind of app at once, not its front page (B-19). The word fits the BugOS
+            # selection and Flathub (WINKEL_ZOEK).
+            choice.setCurrentIndex(max(0, choice.findData(now)))
+            zoek = WINKEL_ZOEK.get(sleutel)
+            start("bugos-store", "--zoek", zoek) if zoek else start("bugos-store")
+        elif app and app != now:
+            self.kies(sleutel, app)
 
     def kies(self, sleutel: str, app: str) -> None:
         in_order(self, lambda: bi.zet_standaard_app(sleutel, app), lambda ok: (
@@ -425,9 +451,9 @@ class PrinterInstellingen(QDialog):
             self.weg.clicked.connect(lambda _c=False: self.klaar("verwijder"))
             knoppen.addWidget(self.weg)
         knoppen.addStretch(1)
-        self.annuleer = Knop(t("Annuleren", "Cancel"), "stil")
+        self.annuleer = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.annuleer.clicked.connect(self.reject)
-        self.bewaar = Knop(t("Bewaren", "Save"), "hoofd")
+        self.bewaar = Knop(t("Bewaren", "Save"), "hoofd", "lijn:opslaan")
         self.bewaar.setDefault(True)
         self.bewaar.clicked.connect(self.bewaren)
         knoppen.addWidget(self.annuleer)
@@ -608,7 +634,7 @@ class PrinterToevoegen(QDialog):
         self.opnieuw.clicked.connect(lambda _c=False: self.zoek())
         knoppen.addWidget(self.opnieuw)
         knoppen.addStretch(1)
-        self.sluit = Knop(t("Sluiten", "Close"), "gewoon")
+        self.sluit = Knop(t("Sluiten", "Close"), "gewoon", "lijn:kruis")
         self.sluit.clicked.connect(self.reject)
         knoppen.addWidget(self.sluit)
         lay.addLayout(knoppen)
@@ -676,7 +702,7 @@ class PrinterToevoegen(QDialog):
             if g.al_toegevoegd:
                 rechts = Chip(t("Toegevoegd", "Added"), "goed")
             else:
-                rechts = Knop(t("Toevoegen", "Add"), "gewoon")
+                rechts = Knop(t("Toevoegen", "Add"), "gewoon", "lijn:plus")
                 rechts.clicked.connect(lambda _c=False, x=g: self.voeg_toe(x))
             self.lijst.voeg(Rij("printer", g.naam, plek_tekst(g), rechts))
         if not gevonden:
@@ -858,7 +884,7 @@ class PrintersPagina(Blad):
             self.scanner_rijen.append(rij)
             return
         for s in gevonden:
-            knop = Knop(t("Scannen", "Scan"), "gewoon")
+            knop = Knop(t("Scannen", "Scan"), "gewoon", "lijn:document")
             knop.clicked.connect(lambda _c=False, x=s: self.scan(x.device))
             rij = Rij("foto", s.name, t("Netwerk", "Network") if s.network else "USB", knop)
             knop.setAccessibleDescription(s.name)
@@ -891,7 +917,7 @@ class PrintersPagina(Blad):
             self.lijst.voeg(Rij("printer", p.omschrijving, printer_staat(p), rechts))
         # CUPS does not run or does not answer: no word about printers or the queue then, and nothing can be added.
         if why:
-            again = Knop(t("Opnieuw proberen", "Try again"), "gewoon")
+            again = Knop(t("Opnieuw proberen", "Try again"), "gewoon", "lijn:verversen")
             again.clicked.connect(lambda _c=False: (self.show_looking(), self.ververs()))
             self.lijst.voeg(Rij("printer", t("Printen is nu niet beschikbaar", "Printing is not available right now"),
                                 "", again))
@@ -925,7 +951,7 @@ class PrintersPagina(Blad):
         self.wacht_kaart.voeg(self.wacht_rij)
         self.taak_rijen = []
         for taak in taken[:self.MAX_TAKEN]:
-            weg = Knop(t("Annuleren", "Cancel"), "gewoon")
+            weg = Knop(t("Annuleren", "Cancel"), "gewoon", "lijn:kruis")
             weg.clicked.connect(lambda _c=False, x=taak: self.annuleer(x))
             plek = (namen or {}).get(taak.printer, taak.printer.replace("_", " "))
             uitleg = f"{plek} · " + (t("wordt nu geprint", "printing now") if taak.actief else t("wacht", "waiting"))

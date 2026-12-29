@@ -95,7 +95,7 @@ class PermissionSwitches:
 
 
 class AppPermissionsPage(Blad):
-    sleutel, icoon = "app-permissions", "slot"
+    sleutel, icoon = "app-permissions", "schakelaar"
     titel_nl, titel_en = "App-machtigingen", "App permissions"
     uitleg_nl = "Welke apps je camera, microfoon, locatie en bestanden mogen gebruiken."
     uitleg_en = "Which apps may use your camera, microphone, location and files."
@@ -176,7 +176,7 @@ class AppPermissionsDialog(QDialog):
         lay.addWidget(scroll, 1)
         row = QHBoxLayout()
         row.addStretch(1)
-        close = Knop(t("Sluiten", "Close"), "stil")
+        close = Knop(t("Sluiten", "Close"), "stil", "lijn:kruis")
         close.clicked.connect(self.accept)
         row.addWidget(close)
         lay.addLayout(row)

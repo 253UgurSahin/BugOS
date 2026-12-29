@@ -1147,10 +1147,10 @@ class ProcessProperties(QDialog):
         lay.addLayout(rooster)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        kopieer = Knop(t("Kopiëren", "Copy"), "stil")
+        kopieer = Knop(t("Kopiëren", "Copy"), "stil", "lijn:kopieer")
         kopieer.clicked.connect(lambda _c=False: QApplication.clipboard().setText(
             "\n".join(f"{n}: {w}" for n, w in self.regels if w)))
-        sluit = Knop(t("Sluiten", "Close"), "hoofd")
+        sluit = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         sluit.clicked.connect(self.accept)
         sluit.setDefault(True)
         knoppen.addWidget(kopieer)

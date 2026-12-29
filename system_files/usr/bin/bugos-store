@@ -1249,11 +1249,11 @@ class FlathubKaart(AppKaart):
         blok.addStretch(1)
         rij = QHBoxLayout()
         rij.addStretch(1)
-        self.weg = Knop(t("Verwijderen", "Remove"), "stil")
+        self.weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
         self.weg.clicked.connect(lambda _c=False: self.winkel.vraag_verwijderen(self.app))
         self.weg.setAccessibleDescription(naam)   # (U482)
         rij.addWidget(self.weg)
-        self.stop = Knop(t("Annuleren", "Cancel"), "stil")   # while in the install queue
+        self.stop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")   # while in the install queue
         self.stop.clicked.connect(lambda _c=False: self.winkel.cancel_app(self.app["id"]))
         self.stop.setAccessibleDescription(naam)
         rij.addWidget(self.stop)
@@ -1327,13 +1327,13 @@ class LokaleKaart(Kaart):
         blok.addStretch(1)
         rij = QHBoxLayout()
         rij.addStretch(1)
-        self.weg = Knop(t("Verwijderen", "Remove"), "stil")
+        self.weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
         self.weg.setAccessibleDescription(app["naam"])
         self.weg.clicked.connect(lambda: self.winkel.verwijder_lokaal(self.app))
         if not app.get("verwijderbaar"):
             self.weg.hide()
         rij.addWidget(self.weg)
-        self.knop = Knop(t("Openen", "Open"), "rand")
+        self.knop = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         self.knop.setMinimumWidth(110)
         self.knop.setAccessibleDescription(app["naam"])
         self.knop.clicked.connect(lambda: alle.open_app(self.app))
@@ -1405,8 +1405,8 @@ class LokaleRij(AppRij):
     als regel in een lijst, zoals in Instellingen."""
 
     def __init__(self, app: dict, winkel: "Winkel"):
-        weg = Knop(t("Verwijderen", "Remove"), "stil")
-        knop = Knop(t("Openen", "Open"), "rand")
+        weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
+        knop = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         super().__init__(app.get("icoon") or "", app["naam"], app.get("uitleg", ""), [weg, knop])
         self.app, self.winkel, self.weg, self.knop = app, winkel, weg, knop
         weg.clicked.connect(lambda _c=False: self.winkel.verwijder_lokaal(self.app))
@@ -1457,9 +1457,9 @@ class AndroidRij(AppRij):
         # Installeren is rood zodra Android klaar staat. Daarvoor een omlijnde knop: dan springt de ene rode knop
         # bovenaan eruit ('Android klaarzetten'), in plaats van negentien rode knoppen naast elkaar. (Hij werkt wel:
         # hij zet eerst Android klaar.) De pagina wordt na het klaarzetten toch opnieuw opgebouwd.
-        erbij = Knop(t("Installeren", "Install"), "hoofd" if beheer.klaar_nu else "rand")
-        weg = Knop(t("Verwijderen", "Remove"), "stil")
-        open_ = Knop(t("Openen", "Open"), "rand")
+        erbij = Knop(t("Installeren", "Install"), "hoofd" if beheer.klaar_nu else "rand", "lijn:download")
+        weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
+        open_ = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         uitleg_ = app.get("uitleg") or (app.get("nl") if TAAL == "nl" else app.get("en")) or ""
         pakket = app["pakket"]
         super().__init__(beheer.icoon_van(pakket, app.get("icoon", "")), app["naam"], uitleg_, [weg, open_, erbij])
@@ -1697,9 +1697,9 @@ class AndroidBeheer(QObject):
             if toestand == "bezig":
                 self.balk, self.stap = balk, stap
             return kaart
-        apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand")
+        apk = Knop(t("Een .apk installeren…", "Install an .apk…"), "rand", "lijn:download")
         apk.clicked.connect(lambda _c=False: self.winkel.kies_apk())
-        meer = Knop(t("Android beheren…", "Manage Android…"), "stil")
+        meer = Knop(t("Android beheren…", "Manage Android…"), "stil", "lijn:telefoon")
         meer.clicked.connect(lambda _c=False: start("bugos-android"))
         kaart = self.winkel.uitleg_kaart(t(
             "Android staat klaar. Kies hieronder een app: hij komt in je startmenu, en elke app opent in een eigen "
@@ -2126,17 +2126,17 @@ class AppPagina(QWidget):
         self.kop_rij.addLayout(kolom, 1)
         self.knoppen = QVBoxLayout()
         self.knoppen.setSpacing(8)
-        self.installeer_knop = Knop(t("Installeren", "Install"), "hoofd")
+        self.installeer_knop = Knop(t("Installeren", "Install"), "hoofd", "lijn:download")
         self.installeer_knop.setMinimumWidth(140)
         self.installeer_knop.clicked.connect(lambda _c=False: winkel.installeer(self.app))
-        self.open_knop = Knop(t("Openen", "Open"), "rand")
+        self.open_knop = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         self.open_knop.setMinimumWidth(140)
         self.open_knop.clicked.connect(lambda _c=False: winkel.open_app(self.app_id))
-        self.weg_knop = Knop(t("Verwijderen", "Remove"), "stil")
+        self.weg_knop = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
         self.weg_knop.setMinimumWidth(140)
         self.weg_knop.clicked.connect(lambda _c=False: winkel.vraag_verwijderen(self.app))
         # While this app is in the install queue: take it out again (or stop the install that runs).
-        self.stop_knop = Knop(t("Annuleren", "Cancel"), "stil")
+        self.stop_knop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.stop_knop.setMinimumWidth(140)
         self.stop_knop.clicked.connect(lambda _c=False: winkel.cancel_app(self.app_id))
         # A direct app whose download cannot be found right now: the vendor's own download page.
@@ -2425,9 +2425,9 @@ class JavaRij(AppRij):
 
     def __init__(self, feature: int, winkel: "Winkel", icoon_):
         kopieer = Knop(t("Pad kopiëren", "Copy path"), "stil", "lijn:kopieer")
-        weg = Knop(t("Verwijderen", "Remove"), "stil")
-        stop = Knop(t("Annuleren", "Cancel"), "stil")
-        knop = Knop(t("Installeren", "Install"), "rand")   # 'rand': several rows, so no red button
+        weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
+        stop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
+        knop = Knop(t("Installeren", "Install"), "rand", "lijn:download")   # 'rand': several rows, so no red button
         super().__init__(icoon_, java_naam(feature), "", [kopieer, weg, stop, knop])
         self.feature, self.winkel = feature, winkel
         self.kopieer, self.weg, self.stop, self.knop = kopieer, weg, stop, knop
@@ -2562,9 +2562,9 @@ class AlternatiefRij(AppRij):
     regels zelf (Winkel.windows_ververs): ververs_alles kijkt alleen naar de kaarten in het raster."""
 
     def __init__(self, app: dict, icoon_, uitleg_: str, winkel: "Winkel"):
-        weg = Knop(t("Verwijderen", "Remove"), "stil")
-        stop = Knop(t("Annuleren", "Cancel"), "stil")   # while in the install queue
-        knop = Knop(t("Installeren", "Install"), "hoofd")
+        weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
+        stop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")   # while in the install queue
+        knop = Knop(t("Installeren", "Install"), "hoofd", "lijn:download")
         super().__init__(icoon_, app_naam(app), uitleg_, [weg, stop, knop])
         self.app, self.winkel, self.weg, self.stop, self.knop = app, winkel, weg, stop, knop
         weg.clicked.connect(lambda _c=False: self.winkel.windows_verwijder(self.app))
@@ -2636,7 +2636,7 @@ class WineRij(AppRij):
     van Wine (Winkel.lokaal, dus bugos_windows.programmas()), dan Openen."""
 
     def __init__(self, programma: dict, winkel: "Winkel"):
-        knop = Knop(t("Installeren", "Install"), "hoofd")
+        knop = Knop(t("Installeren", "Install"), "hoofd", "lijn:download")
         # Het pictogram van een Windows-programma in BugOS, zoals bij 'Je Windows-programma's': het eigen
         # pictogram van het programma zit nog in zijn installatieprogramma.
         super().__init__("bugos-exe", programma["naam"], tekst(programma), [knop])
@@ -2766,8 +2766,8 @@ class GameRow(AppRij):
 
     def __init__(self, game, winkel: "Winkel"):
         self.game, self.winkel = game, winkel
-        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand")
-        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil")   # while Steam is in the install queue
+        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand", "lijn:openen")
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")   # while Steam is in the install queue
         super().__init__("lijn:spel", game.name, "", [self.cancel_button, self.steam_button] if game.steam else [])
         self.chips = game_chips(game)
         if self.chips:
@@ -2824,10 +2824,10 @@ class GamePage(QWidget):
         header.addLayout(column, 1)
         buttons = QVBoxLayout()
         buttons.setSpacing(8)
-        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand")
+        self.steam_button = Knop(t("Bekijken in Steam", "View in Steam"), "rand", "lijn:openen")
         self.steam_button.setMinimumWidth(140)
         self.steam_button.clicked.connect(lambda _c=False: winkel.steam_action(self.game))
-        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.cancel_button.setMinimumWidth(140)
         self.cancel_button.clicked.connect(lambda _c=False: winkel.cancel_app(STEAM_ID))
         for k in (self.steam_button, self.cancel_button):
@@ -2973,9 +2973,9 @@ class QueueRij(AppRij):
         self.balk.setTextVisible(False)
         self.balk.setFixedWidth(px(120))
         self.balk.setMaximumHeight(8)
-        stop = Knop(t("Annuleren", "Cancel"), "stil")
-        opnieuw = Knop(t("Opnieuw proberen", "Try again"), "rand")
-        open_ = Knop(t("Openen", "Open"), "rand")
+        stop = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
+        opnieuw = Knop(t("Opnieuw proberen", "Try again"), "rand", "lijn:verversen")
+        open_ = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         ic = icoon_voor(item.app_id)
         if ic.pixmap(QSize(24, 24)).isNull():
             ic = "lijn:apps"   # no icon anywhere: a calm line icon, never an empty square
@@ -3259,7 +3259,7 @@ class Winkel(Venster):
         self.held_zoek = Knop(t("Alle apps doorzoeken", "Search all apps"), "hoofd", "lijn:zoek", groot=True)
         self.held_zoek.clicked.connect(lambda _c=False: self.meer_apps())
         held_knoppen.addWidget(self.held_zoek, 0, Qt.AlignmentFlag.AlignLeft)
-        self.held_mijn = Knop(t("Mijn apps", "My apps"), "stil", groot=True)
+        self.held_mijn = Knop(t("Mijn apps", "My apps"), "stil", groot=True, icoon="lijn:apps")
         self.held_mijn.setIcon(lijn_icoon("rechts", "tekst", 18, gekozen=None))
         self.held_mijn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)   # the arrow after the words
         self.held_mijn.clicked.connect(lambda _c=False: self.lijst.kies("_mijn"))
@@ -5025,7 +5025,7 @@ class Winkel(Venster):
                               "Apps are installed and removed one at a time."), "sub"))
         rij = QHBoxLayout()
         rij.addStretch(1)
-        self.queue_wis = Knop(t("Afgeronde weghalen", "Clear finished"), "rand")
+        self.queue_wis = Knop(t("Afgeronde weghalen", "Clear finished"), "rand", "lijn:gum")
         self.queue_wis.clicked.connect(lambda _c=False: self.clear_finished_queue())
         rij.addWidget(self.queue_wis)
         lay.addLayout(rij)
@@ -5120,7 +5120,7 @@ class Winkel(Venster):
         if not all(bugos_windows.office_app_staat(a.sleutel) for a in bugos_windows.OFFICE):
             # 'rand' en geen rode hoofdknop: de rode knoppen zijn de Installeren-knoppen per app; dit is een extraatje
             # voor wie alles wil. Staat alles er al, dan is de knop er niet (er valt niets meer te installeren).
-            alles = Knop(t("Alles installeren", "Install all"), "rand")
+            alles = Knop(t("Alles installeren", "Install all"), "rand", "lijn:download")
             alles.setObjectName("m365_alles")   # terugvinden in tests (de tekst is in elke taal anders)
             alles.clicked.connect(lambda _c=False: self.m365_alles())
             knoppen.append(alles)
@@ -5132,14 +5132,14 @@ class Winkel(Venster):
         rijen = []
         for app in bugos_windows.OFFICE:
             if bugos_windows.office_app_staat(app.sleutel):
-                weg = Knop(t("Verwijderen", "Remove"), "stil")
+                weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
                 weg.clicked.connect(lambda _c=False, s=app.sleutel: self.m365_wissel(s, False))
-                open_ = Knop(t("Openen", "Open"), "rand")
+                open_ = Knop(t("Openen", "Open"), "rand", "lijn:openen")
                 # Het adres uit OFFICE, niet uit de starter: wat in de Winkel staat, opent ook echt die app.
                 open_.clicked.connect(lambda _c=False, a=app.adres: start("bugos-webapp", a))
                 knoppen_ = [weg, open_]
             else:
-                erbij = Knop(t("Installeren", "Install"), "hoofd")
+                erbij = Knop(t("Installeren", "Install"), "hoofd", "lijn:download")
                 erbij.clicked.connect(lambda _c=False, s=app.sleutel: self.m365_wissel(s, True))
                 knoppen_ = [erbij]
             rij = AppRij(app.icoon, bugos_windows.office_naam(app), web_uitleg(bugos_windows.office_uitleg(app)), knoppen_)
@@ -5218,9 +5218,9 @@ class Winkel(Venster):
         """Windows-programma's: wat het is, een programma installeren (.exe of .msi), de onderdelen van Microsoft
         (bugos-windows), en daaronder de lijsten (windows_lijsten, onderaan de Winkel): de programma's die je al
         hebt, 'Gebruikte je dit op Windows?' en een paar echte Windows-programma's, elk met Installeren of Openen."""
-        installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd")
+        installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd", "lijn:download")
         installeer.clicked.connect(lambda _c=False: self.kies_exe())
-        meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand")
+        meer = Knop(t("Onderdelen en instellingen", "Components and settings"), "rand", "lijn:schakelaar")
         meer.clicked.connect(lambda _c=False: start("bugos-windows"))
         lay.addWidget(self.uitleg_kaart(t(
             "Windows-programma's (.exe en .msi) draaien via Wine. Niet elk programma werkt.",
@@ -5791,13 +5791,13 @@ class Winkel(Venster):
         import bugos_webapps
         sleutel, naam = app["sleutel"], app["naam"]
         if bugos_webapps.staat(sleutel):
-            weg = Knop(t("Verwijderen", "Remove"), "stil")
+            weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
             weg.clicked.connect(lambda _c=False, s=sleutel, n=naam: self.web_wissel(s, n, False))
-            open_ = Knop(t("Openen", "Open"), "rand")
+            open_ = Knop(t("Openen", "Open"), "rand", "lijn:openen")
             open_.clicked.connect(lambda _c=False, a=app["adres"]: start("bugos-webapp", a))
             knoppen = [weg, open_]
         else:
-            erbij = Knop(t("Installeren", "Install"), "hoofd")
+            erbij = Knop(t("Installeren", "Install"), "hoofd", "lijn:download")
             erbij.clicked.connect(lambda _c=False, s=sleutel, n=naam: self.web_wissel(s, n, True))
             knoppen = [erbij]
         return AppRij(app["icoon"], naam, web_uitleg(tekst(app)), knoppen)

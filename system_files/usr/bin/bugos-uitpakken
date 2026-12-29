@@ -525,7 +525,7 @@ class Uitpakken(QWidget):
                                         t("Wat je gekozen hebt uitpakken naar een map",
                                           "Extract what you selected to a folder"))
         self.k_kies.clicked.connect(self.gekozen_uitpakken)
-        self.k_alles = Knop(t("Alles uitpakken", "Extract all"), "hoofd", groot=True)
+        self.k_alles = Knop(t("Alles uitpakken", "Extract all"), "hoofd", groot=True, icoon="lijn:map_open")
         self.k_alles.setToolTip(t("Alles in een nieuwe map naast het archief zetten (Ctrl+E)",
                                   "Put everything in a new folder next to the archive (Ctrl+E)"))
         self.k_alles.clicked.connect(lambda: self.alles_uitpakken())
@@ -652,7 +652,7 @@ class Uitpakken(QWidget):
         self.bezig_naam = label("", "klein", wrap=False)
         self.bezig_naam.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         onder.addWidget(self.bezig_naam, 1)
-        self.bezig_stop = Knop(t("Stoppen", "Stop"), "gewoon")
+        self.bezig_stop = Knop(t("Stoppen", "Stop"), "gewoon", "lijn:stop")
         self.bezig_stop.clicked.connect(self.stop_klus)
         onder.addWidget(self.bezig_stop)
         lay.addLayout(onder)
@@ -1758,7 +1758,7 @@ class PackDialog(QDialog):
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
         knoppen.addStretch(1)
-        self.nee = Knop(t("Annuleren", "Cancel"), "stil")
+        self.nee = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.nee.clicked.connect(self.reject)
         self.ja = Knop(t("Inpakken", "Compress"), "hoofd", "lijn:doos")
         self.ja.setDefault(True)

@@ -157,7 +157,7 @@ class AppOptionsDialog(QDialog):
         }
         for key in options_for(app):
             icon, title, sub = rows[key]
-            knop = Knop(title, "rand")
+            knop = Knop(title, "rand", f"lijn:{icon}")
             knop.setAccessibleDescription(app["naam"])
             knop.clicked.connect(lambda _c=False, k=key: self.kies(k))
             self.buttons[key] = knop
@@ -167,7 +167,7 @@ class AppOptionsDialog(QDialog):
             self.add_dpi_row(app)
         row = QHBoxLayout()
         row.addStretch(1)
-        close = Knop(t("Sluiten", "Close"), "stil")
+        close = Knop(t("Sluiten", "Close"), "stil", "lijn:kruis")
         close.clicked.connect(self.reject)
         row.addWidget(close)
         lay.addLayout(row)
@@ -275,7 +275,7 @@ class AppsPagina(Blad):
             if app["soort"] == "unread":
                 self.lijst.voeg(Rij("kruis", app["naam"], app["uitleg"]))
                 continue
-            weg = Knop(t("Verwijderen", "Remove"), "stil")
+            weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
             weg.setAccessibleDescription(app["naam"])   # 'Verwijderen' van welke app? (zoals in de Winkel, U482)
             weg.clicked.connect(lambda _c=False, a=app: self.vraag(a))
             weg.setEnabled(self.bezig is None)

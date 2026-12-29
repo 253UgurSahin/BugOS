@@ -24,7 +24,7 @@ import bugos_update_progress as up
 from bugos_base import note_text
 from bugos_hardware import installed_memory
 from bugos_pages import logo_icoon
-from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, for_once, label, lijn, sectie, start, t,
+from bugos_ui import (K, Chip, Groep, Kaart, Knop, Rij, bestaat, disk_full, draai, for_once, label, lijn, lijn_icoon, sectie, start, t,
                       vraag_ja, zet_label_icoon)
 from bugos_settings_onderdelen import (Blad, Keuzes, beta_next_to, beta_row, in_order, in_own_thread, log_hidden, op_achtergrond,
                                        schuifje, tegelijk)
@@ -260,9 +260,9 @@ def toon_details(ouder: QWidget, uit: str) -> None:
     vak.setReadOnly(True)
     lay.addWidget(vak, 1)
     rij = QHBoxLayout()
-    kopieer = Knop(t("Kopiëren", "Copy"), "rand")
+    kopieer = Knop(t("Kopiëren", "Copy"), "rand", "lijn:kopieer")
     kopieer.clicked.connect(lambda _c=False: QApplication.clipboard().setText(vak.toPlainText()))
-    dicht = Knop(t("Sluiten", "Close"), "hoofd")
+    dicht = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
     dicht.clicked.connect(venster.accept)
     rij.addStretch(1)
     rij.addWidget(kopieer)
@@ -407,7 +407,7 @@ class UpdatesPagina(Schakelaars, Blad):
         hl.addSpacing(10)
         kr = QHBoxLayout()
         kr.setSpacing(8)
-        self.herstart_knop = Knop(t("Nu herstarten", "Restart now"), "hoofd")
+        self.herstart_knop = Knop(t("Nu herstarten", "Restart now"), "hoofd", "lijn:verversen")
         self.herstart_knop.clicked.connect(lambda _c=False: None if bi.VOORBEELD else herstart())
         self.herstart_knop.hide()
         # Only there when the update server has a newer BugOS (like Windows: 'You're up to date' has no install
@@ -446,7 +446,7 @@ class UpdatesPagina(Schakelaars, Blad):
         # Updates wait while game mode is on: the row says so (bugos_settings_dependencies).
         self.deps = deps.Notes(self)
         self.auto.toggled.connect(lambda aan: self.deps.update(auto_updates=aan))
-        self.terug = Knop(t("Teruggaan", "Go back"), "stil")
+        self.terug = Knop(t("Teruggaan", "Go back"), "stil", "lijn:ongedaan")
         self.terug.setObjectName("rodetekst")
         self.terug.setToolTip(t("Terug naar de vorige versie", "Back to the previous version"))
         self.terug.setAccessibleName(t("Terug naar de vorige versie", "Back to the previous version"))
@@ -457,13 +457,13 @@ class UpdatesPagina(Schakelaars, Blad):
         ll = QVBoxLayout(lijst)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(0)
-        for kop, onder, rechts in ((t("Automatische updates", "Automatic updates"),
+        for icon, kop, onder, rechts in (("verversen", t("Automatische updates", "Automatic updates"),
                                     label(t("Op de achtergrond", "In the background"), "klein"), self.auto),
-                                   (t("Nu in gebruik", "In use now"), self.nu_regel, None),
-                                   (t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug),
+                                   ("info", t("Nu in gebruik", "In use now"), self.nu_regel, None),
+                                   ("geschiedenis", t("Vorige versie bewaard", "Previous version kept"), self.vorige_regel, self.terug),
                                    # Hidden by default (bugos-boot-menu); on for people who pick Windows or an older
                                    # version there at every start. Changing it asks for the password (GRUB is shared).
-                                   (t("Opstartmenu tonen", "Show the start-up menu"),
+                                   ("lijst", t("Opstartmenu tonen", "Show the start-up menu"),
                                     label(t("Bij elke start een systeem of versie kiezen. Uit: houd Shift ingedrukt "
                                             "of druk op Esc.",
                                             "Choose a system or version at every start. Off: hold Shift or "
@@ -476,6 +476,10 @@ class UpdatesPagina(Schakelaars, Blad):
             blok.addWidget(lijn())
             rij = QHBoxLayout()
             rij.setContentsMargins(0, 10, 0, 10)
+            rij.setSpacing(14)
+            picture = label("", wrap=False)
+            zet_label_icoon(picture, lijn_icoon(icon, "tekst2", 22, gekozen=None), 22)
+            rij.addWidget(picture)
             tekst = QVBoxLayout()
             tekst.setSpacing(1)
             tekst.addWidget(label(kop, "rij"))
@@ -1186,7 +1190,7 @@ class SpelenPagina(Schakelaars, Blad):
         self.game_menus = {}
         for key, entry in games:
             choice = gp.profile(data, key)
-            button = Knop(t("Opties", "Options"), "gewoon")
+            button = Knop(t("Opties", "Options"), "gewoon", "lijn:schakelaar")
             button.setAccessibleName(t("Opties voor {0}", "Options for {0}").format(entry["name"]))
             button.clicked.connect(lambda _c=False, k=key, b=button: self.open_game_menu(k, b))
             row = Rij("spel", entry["name"], self.game_summary(choice), button)
@@ -1347,7 +1351,7 @@ class SpelenPagina(Schakelaars, Blad):
         row = QHBoxLayout(buttons)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        self.options_details = Knop(t("Details", "Details"), "gewoon")
+        self.options_details = Knop(t("Details", "Details"), "gewoon", "lijn:info")
         self.options_details.setCheckable(True)
         self.options_details.toggled.connect(self.show_options_details)
         row.addWidget(self.options_details)
@@ -1357,7 +1361,7 @@ class SpelenPagina(Schakelaars, Blad):
         self.options_row = Rij("terminal", t("Startopties voor Steam", "Launch options for Steam"), "", buttons)
         self.options_row.uitleg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.scope_card.voeg(self.options_row)
-        self.layer_button = Knop(t("Installeren", "Install"), "gewoon")
+        self.layer_button = Knop(t("Installeren", "Install"), "gewoon", "lijn:download")
         self.layer_button.clicked.connect(self.install_layer)
         self.layer_row = Rij("download", t("Gamescope voor Steam", "Gamescope for Steam"),
                              t("Nodig om games in gamescope te starten.", "Needed to start games in gamescope."),
@@ -1597,7 +1601,7 @@ class SpelenPagina(Schakelaars, Blad):
 
 
 class OverPagina(Blad):
-    sleutel, icoon = "over", "laptop"
+    sleutel, icoon = "over", "info"
     titel_nl, titel_en = "Over deze computer", "About this computer"
     zoekwoorden = ("opslag schijfruimte schijf ruimte computernaam naam van deze computer over versie processor geheugen naam computer systeem info about about this computer version "
                    "processor cpu memory ram name computer system info information")
@@ -1650,7 +1654,7 @@ class OverPagina(Blad):
         # of this group (bugos_settings_advanced), in BugOS, not in the KDE System Settings app.
         g = self.kaart(t("Geavanceerd", "Advanced"))
         meer = Rij("code", t("Geavanceerde instellingen", "Advanced settings"),
-                   t("Alle instellingen van KDE", "All settings of KDE"), klikbaar=True)
+                   t("Meer instellingen, voor gevorderden", "More settings, for advanced users"), klikbaar=True)
         meer.geklikt.connect(lambda: self.venster.ga_naar("geavanceerd"))
         g.voeg(meer)
 

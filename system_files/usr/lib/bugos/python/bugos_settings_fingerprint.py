@@ -28,7 +28,7 @@ class FingerprintSection:
         self.state: dict = {}
         self.card = page.kaart(t("Manieren om in te loggen", "Ways to sign in"))
         self.heading = page.lay.itemAt(page.lay.indexOf(self.card) - 1).widget()
-        self.setup = Knop(t("Instellen", "Set up"), "gewoon")
+        self.setup = Knop(t("Instellen", "Set up"), "gewoon", "lijn:handig")
         self.setup.clicked.connect(lambda _c=False: self.enroll())
         self.row = beta_row(Rij("vingerafdruk", t("Vingerafdruk", "Fingerprint"),
                                 t("Ontgrendel het scherm en bevestig wijzigingen met je vinger",
@@ -61,7 +61,7 @@ class FingerprintSection:
         fingers = [f for f, _nl, _en in fp.FINGERS if f in state["fingers"]]
         fingers += [f for f in state["fingers"] if f not in fingers]
         for f in fingers:
-            remove = Knop(t("Verwijderen", "Remove"), "stil")
+            remove = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
             remove.setAccessibleDescription(fp.finger_name(f))
             remove.clicked.connect(lambda _c=False, f=f: self.remove(f))
             r = Rij("vink", fp.finger_name(f), "", remove)
@@ -130,9 +130,9 @@ class FingerprintDialog(QDialog):
         lay.addWidget(self.bar)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel_button = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.cancel_button.clicked.connect(self.reject)
-        self.done_button = Knop(t("Klaar", "Done"), "hoofd")
+        self.done_button = Knop(t("Klaar", "Done"), "hoofd", "lijn:vink")
         self.done_button.clicked.connect(self.accept)
         self.done_button.hide()
         row.addWidget(self.cancel_button)

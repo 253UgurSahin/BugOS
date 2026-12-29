@@ -128,7 +128,7 @@ class TestDialog(QDialog):
         self.view = ControllerView(reader.state if reader else bco.PadState())
         lay.addWidget(self.view, 1)
         buttons = QHBoxLayout()
-        self.vibrate = Knop(t("Trillen", "Vibrate"), "gewoon")
+        self.vibrate = Knop(t("Trillen", "Vibrate"), "gewoon", "lijn:spel")
         self.vibrate.clicked.connect(self.do_vibrate)
         # Only for a controller with force feedback (rumble); otherwise the button is not there (why: the journal).
         if not (c.rumble and (c.device or bi.VOORBEELD)):
@@ -137,7 +137,7 @@ class TestDialog(QDialog):
             log_hidden(f"Controllers > {c.name} > Vibrate", "the device reports no FF_RUMBLE")
         buttons.addWidget(self.vibrate)
         buttons.addStretch(1)
-        close = Knop(t("Sluiten", "Close"), "hoofd")
+        close = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         close.clicked.connect(self.accept)
         buttons.addWidget(close)
         lay.addLayout(buttons)
@@ -289,7 +289,7 @@ class ControllersPage(Blad):
         for c in found:
             row = old.pop(c.key, None)
             if row is None:
-                test = Knop(t("Testen", "Test"), "gewoon")
+                test = Knop(t("Testen", "Test"), "gewoon", "lijn:afspelen")
                 test.clicked.connect(lambda _c=False, k=c.key: self.open_test(k))
                 row = Rij("spel", c.name, status_text(c), test)
                 row.test_button = test

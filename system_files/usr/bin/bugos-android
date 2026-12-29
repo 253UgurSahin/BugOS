@@ -269,7 +269,7 @@ def venster(apk: str) -> int:
 
             self.knoppen = QVBoxLayout()
             self.knoppen.setSpacing(10)
-            self.klaarzetten = Knop(t("Android klaarzetten", "Set up Android"), "hoofd", groot=True)
+            self.klaarzetten = Knop(t("Android klaarzetten", "Set up Android"), "hoofd", groot=True, icoon="lijn:handig")
             self.klaarzetten.clicked.connect(lambda: self.doe("klaarzetten"))
             self.fdroid = Knop(t("Appwinkel F-Droid installeren", "Install the F-Droid app store"), "hoofd", "lijn:ster")
             self.fdroid.clicked.connect(lambda: self.doe("fdroid"))
@@ -278,7 +278,7 @@ def venster(apk: str) -> int:
             rij = QHBoxLayout()
             self.aanuit = Knop("", "gewoon")
             self.aanuit.clicked.connect(lambda: self.doe("stop" if self.stand == "aan" else "start"))
-            self.weg = Knop(t("Android verwijderen…", "Remove Android…"), "stil")
+            self.weg = Knop(t("Android verwijderen…", "Remove Android…"), "stil", "lijn:prullenbak")
             self.weg.clicked.connect(self.verwijderen)
             rij.addWidget(self.aanuit)
             rij.addStretch(1)

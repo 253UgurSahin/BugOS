@@ -156,7 +156,7 @@ class ConsoleModePage(Blad):
 
         # When Console mode cannot be used here: one honest line instead of the rows.
         self.status_card = self.kaart()
-        self.store_button = Knop(t("Winkel", "Store"), "gewoon")
+        self.store_button = Knop(t("Winkel", "Store"), "gewoon", "lijn:winkel")
         self.store_button.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-store",
                                                                                             bc.STORE_STEAM))
         self.status_row = Rij("info", "", "", self.store_button)
@@ -166,7 +166,7 @@ class ConsoleModePage(Blad):
 
         # Beta: one badge next to the page title (BETA_PAGES in bugos_settings_onderdelen), not one per row.
         self.card = self.kaart()
-        self.switch_button = Knop(t("Nu overschakelen", "Switch now"), "hoofd")
+        self.switch_button = Knop(t("Nu overschakelen", "Switch now"), "hoofd", "lijn:console")
         self.switch_button.clicked.connect(self.ask_switch)
         self.console_row = Rij(CONSOLE_ICON, t("Consolemodus", "Console mode"),
                                t("Steam op het hele scherm, voor controllers en tv's",

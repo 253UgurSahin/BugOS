@@ -172,7 +172,7 @@ class UpdateDetailsPage(Blad):
     """For advanced users (a sub page of Updates): the versions on this computer with their image and build date,
     when BugOS last checked and updated, packages changed on this computer, every package in BugOS, and the apps."""
 
-    sleutel, icoon = "updatedetails", "verversen"
+    sleutel, icoon = "updatedetails", "geschiedenis"
     titel_nl, titel_en = "Updatedetails", "Update details"
     uitleg_nl = "Versies, geschiedenis en pakketten op deze computer."
     uitleg_en = "Versions, history and packages on this computer."

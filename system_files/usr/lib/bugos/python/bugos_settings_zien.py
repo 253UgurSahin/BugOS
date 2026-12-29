@@ -117,7 +117,7 @@ class ZienPagina(Blad):
                                          "For colour blindness, or greyscale"), self.filter_knop),
                                    "zien", "colour-filter")
         self.filter_kaart.voeg(self.filter_rij)
-        omkeren = Knop(t("Omkeren", "Invert"), "gewoon")
+        omkeren = Knop(t("Omkeren", "Invert"), "gewoon", "lijn:contrast")
         omkeren.clicked.connect(lambda _c=False: op_achtergrond(self, bi.kleuren_omkeren, lambda ok: None if ok else
                                                                 self.melding.toon(t("Dat lukte niet.",
                                                                                     "That did not work."), "fout")))
@@ -347,7 +347,7 @@ class ButtonsDialog(QDialog):
         lijst_hoogte(self, groep)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        klaar = Knop(t("Sluiten", "Close"), "hoofd")
+        klaar = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         klaar.clicked.connect(self.accept)
         klaar.setDefault(True)
         knoppen.addWidget(klaar)
@@ -403,9 +403,9 @@ class StagesDialog(QDialog):
         lijst_hoogte(self, groep)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         weg.clicked.connect(self.reject)
-        ok = Knop(t("Opslaan", "Save"), "hoofd")
+        ok = Knop(t("Opslaan", "Save"), "hoofd", "lijn:opslaan")
         ok.clicked.connect(self.accept)
         ok.setDefault(True)
         knoppen.addWidget(weg)
@@ -513,12 +513,12 @@ class MuisPagina(Blad):
             if "natuurlijk" in a.kan:
                 # Uit = zoals in Windows (de BugOS-standaard, bugos-invoer). Aan = zoals op een Mac of telefoon: omhoog
                 # vegen schuift de pagina omhoog, je gaat verder naar beneden (U160).
-                rows.append(Rij("onder", t("Natuurlijk scrollen", "Natural scrolling"),
+                rows.append(Rij("scrollen", t("Natuurlijk scrollen", "Natural scrolling"),
                                 t("De inhoud volgt je vingers", "Content follows your fingers") if a.touchpad else
                                 t("De inhoud volgt het wieltje", "Content follows the wheel"),
                                 schuifje(a.natuurlijk, lambda aan, x=a: self.zet(x, "natuurlijk", aan))))
             if "linkshandig" in a.kan:
-                rows.append(Rij("links", t("Linkshandig", "Left-handed"),
+                rows.append(Rij("linkshandig", t("Linkshandig", "Left-handed"),
                                 t("Linker- en rechterknop omgewisseld", "Left and right buttons swapped"),
                                 schuifje(a.linkshandig, lambda aan, x=a: self.zet(x, "linkshandig", aan))))
             if a.touchpad and "aan" in a.kan:
@@ -575,13 +575,13 @@ class MuisPagina(Blad):
                 dpi.zet(actief.path)
             dpi.gekozen.connect(lambda pad, m=m, p=p: self.kies_stap(m, p, pad))
             self.dpi_keuzes[m.path] = dpi
-            g.voeg(beta_row(Rij("grafiek", t("DPI", "DPI"), "", dpi), "muis", "dpi"))
+            g.voeg(beta_row(Rij("meter", t("DPI", "DPI"), "", dpi), "muis", "dpi"))
         if len(p.report_rates) > 1:
             snelheid = keuze_knop(f"{p.report_rate} Hz")
             snelheid.clicked.connect(lambda _c=False, m=m, p=p, k=snelheid: menu_bij(k, [
                 ("vink" if hz == p.report_rate else "klok", f"{hz} Hz",
                  lambda hz=hz: self.kies_snelheid(m, p, hz, k)) for hz in sorted(p.report_rates)]))
-            g.voeg(beta_row(Rij("klok", t("Pollingrate", "Polling rate"), "", snelheid), "muis", "polling-rate"))
+            g.voeg(beta_row(Rij("verversen", t("Pollingrate", "Polling rate"), "", snelheid), "muis", "polling-rate"))
         profielen = m.enabled_profiles
         if len(profielen) > 1:
             keuze = Keuzes([(q.path, gear.profile_name(q)) for q in profielen])

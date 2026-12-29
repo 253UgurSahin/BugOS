@@ -186,7 +186,7 @@ class FormaatVraag(QDialog):
         lay.addWidget(self.fout)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        nee = Knop(t("Annuleren", "Cancel"), "stil")
+        nee = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         nee.clicked.connect(self.reject)
         self.ja = Knop(ja, "hoofd")
         self.ja.clicked.connect(self._ok)
@@ -359,7 +359,7 @@ class Schijven(QWidget):
         # A button for what holds files; start-up parts and BugOS itself only in the menu (nothing there for you).
         if d.rol not in ("efi", "boot", "systeem") and (
                 d.wortel or (d.fs and not s.systeem and d.rol in ("data", "windows", "slot", "oud"))):
-            open_knop = Knop(t("Openen", "Open"), "stil")
+            open_knop = Knop(t("Openen", "Open"), "stil", "lijn:openen")
             open_knop.clicked.connect(lambda _c=False, st=s, dl=d: self.open_deel(st, dl))
             rechts.append(open_knop)
         rechts.append(meer)
@@ -370,7 +370,7 @@ class Schijven(QWidget):
     def vrij_rij(self, s: bd.Station, begin: int, maat: int) -> QFrame:
         knoppen: list[QWidget] = []
         if not s.systeem:
-            nieuw = Knop(t("Nieuw deel…", "New partition…"), "stil")
+            nieuw = Knop(t("Nieuw deel…", "New partition…"), "stil", "lijn:plus")
             nieuw.clicked.connect(lambda _c=False, st=s, b=begin, m=maat: self.nieuw_deel(st, b, m))
             knoppen.append(nieuw)
         rij = self._rij(stip(QColor(), hol=True), t("Vrije ruimte", "Free space"),

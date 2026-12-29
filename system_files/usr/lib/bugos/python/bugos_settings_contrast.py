@@ -65,7 +65,7 @@ class ContrastPreview(QPushButton):
         p.setBrush(QColor(k["achter"]))
         p.drawRoundedRect(r, 8, 8)
         f = QFont(self.font())
-        f.setPixelSize(max(px(11), 9))
+        f.setPixelSize(max(px(12), 9))
         p.setFont(f)
         regel = (r.height() - 16) / 5
         x, y, w = r.left() + 10, r.top() + 8, r.width() - 20
@@ -130,7 +130,7 @@ class ContrastPage(Blad):
         knoppen = QHBoxLayout()
         knoppen.setContentsMargins(12, 0, 12, 12)
         knoppen.addStretch(1)
-        self.apply_button = Knop(t("Toepassen", "Apply"), "hoofd")
+        self.apply_button = Knop(t("Toepassen", "Apply"), "hoofd", "lijn:vink")
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self.apply)
         knoppen.addWidget(self.apply_button)

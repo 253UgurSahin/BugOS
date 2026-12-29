@@ -91,7 +91,7 @@ class InstallWindow(QWidget):
         buttons.addStretch(1)
         self.secondary = Knop("", "stil")
         self.secondary.clicked.connect(lambda: self._answer("custom" if self.mode == "confirm" else "done"))
-        self.cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.cancel.clicked.connect(lambda: self._answer("cancel" if self.mode == "confirm" else "done"))
         self.primary = Knop("", "hoofd")
         self.primary.clicked.connect(self._primary)

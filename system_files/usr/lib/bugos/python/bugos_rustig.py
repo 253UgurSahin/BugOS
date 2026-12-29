@@ -39,7 +39,7 @@ def stijl() -> str:
         QFrame#lijnrij {{ background: transparent; border: none; border-bottom: 1px solid {lijn}; }}
         QLabel#rijnaam {{ font-size: {px(13)}px; color: {K['tekst']}; }}
         QLabel#rijsub {{ font-size: {px(12)}px; color: {K['tekst3']}; }}
-        QPushButton#tekstknop {{ background: transparent; border: none; padding: 4px 2px; min-height: 0;
+        QPushButton#tekstknop {{ background: transparent; border: none; padding: 4px 4px; min-height: {px(20)}px;
             font-size: {px(13)}px; font-weight: 500; color: {K['tekst2']}; }}
         QPushButton#tekstknop:hover {{ color: {K['tekst']}; text-decoration: underline; }}
         QPushButton#tekstknop[rood="true"] {{ color: {K['accent_gekozen']}; }}

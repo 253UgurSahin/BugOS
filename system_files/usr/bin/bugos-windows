@@ -241,7 +241,7 @@ def venster() -> int:
             # Opnieuw beginnen
             lay.addWidget(sectie(t("Werkt het niet meer?", "Not working anymore?")))
             opnieuw = Groep()
-            self.opnieuw = Knop(t("Opnieuw beginnen…", "Start over…"), "rand")
+            self.opnieuw = Knop(t("Opnieuw beginnen…", "Start over…"), "rand", "lijn:verversen")
             self.opnieuw.clicked.connect(self.opnieuw_beginnen)
             opnieuw.voeg(Rij("verversen", t("Opnieuw beginnen met Windows-programma's",
                                             "Start over with Windows programs"),
@@ -303,7 +303,7 @@ def venster() -> int:
                                          t("Dubbelklik op een .exe of .msi, of gebruik de knop hieronder.",
                                            "Double-click an .exe or .msi, or use the button below.")))
             for p in self.listed or []:
-                weg = Knop(t("Verwijderen", "Remove"), "stil")
+                weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
                 weg.setAccessibleDescription(p["naam"])
                 weg.setEnabled(self.proces is None)
                 weg.clicked.connect(lambda _c=False, p=p: self.verwijder(p))

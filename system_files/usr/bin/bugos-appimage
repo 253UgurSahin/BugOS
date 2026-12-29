@@ -125,7 +125,7 @@ def venster(pad: Path) -> int:
             self.hoofd = Knop("", "hoofd")
             self.tweede = Knop("", "gewoon")
             self.derde = Knop(t("In quarantaine proberen", "Try in quarantine"), "stil", "lijn:slot")
-            self.sluit = Knop(t("Annuleren", "Cancel"), "gewoon")
+            self.sluit = Knop(t("Annuleren", "Cancel"), "gewoon", "lijn:kruis")
             self.sluit.clicked.connect(self.close)
             self.derde.clicked.connect(self.quarantaine)
             knoppen.addWidget(self.derde)

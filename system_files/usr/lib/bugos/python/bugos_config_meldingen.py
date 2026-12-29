@@ -145,7 +145,7 @@ SOORTEN = [
      ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.oasis.opendocument.text",
       "application/msword", "application/rtf", "application/vnd.ms-word.document.macroEnabled.12",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.template"]),
-    ("rekenen", "grafiek", ("Rekenbladen (Excel)", "Spreadsheets (Excel)"),
+    ("rekenen", "tabel", ("Rekenbladen (Excel)", "Spreadsheets (Excel)"),
      ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet",
       "application/vnd.ms-excel", "text/csv", "application/vnd.ms-excel.sheet.macroEnabled.12",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.template"]),

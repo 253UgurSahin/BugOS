@@ -186,7 +186,7 @@ class DownloadWindow(QWidget):
         buttons.addStretch(1)
         self.secondary = Knop("", "stil")
         self.secondary.clicked.connect(self._secondary)
-        self.cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.cancel.clicked.connect(self._cancel)
         self.primary = Knop("", "hoofd")
         self.primary.clicked.connect(self._primary)

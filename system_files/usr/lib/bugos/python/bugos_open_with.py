@@ -240,6 +240,11 @@ def _icon(desktop_id: str) -> QIcon:
     return icon if not icon.isNull() else QIcon.fromTheme("application-x-executable")
 
 
+def app_picture(desktop_id: str) -> QIcon:
+    """The icon of an app, for a list to choose from (Settings > Default apps)."""
+    return _icon(desktop_id)
+
+
 class ChooserDialog(QDialog):
     """The window. mode 'open' (Always / Just once) or 'default' (Set default, from Settings). It emits klaar with
     ('app', desktop_id, always), ('store',) or None (cancelled), like the portal's other windows (bugos_kiezer)."""
@@ -309,20 +314,20 @@ class ChooserDialog(QDialog):
         lay.addLayout(links)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        self.cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.cancel.clicked.connect(self.reject)
         buttons.addWidget(self.cancel)
         if mode == "default":
-            self.always = Knop(t("Standaard instellen", "Set default"), "hoofd")
+            self.always = Knop(t("Standaard instellen", "Set default"), "hoofd", "lijn:vink")
             self.once = None
         else:
-            self.once = Knop(t("Alleen deze keer", "Just once"), "gewoon")
+            self.once = Knop(t("Alleen deze keer", "Just once"), "gewoon", "lijn:openen")
             self.once.clicked.connect(lambda: self.choose(False))
             buttons.addWidget(self.once)
-            self.always = Knop(t("Altijd", "Always"), "hoofd")
+            self.always = Knop(t("Altijd", "Always"), "hoofd", "lijn:vink")
         self.always.clicked.connect(lambda: self.choose(True))
         buttons.addWidget(self.always)
-        self.get_app = Knop(to_store, "hoofd")
+        self.get_app = Knop(to_store, "hoofd", "lijn:winkel")
         self.get_app.clicked.connect(self.to_store)
         buttons.addWidget(self.get_app)
         lay.addLayout(buttons)

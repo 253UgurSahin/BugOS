@@ -84,7 +84,7 @@ class PhoneLinkPage(Blad):
         self.phones_lay.setSpacing(14)
         self.lay.addWidget(self.phones)
         self.add_card = self.kaart()
-        add = Knop(t("Toevoegen", "Add"), "gewoon")
+        add = Knop(t("Toevoegen", "Add"), "gewoon", "lijn:plus")
         add.clicked.connect(self.add_phone)
         self.add_row = self.add_card.voeg(Rij("plus", t("Een telefoon toevoegen", "Add a phone"),
                                               t("Met de app KDE Connect op je telefoon.",
@@ -170,7 +170,7 @@ class PhoneLinkPage(Blad):
                 if not d.has(key):
                     log_hidden(f"Mobile devices > {title}", f"{d.kind or 'the phone'} does not support it")
                     continue
-                button = Knop(button_text, "gewoon")
+                button = Knop(button_text, "gewoon", f"lijn:{icon}")
                 button.setAccessibleDescription(title)
                 button.clicked.connect(lambda _c=False, dev=d, f=act: f(dev))
                 button.setEnabled(d.reachable and d.feature_on(key))
@@ -271,19 +271,19 @@ class NearbySharingPage(Blad):
         self.mode_row.always_below = True
         self.deps = deps.Notes(self)
         self.deps.attach("nearby-sharing-firewall", self.mode_row)
-        open_button = Knop(t("Map openen", "Open folder"), "stil")
+        open_button = Knop(t("Map openen", "Open folder"), "stil", "lijn:map_open")
         open_button.clicked.connect(self.open_folder)
-        change = Knop(t("Wijzigen…", "Change…"), "stil")
+        change = Knop(t("Wijzigen…", "Change…"), "stil", "lijn:potlood")
         change.clicked.connect(self.change_folder)
         self.folder_row = top.voeg(Rij("map", t("Ontvangen bestanden opslaan in", "Save files I receive to"), "",
                                        _buttons(open_button, change)))
-        rename = Knop(t("Wijzigen…", "Rename…"), "stil")
+        rename = Knop(t("Wijzigen…", "Rename…"), "stil", "lijn:potlood")
         rename.clicked.connect(self.rename)
         self.name_row = top.voeg(Rij("computer", t("Zichtbaar als", "Discoverable as"), "", rename))
         self.devices_card = self.kaart(t("Mijn apparaten", "My devices"))
         self.devices_heading = self.lay.itemAt(self.lay.indexOf(self.devices_card) - 1).widget()
         self.add_card = self.kaart()
-        add = Knop(t("Toevoegen", "Add"), "gewoon")
+        add = Knop(t("Toevoegen", "Add"), "gewoon", "lijn:plus")
         add.clicked.connect(self.add_device)
         self.add_row = self.add_card.voeg(Rij("plus", t("Een apparaat toevoegen", "Add a device"),
                                               t("Een andere computer met BugOS of KDE Connect.",
@@ -323,7 +323,7 @@ class NearbySharingPage(Blad):
         on = mode != "off"
         computers = [d for d in self.state["devices"] if not d.phone and d.paired]
         for d in computers if on else []:
-            remove = Knop(t("Verwijderen", "Remove"), "gewoon")
+            remove = Knop(t("Verwijderen", "Remove"), "gewoon", "lijn:prullenbak")
             remove.setAccessibleDescription(d.name)
             remove.clicked.connect(lambda _c=False, dev=d: self.remove(dev))
             self.device_rows[d.id] = self.devices_card.voeg(Rij(d.icon, d.name, pl.state_text(d), remove))
@@ -426,7 +426,7 @@ class PairDialog(QDialog):
             lay.addWidget(get)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        close = Knop(t("Sluiten", "Close"), "gewoon")
+        close = Knop(t("Sluiten", "Close"), "gewoon", "lijn:kruis")
         close.clicked.connect(self.reject)
         buttons.addWidget(close)
         lay.addLayout(buttons)
@@ -463,17 +463,17 @@ class PairDialog(QDialog):
         self.rows = {}
         for d in candidates:
             if d.pair_state == pl.PAIR_BY_PEER:
-                button = Knop(t("Accepteren", "Accept"), "hoofd")
+                button = Knop(t("Accepteren", "Accept"), "hoofd", "lijn:vink")
                 button.clicked.connect(lambda _c=False, dev=d: self.accept_from(dev))
                 text = t("Wil koppelen · code {c}", "Wants to pair · code {c}").format(c=d.verification) \
                     if d.verification else pl.state_text(d)
             elif d.pair_state == pl.PAIR_REQUESTED or d.id in self.asked:
-                button = Knop(t("Annuleren", "Cancel"), "gewoon")
+                button = Knop(t("Annuleren", "Cancel"), "gewoon", "lijn:kruis")
                 button.clicked.connect(lambda _c=False, dev=d: self.cancel(dev))
                 text = (t("Bevestig code {c} op {n}", "Confirm code {c} on {n}").format(c=d.verification, n=d.name)
                         if d.verification else pl.state_text(d))
             else:
-                button = Knop(t("Koppelen", "Pair"), "gewoon")
+                button = Knop(t("Koppelen", "Pair"), "gewoon", "lijn:telefoon")
                 button.clicked.connect(lambda _c=False, dev=d: self.pair(dev))
                 text = pl.kind_name(d)
             button.setAccessibleDescription(d.name)

@@ -62,7 +62,7 @@ class DeviceRow(Rij):
         bar.setTextVisible(False)
         bar.setFixedWidth(120)
         bar.hide()
-        button = Knop(t("Versturen", "Send"), "gewoon")
+        button = Knop(t("Versturen", "Send"), "gewoon", "lijn:delen")
         right = QWidget()
         lay = QHBoxLayout(right)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -137,11 +137,11 @@ class SharePicker(QWidget):
         lay.addStretch(1)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        self.settings_button = Knop(t("Instellingen", "Settings"), "stil")
+        self.settings_button = Knop(t("Instellingen", "Settings"), "stil", "lijn:schakelaar")
         self.settings_button.clicked.connect(lambda: start("bugos-settings", "nearby"))
         buttons.addWidget(self.settings_button)
         buttons.addStretch(1)
-        self.close_button = Knop(t("Sluiten", "Close"), "hoofd")
+        self.close_button = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         self.close_button.clicked.connect(self.close)
         buttons.addWidget(self.close_button)
         lay.addLayout(buttons)
@@ -207,7 +207,7 @@ class SharePicker(QWidget):
         with keep_focus(self.status):
             leeg_groep(self.status)
             if not on:
-                button = Knop(t("Aanzetten", "Turn on"), "hoofd")
+                button = Knop(t("Aanzetten", "Turn on"), "hoofd", "lijn:aan")
                 button.clicked.connect(self.turn_on)
                 self.status.voeg(Rij("delen", t("Dichtbij delen staat uit", "Nearby sharing is off"), "", button))
             if wrong:

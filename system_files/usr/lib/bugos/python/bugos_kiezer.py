@@ -365,7 +365,7 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             self.nieuw_knop.clicked.connect(self.nieuwe_map)
             knoppen.addWidget(self.nieuw_knop)
         knoppen.addStretch(1)
-        self.nee = Knop(t("Annuleren", "Cancel"), "stil")
+        self.nee = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.nee.clicked.connect(self.reject)
         self.ja = Knop(ezelsbrug(self.o.knop) if self.o.knop else standaard_knop(self.o.soort), "hoofd")
         # Geen 'standaardknop' voor Enter: Enter in het naamveld doet zelf iets (enter_in_naam), en anders deed Enter

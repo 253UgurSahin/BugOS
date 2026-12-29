@@ -76,7 +76,7 @@ class LightingPage(Blad):
         self.accent_row = Rij("palet", t("Mijn accentkleur gebruiken", "Match my accent colour"),
                               t("Dezelfde kleur als BugOS", "The same colour as BugOS"), self.accent)
         g.voeg(self.accent_row)
-        self.color_button = Knop(t("Kiezen", "Choose"), "gewoon")
+        self.color_button = Knop(t("Kiezen", "Choose"), "gewoon", "lijn:vink")
         self.color_button.clicked.connect(self.pick_color)
         self.color_row = Rij("palet", t("Kleur", "Colour"), "", self.color_button)
         g.voeg(self.color_row)

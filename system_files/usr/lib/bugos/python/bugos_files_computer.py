@@ -682,7 +682,7 @@ class Computer:
 
         # --- the space on BugOS: big number, bar, and what fills it
         lay.addSpacing(10)
-        ruimte_knop = Knop(t("Ruimte maken", "Free up space"), "stil")
+        ruimte_knop = Knop(t("Ruimte maken", "Free up space"), "stil", "lijn:gum")
         ruimte_knop.clicked.connect(lambda _c=False, k=ruimte_knop: self.ruimte_menu().exec(
             k.mapToGlobal(k.rect().bottomLeft())))
         lay.addWidget(sectie_met_knop(t("Ruimte op BugOS", "Space on BugOS"), ruimte_knop))
@@ -712,7 +712,7 @@ class Computer:
 
         # --- wat de meeste ruimte inneemt (één telling voor deze lijst én de balk hierboven)
         lay.addSpacing(10)
-        apps_knop = Knop(t("Apps verwijderen die je niet gebruikt", "Remove apps you do not use"), "stil")
+        apps_knop = Knop(t("Apps verwijderen die je niet gebruikt", "Remove apps you do not use"), "stil", "lijn:prullenbak")
         apps_knop.setToolTip(t("Opent Mijn apps in de Winkel", "Opens My apps in the Store"))
         # Meteen naar 'Mijn apps' (C-09e): daar staan de apps die je kunt verwijderen, niet bij 'Aanbevolen'.
         apps_knop.clicked.connect(lambda _c=False: start("bugos-store", "--mijn-apps"))

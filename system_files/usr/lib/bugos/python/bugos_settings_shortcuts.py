@@ -123,10 +123,10 @@ class KeyCaptureDialog(QDialog):
         lay.addWidget(self.nu)
         knoppen = QHBoxLayout()
         knoppen.addStretch(1)
-        self.annuleer = Knop(t("Annuleren", "Cancel"), "stil")
+        self.annuleer = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         self.annuleer.clicked.connect(self.reject)
         self.annuleer.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.bewaar = Knop(t("Opslaan", "Save"), "hoofd")
+        self.bewaar = Knop(t("Opslaan", "Save"), "hoofd", "lijn:opslaan")
         self.bewaar.clicked.connect(self.accept)
         self.bewaar.setEnabled(False)
         self.bewaar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -198,7 +198,7 @@ class KeyCaptureDialog(QDialog):
 
 
 class ShortcutsPage(Blad):
-    sleutel, icoon = "shortcuts", "toetsenbord"
+    sleutel, icoon = "shortcuts", "sneltoets"
     titel_nl, titel_en = "Sneltoetsen", "Keyboard shortcuts"
     uitleg_nl = "Toetscombinaties voor vensters, de taakbalk en apps."
     uitleg_en = "Key combinations for windows, the taskbar and apps."

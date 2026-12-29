@@ -117,16 +117,16 @@ class ReportDialog(QDialog):
         lay.addWidget(g)
         self.details = label("\n".join(report.file_list()), "klein")
         self.details.hide()
-        self.details_button = Knop(t("Details", "Details"), "stil")
+        self.details_button = Knop(t("Details", "Details"), "stil", "lijn:info")
         self.details_button.setCheckable(True)
         self.details_button.toggled.connect(self.details.setVisible)
         lay.addWidget(self.details)
         row = QHBoxLayout()
         row.addWidget(self.details_button)
         row.addStretch(1)
-        cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         cancel.clicked.connect(self.reject)
-        self.save = Knop(t("Opslaan", "Save"), "hoofd")
+        self.save = Knop(t("Opslaan", "Save"), "hoofd", "lijn:opslaan")
         self.save.clicked.connect(self.accept)
         self.save.setDefault(True)
         row.addWidget(cancel)
@@ -156,7 +156,7 @@ class TroubleshootPage(Blad):
         self.knoppen: dict[str, list] = {}
 
         top = self.kaart()
-        self.opnieuw = Knop(t("Opnieuw controleren", "Check again"), "rand")
+        self.opnieuw = Knop(t("Opnieuw controleren", "Check again"), "rand", "lijn:verversen")
         self.opnieuw.clicked.connect(self.ververs)
         self.status_row = Rij("handig", t("Controleren…", "Checking…"), "", self.opnieuw)
         top.voeg(self.status_row)
@@ -172,10 +172,10 @@ class TroubleshootPage(Blad):
         self.lay.addWidget(self.overig)
 
         rapport = self.kaart(t("Rapport", "Report"))
-        self.kopieer = Knop(t("Resultaten kopiëren", "Copy results"), "stil")
+        self.kopieer = Knop(t("Resultaten kopiëren", "Copy results"), "stil", "lijn:kopieer")
         self.kopieer.clicked.connect(self.copy_results)
         self.kopieer.setEnabled(False)   # nothing to copy until the first check is done
-        self.save_button = Knop(t("Rapport opslaan…", "Save report…"), "rand")
+        self.save_button = Knop(t("Rapport opslaan…", "Save report…"), "rand", "lijn:opslaan")
         self.save_button.clicked.connect(self.save_report)
         knoppen = Buttons([self.kopieer, self.save_button])
         self.report_row = Rij("document", t("Systeemrapport", "System report"),
@@ -242,9 +242,9 @@ class TroubleshootPage(Blad):
         ic = lijn_icoon(icoon, kleur, 22, gekozen=None) if kleur else f"lijn:{icoon}"
         knoppen = []
         for tekst, actie in u.acties:
-            knoppen.append((Knop(tekst, "rand"), actie, ""))
+            knoppen.append((Knop(tekst, "rand", "lijn:rechts"), actie, ""))
         if u.repareer is not None and u.repareer_tekst:
-            knoppen.append((Knop(u.repareer_tekst, "hoofd" if hoofd else "rand"), u.repareer, u.instelling))
+            knoppen.append((Knop(u.repareer_tekst, "hoofd" if hoofd else "rand", "lijn:handig"), u.repareer, u.instelling))
         rechts = None
         if knoppen:
             for knop, actie, instelling in knoppen:

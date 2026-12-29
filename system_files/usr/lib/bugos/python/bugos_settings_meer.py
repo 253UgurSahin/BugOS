@@ -236,7 +236,7 @@ class PrivacyPagina(Blad):
                    t("Voor Aanbevolen en Onlangs gebruikt in Start, en in je apps",
                      "For Recommended and Recently used in Start, and in your apps"),
                    self.recent))
-        wis = Knop(t("Wissen", "Clear"), "gewoon")
+        wis = Knop(t("Wissen", "Clear"), "gewoon", "lijn:gum")
         wis.clicked.connect(lambda: self.doe(bi.wis_geschiedenis, t("De lijst met recente bestanden is gewist.",
                                                                     "Recent files cleared.")))
         g.voeg(Rij("prullenbak", t("Recente bestanden wissen", "Clear recent files"),
@@ -250,7 +250,7 @@ class PrivacyPagina(Blad):
             g2.voeg(Rij("plak", t("Bewaren na opnieuw opstarten", "Keep after restarting"),
                         t("Win + V laat zien wat je eerder kopieerde", "Win + V shows what you copied earlier"),
                         self.klembord))
-            wis2 = Knop(t("Wissen", "Clear"), "gewoon")
+            wis2 = Knop(t("Wissen", "Clear"), "gewoon", "lijn:gum")
             wis2.clicked.connect(lambda: self.doe(bi.wis_klembord, t("Het klembord is gewist.", "Clipboard cleared.")))
             g2.voeg(Rij("gum", t("Klembordgeschiedenis wissen", "Clear clipboard history"), "", wis2))
 

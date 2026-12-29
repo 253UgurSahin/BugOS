@@ -250,7 +250,7 @@ class DetailsVenster(QDialog):
         self.kopieer = Knop(t("Gegevens kopiëren", "Copy details"), "rand", "lijn:kopieer")
         self.kopieer.setObjectName("details_kopieer")
         self.kopieer.clicked.connect(self.kopieer_tekst)
-        dicht = Knop(t("Sluiten", "Close"), "hoofd")
+        dicht = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         dicht.clicked.connect(self.accept)
         dicht.setDefault(True)
         self.knoppen.addWidget(self.kopieer)
@@ -445,7 +445,7 @@ class DriverBeheer(QObject):
     def kaart_knop(self, tekst: str, naam: str, doe, soort: str = "hoofd") -> Knop:
         """The button of a graphics card; 'Working…' while the Store does something for it."""
         bezig = getattr(self.winkel, "_driver_proces", None) is not None
-        knop = Knop(t("Bezig…", "Working…") if bezig else tekst, soort)
+        knop = Knop(t("Bezig…", "Working…") if bezig else tekst, soort, "lijn:download")
         knop.setEnabled(not bezig)
         knop.setAccessibleDescription(naam)
         knop.clicked.connect(lambda _c=False: doe())
@@ -586,7 +586,7 @@ class DriverBeheer(QObject):
         if staat == "available":
             tekst = t("{}: er is een update van BugOS. Daarmee komen ook nieuwere stuurprogramma's.",
                       "{}: a BugOS update is available. It also brings newer drivers.").format(naam)
-            knop = Knop(t("Naar Updates", "Go to Updates"), "hoofd")
+            knop = Knop(t("Naar Updates", "Go to Updates"), "hoofd", "lijn:verversen")
             knop.setObjectName("drivers_updates")
             knop.clicked.connect(lambda _c=False: start("bugos-settings", "updates"))
             icoon = "uitroep"
@@ -689,7 +689,7 @@ class DriverBeheer(QObject):
         if d.update is not None:
             regel += " · " + t("nieuw: {}", "new: {}").format(d.update.version)
             bezig = self.fw_bijwerken_id == d.device_id
-            knop = Knop(t("Bezig…", "Working…") if bezig else t("Bijwerken", "Update"), "hoofd")
+            knop = Knop(t("Bezig…", "Working…") if bezig else t("Bijwerken", "Update"), "hoofd", "lijn:verversen")
             knop.setObjectName("firmware_bijwerken")
             knop.setEnabled(not self.fw_bijwerken_id)
             knop.setAccessibleDescription(d.name)

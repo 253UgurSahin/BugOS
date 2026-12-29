@@ -511,7 +511,7 @@ def venster() -> int:
             self.terug_kop = self.terug   # (one block now; the name stays for the code below)
             vl.addWidget(self.terug, 1)
             self.terug_werk: QThread | None = None
-            self.knop = Knop(t("Overzetten", "Transfer"), "hoofd", groot=True)
+            self.knop = Knop(t("Overzetten", "Transfer"), "hoofd", groot=True, icoon="lijn:rechts")
             vl.addWidget(self.knop, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             buiten.addWidget(voet)
             self.af = False   # done: the red button says 'Done' and closes the window

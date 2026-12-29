@@ -131,7 +131,7 @@ class ListDialog(QDialog):
         lay.addWidget(area, 1)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        close = Knop(t("Sluiten", "Close"), "hoofd")
+        close = Knop(t("Sluiten", "Close"), "hoofd", "lijn:kruis")
         close.clicked.connect(self.accept)
         close.setDefault(True)
         buttons.addWidget(close)
@@ -203,7 +203,7 @@ class PowerRows:
     def __init__(self, page, battery_card: Groep, sleep_card: Groep):
         self.page = page
         self.data = PowerData()
-        self.health_details = Knop(t("Details", "Details"), "gewoon")
+        self.health_details = Knop(t("Details", "Details"), "gewoon", "lijn:info")
         self.health_details.setAccessibleDescription(t("Batterijconditie", "Battery health"))
         self.health_details.clicked.connect(self.open_health)
         self.health = battery_card.voeg(beta_row(Rij("hart", t("Batterijconditie", "Battery health"), "",
@@ -214,7 +214,7 @@ class PowerRows:
         # The sleep line: in the Battery card on a laptop, in "Screen off and sleep" on a desktop.
         self.sleep_rows = []
         for card in (battery_card, sleep_card):
-            details = Knop(t("Details", "Details"), "gewoon")
+            details = Knop(t("Details", "Details"), "gewoon", "lijn:info")
             details.setAccessibleDescription(t("Slaapstand", "Sleep"))
             details.clicked.connect(self.open_sleep)
             r = card.voeg(Rij("uitroep", "", "", details))

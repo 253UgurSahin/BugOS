@@ -100,7 +100,7 @@ class SetupDialog(QDialog):
         h = QHBoxLayout(iso_row)
         h.setContentsMargins(0, 0, 0, 0)
         self.iso_name = label(t("Geen bestand gekozen", "No file chosen"), "klein", wrap=False)
-        self.browse = Knop(t("Bladeren…", "Browse…"), "rand")
+        self.browse = Knop(t("Bladeren…", "Browse…"), "rand", "lijn:map_open")
         self.browse.clicked.connect(self.choose_iso)
         h.addWidget(self.iso_name, 1)
         h.addWidget(self.browse)
@@ -133,9 +133,9 @@ class SetupDialog(QDialog):
         lay.addWidget(self.error)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         cancel.clicked.connect(self.reject)
-        self.ok = Knop(t("Instellen", "Set up"), "hoofd")
+        self.ok = Knop(t("Instellen", "Set up"), "hoofd", "lijn:handig")
         self.ok.clicked.connect(self.check)
         buttons.addWidget(cancel)
         buttons.addWidget(self.ok)
@@ -222,9 +222,9 @@ class FoundAppsDialog(QDialog):
         lay.addWidget(area, 1)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         cancel.clicked.connect(self.reject)
-        ok = Knop(t("Toevoegen aan Start", "Add to Start"), "hoofd")
+        ok = Knop(t("Toevoegen aan Start", "Add to Start"), "hoofd", "lijn:punaise")
         ok.clicked.connect(self.accept)
         buttons.addWidget(cancel)
         buttons.addWidget(ok)
@@ -255,9 +255,9 @@ class AddAppDialog(QDialog):
         lay.addLayout(form)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        cancel = Knop(t("Annuleren", "Cancel"), "stil")
+        cancel = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         cancel.clicked.connect(self.reject)
-        self.ok = Knop(t("Toevoegen", "Add"), "hoofd")
+        self.ok = Knop(t("Toevoegen", "Add"), "hoofd", "lijn:plus")
         self.ok.clicked.connect(self.accept)
         self.ok.setEnabled(False)
         buttons.addWidget(cancel)
@@ -313,7 +313,7 @@ class WindowsAppsPage(Blad):
 
         # The VM: its state with one main action, and (when set up) its size and options.
         self.card = self.kaart()
-        self.action = Knop(t("Instellen", "Set up"), "hoofd")
+        self.action = Knop(t("Instellen", "Set up"), "hoofd", "lijn:handig")
         self.action.clicked.connect(self.do_action)
         self.more = meer_knop(self.more_items)
         right = QWidget()
@@ -345,7 +345,7 @@ class WindowsAppsPage(Blad):
         self.share = schuifje(True, self.set_share)
         self.share_row = Rij("map", t("Thuismap delen", "Share Home folder"),
                              t("Windows-apps zien je Thuismap", "Windows apps see your Home folder"), self.share)
-        self.desktop = Knop(t("Openen", "Open"), "rand")
+        self.desktop = Knop(t("Openen", "Open"), "rand", "lijn:openen")
         self.desktop.clicked.connect(lambda _c=False: self.open_desktop())
         self.desktop_row = Rij("schermen", t("Windows-bureaublad", "Windows desktop"),
                                t("Heel Windows in een venster", "All of Windows in a window"), self.desktop)
@@ -373,7 +373,7 @@ class WindowsAppsPage(Blad):
 
         # Remove the VM (Windows, its disk and its Start entries).
         self.remove_card = self.kaart()
-        self.remove = Knop(t("Verwijderen", "Remove"), "stil")
+        self.remove = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
         self.remove.clicked.connect(lambda _c=False: self.ask_remove())
         self.remove_card.voeg(Rij("prullenbak", t("Virtuele machine verwijderen", "Remove virtual machine"),
                                   t("Verwijdert Windows, de schijf en de apps uit Start",
@@ -460,7 +460,7 @@ class WindowsAppsPage(Blad):
                                     t("Zoek de apps die in Windows staan.", "Find the apps installed in Windows.")))
             return
         for a in items:
-            open_ = Knop(t("Openen", "Open"), "rand")
+            open_ = Knop(t("Openen", "Open"), "rand", "lijn:openen")
             open_.setAccessibleDescription(a["name"])
             open_.clicked.connect(lambda _c=False, s=a["slug"]: self.open_app(s))
             more = meer_knop(lambda s=a["slug"], n=a["name"]: [

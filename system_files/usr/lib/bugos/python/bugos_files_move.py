@@ -209,7 +209,7 @@ class ClashDialog(VraagDialoog):
         self.nee.clicked.disconnect()
         self.ja.clicked.connect(lambda: self._choose(REPLACE))
         self.nee.clicked.connect(lambda: self._choose(SKIP))
-        self.both = Knop(t("Allebei houden", "Keep both"), "stil")
+        self.both = Knop(t("Allebei houden", "Keep both"), "stil", "lijn:kopieer")
         self.both.clicked.connect(lambda: self._choose(KEEP_BOTH))
         buttons = self.layout().itemAt(self.layout().count() - 1).layout()
         buttons.insertWidget(buttons.indexOf(self.ja), self.both)

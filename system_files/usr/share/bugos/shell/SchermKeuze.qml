@@ -432,7 +432,7 @@ LaagVenster {
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
                 color: keuze.o.tekst2
-                font.pixelSize: Math.round(11 * keuze.r.schaal)
+                font.pixelSize: Math.round(12 * keuze.r.schaal)
                 elide: Text.ElideRight
             }
         }
@@ -451,7 +451,7 @@ LaagVenster {
                 anchors.centerIn: parent
                 text: "✓"
                 color: keuze.o.accentTekst
-                font.pixelSize: Math.round(11 * keuze.r.schaal)
+                font.pixelSize: Math.round(12 * keuze.r.schaal)
                 font.bold: true
             }
         }

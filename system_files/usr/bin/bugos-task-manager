@@ -341,7 +341,7 @@ class Taakbeheer(AdvancedPages, Venster):
         # Short names for the four numbers (older code and tests still read 'kort').
         self.kort = {"processor": self.held.procent, "geheugen": self.ringen["geheugen"].waarde,
                      "schijf": self.ringen["videokaart"].waarde, "internet": self.ringen["internet"].waarde}
-        self.achter_knop = Knop(t("Achtergrond tonen", "Show background"), "stil")
+        self.achter_knop = Knop(t("Achtergrond tonen", "Show background"), "stil", "lijn:oog")
         self.achter_knop.clicked.connect(self.wissel_achtergrond)
         kop = SectionHeader(t("Open programma's", "Open programs"), actie=self.achter_knop)
         self.aantal_apps = kop.aantal
@@ -424,7 +424,7 @@ class Taakbeheer(AdvancedPages, Venster):
         lay = QVBoxLayout(vak)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
-        kopieer = Knop(t("Kopiëren", "Copy"), "rand")
+        kopieer = Knop(t("Kopiëren", "Copy"), "rand", "lijn:kopieer")
         kopieer.setToolTip(t("De gegevens van deze computer kopiëren, om te plakken als iemand je helpt",
                              "Copy the details of this computer, to paste when someone helps you"))
         kopieer.clicked.connect(self.kopieer_specs)

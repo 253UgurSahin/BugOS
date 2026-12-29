@@ -125,9 +125,9 @@ class KlokDialoog(QDialog):
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
         knoppen.addStretch(1)
-        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         weg.clicked.connect(self.reject)
-        ok = Knop(t("Klok zetten", "Set clock"), "hoofd")
+        ok = Knop(t("Klok zetten", "Set clock"), "hoofd", "lijn:klok")
         ok.clicked.connect(self.accept)
         ok.setDefault(True)
         knoppen.addWidget(weg)
@@ -171,27 +171,25 @@ class TijdPagina(Blad):
         self.tik.setInterval(20000)
         self.tik.timeout.connect(lambda: self.klok_rij.zet_titel(nu_tekst()))
         self.tik.start()
-        zone_knop = Knop(t("Andere tijdzone…", "Other time zone…"), "gewoon")
+        zone_knop = Knop(t("Andere tijdzone…", "Other time zone…"), "gewoon", "lijn:wereld")
         zone_knop.clicked.connect(self.kies_zone)
         self.zone_rij = Rij("wereld", t("Tijdzone", "Time zone"), "", zone_knop)
         g.voeg(self.zone_rij)
         g2 = self.kaart(t("Taal", "Language"))
-        taal_knop = Knop(t("Andere taal…", "Other language…"), "gewoon")
+        taal_knop = Knop(t("Andere taal…", "Other language…"), "gewoon", "lijn:wereld")
         taal_knop.clicked.connect(self.kies_taal)
         self.taal_rij = Rij("praten", t("Taal van BugOS", "Language of BugOS"), "", taal_knop)
         g2.voeg(self.taal_rij)
         self.taal_kaart = g2
         self.taal_banner = None   # 'Sign out to apply the new language', made when needed (show_language_notice)
         # Hoe je de datum en de tijd schrijft (12 of 24 uur, de eerste dag van de week): los van de taal.
-        regio_knop = Knop(t("Andere notatie…", "Other format…"), "gewoon")
+        regio_knop = Knop(t("Andere notatie…", "Other format…"), "gewoon", "lijn:potlood")
         regio_knop.clicked.connect(self.kies_regio)
         self.regio = ""
         self.regio_rij = Rij("klok", t("Notatie", "Formats"), t("Even kijken…", "Checking…"), regio_knop)
         g2.voeg(self.regio_rij)
-        self.lay.addWidget(label(t("De apps van BugOS zijn er in het Nederlands en Engels. KDE en andere apps "
-                                   "gebruiken de taal die je kiest.",
-                                   "The apps of BugOS are in English and Dutch. KDE and other apps use the "
-                                   "language you choose."), "klein"))
+        self.lay.addWidget(label(t("BugOS is er in het Nederlands en Engels. Andere apps gebruiken de taal die je kiest.",
+                                   "BugOS is in English and Dutch. Other apps use the language you choose."), "klein"))
         # Toetsenborden: eerst 'even kijken', tot ze gelezen zijn (I16).
         self.g3 = self.kaart(t("Toetsenbord", "Keyboard"))
         self.toetsenbord_lijst: list[bi.Indeling] = []
@@ -271,7 +269,7 @@ class TijdPagina(Blad):
             self.voeg_toetsenbord.geklikt.connect(self.toetsenbord_toevoegen)
         self.g3.voeg(self.voeg_toetsenbord)
         if beheerder and lijst and systeem != lijst[0]:
-            knop = Knop(t("Ook daar gebruiken", "Use it there too"), "gewoon")
+            knop = Knop(t("Ook daar gebruiken", "Use it there too"), "gewoon", "lijn:vink")
             knop.clicked.connect(lambda _c=False, ind=lijst[0]: self.zet_inlogscherm(ind))
             naam = self.toetsenbord_namen.get(systeem) or bi.toetsenbord_naam(systeem, beschrijvingen.get(systeem, ""))
             self.inlog_rij = Rij("slot", t("Inlogscherm", "Sign-in screen"),
@@ -364,7 +362,7 @@ class TijdPagina(Blad):
             return
         if self.taal_banner is None:
             self.taal_banner = Banner()
-            self.taal_afmelden = Knop(t("Nu afmelden", "Sign out now"), "hoofd")
+            self.taal_afmelden = Knop(t("Nu afmelden", "Sign out now"), "hoofd", "lijn:afmelden")
             # The same sign-out as the Start menu (bugos-start-data --aan-uit uitloggen: KDE's LogoutPrompt).
             self.taal_afmelden.clicked.connect(lambda _c=False: bi.afmelden())
             self.taal_banner.layout().addWidget(self.taal_afmelden, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -579,9 +577,9 @@ class PersoonDialoog(QDialog):
         knoppen = QHBoxLayout()
         knoppen.setSpacing(8)
         knoppen.addStretch(1)
-        weg = Knop(t("Annuleren", "Cancel"), "stil")
+        weg = Knop(t("Annuleren", "Cancel"), "stil", "lijn:kruis")
         weg.clicked.connect(self.reject)
-        self.ok = Knop(t("Toevoegen", "Add"), "hoofd")
+        self.ok = Knop(t("Toevoegen", "Add"), "hoofd", "lijn:plus")
         self.ok.setDefault(True)
         self.ok.clicked.connect(self.accept)
         knoppen.addWidget(weg)
