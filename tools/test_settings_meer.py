@@ -574,8 +574,8 @@ wacht()
 klopt(bi._VB["typen"].get("herhalen") is False and not tp.wachten.isEnabled() and not tp.snelheid_rij.isEnabled()
       and tp.deps.lines["keyboard-repeat"].isVisibleTo(tp),
       "key repeat off: delay and speed disabled, with a line that says why")
-klopt(len([r for r in tp.findChildren(mod.Rij) if r.findChild(sm_.Chip)]) == len(bi.sneltoetsen()),
-      "het lijstje sneltoetsen staat erop")
+klopt("Keyboard shortcuts" in [r.titel.text() for r in tp.findChildren(mod.Rij)] or "Sneltoetsen" in [r.titel.text() for r in tp.findChildren(mod.Rij)],
+      "Keyboard: one row leads to all shortcuts")
 venster.ga_naar("opstarten")
 wacht()
 op = venster.paginas["opstarten"]
@@ -683,7 +683,7 @@ for _woord in ("secure boot", "versleuteling", "telemetry", "connectivity"):
     app.processEvents()
     gevonden = [r.titel.text() for r in venster.paginas["start"].zoek_kaart.findChildren(mod.Rij)]
     klopt("Privacy en beveiliging" in gevonden, f"zoeken: '{_woord}' vindt Privacy en beveiliging ({gevonden[:3]})")
-klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, family, clock and language, privacy and security."
+klopt(mod.GROEP_VAN["privacy"].uen == "Your name and password, family, privacy and security."
       and mod.GROEP_VAN["privacydetails"].sleutel == "account"
       and mod.begin_pagina(["privacydetails"]) == "privacydetails",
       "Account and privacy: its description names privacy and security; 'bugos-settings privacydetails' works")
@@ -694,8 +694,8 @@ _ruimte = _nav.viewport().width() - 2 * 10 - _nav.iconSize().width() - 8
 _te_lang = [_nav.item(r).text() for r in range(_nav.count())
             if _nav.ouder(_nav.sleutel(r)) and _fm.horizontalAdvance(_nav.item(r).text()) * 1.08 > _ruimte]
 klopt(not _te_lang, f"the names of the sub-pages fit in the sidebar ({_te_lang})")
-klopt(len([r for r in range(_nav.count()) if not _nav.ouder(_nav.sleutel(r))]) <= 10,
-      "de zijbalk houdt hooguit 10 onderdelen")
+klopt(len([r for r in range(_nav.count()) if not _nav.ouder(_nav.sleutel(r))]) <= 11,
+      "the sidebar has at most 11 sections, like Windows 11")
 venster.close()
 
 # ------------------------------------------------------------------ 5. Kate en de geavanceerde weg

@@ -10,9 +10,8 @@ import bugos_config as bi
 import bugos_pictures
 import bugos_settings_dependencies as deps
 from bugos_ui import TAAL, Chip, Knop, Rij, label, leeg_groep, name_clear_button, px, t, vraag_ja
-from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, in_order, log_hidden, op_achtergrond, schuifje, tegelijk
+from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, in_order, kaart_zonder_kop, log_hidden, op_achtergrond, schuifje, tegelijk
 from bugos_settings_onderdelen import run_dialog
-from bugos_settings_shortcuts import ShortcutChip, show_keys
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLineEdit
 
@@ -65,21 +64,14 @@ class ToetsenbordPagina(Blad):
         g.voeg(Rij("getal", t("NumLock aan bij het opstarten", "Num Lock on at startup"),
                    t("Het numerieke toetsenblok typt cijfers", "The number pad types numbers"), self.numlock))
 
-        g2 = self.kaart(t("Sneltoetsen", "Shortcuts"))
-        self.chips = {}
-        for icoon, (nl, en), toetsen in bi.sneltoetsen():
-            self.chips[toetsen] = chip = ShortcutChip(toetsen)
-            rij = Rij(icoon, t(nl, en), "", chip, hoogte=48)
-            rij.titel.setWordWrap(True)   # a long name ('Opnemen starten of stoppen') wraps on a half screen
-            g2.voeg(rij)
-        meer = Rij("toetsenbord", t("Sneltoetsen", "Keyboard shortcuts"),
+        g2 = kaart_zonder_kop(self.lay)
+        meer = Rij("sneltoets", t("Sneltoetsen", "Keyboard shortcuts"),
                    t("Alle sneltoetsen bekijken en veranderen", "View and change all shortcuts"), klikbaar=True)
         meer.geklikt.connect(lambda: self.venster.ga_naar("shortcuts"))
         g2.voeg(meer)
 
     def ververs(self) -> None:
         op_achtergrond(self, bi.typen, self.toon)
-        show_keys(self, {standard: chip.show_keys for standard, chip in self.chips.items()})
 
     def toon(self, ty) -> None:
         if ty is None:

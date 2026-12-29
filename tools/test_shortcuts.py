@@ -206,6 +206,9 @@ def visible_titles() -> list[str]:
 page.show()
 settle()
 over = visible_titles()
+often = ["Open the start menu", "Lock", "Terminal", "Start or stop recording", "Other window", "Screen reader on or off"]
+ok(over[:len(often)] == often, f"page: the overview starts with the ones that people use most ({over})")
+over = over[len(often):]
 ok(over == ["Windows and desktops", "Taskbar and Start", "Sign out and lock", "Accessibility", "Touchpad", "Display",
             "Captures", "Kate", "Terminal"],
    f"page: the overview lists the parts, System and Apps ({over})")
@@ -551,6 +554,9 @@ def on_page(key: str) -> dict[str, str]:
     settings.ga_naar(key)
     settle()
     page = settings.paginas[key]
+    if key == "shortcuts":   # there each has a button with its keys, to change them at once
+        rows = [r for r in page.vak.findChildren(Rij) if r.property("shortcut")]
+        return {r.titel.text(): r.findChildren(page_mod.Knop)[0].text() for r in rows}
     if key == "captures":   # there the keys are the line under the title
         return {r.titel.text(): r.uitleg.text() for r in page.keys_section.findChildren(Rij)}
     return {r.titel.text(): r.findChild(Chip).text() for r in page.findChildren(Rij) if r.findChild(Chip)}
@@ -561,18 +567,19 @@ def give(keys: str, *new: int) -> None:
 
 
 names_of = {keys: names[1] for _icon, names, keys in cm.SNELTOETSEN}
-card = on_page("toetsenbord")
-ok(card == {names_of[k]: k for k in standard}, f"Keyboard page: the standard keys, when nothing was changed ({card})")
+card = on_page("shortcuts")
+ok(card == {names_of[k]: k.replace(" ", "") for k in standard},
+   f"Keyboard shortcuts: 'Often used' with the standard keys, when nothing was changed ({card})")
 give("Win + E", META | K["T"])
 give("Win + L")
 give("Win", K["Meta"], ALT | K["F1"])
 give("Win + Shift + S", 0x01000009, SHIFT | 0x01000009)
 give("Alt + Tab", META | 0x2B)
-card = on_page("toetsenbord")
+card = on_page("shortcuts")
 seen = {k: card.get(names_of[k]) for k in ("Win + E", "Win + L", "Win", "Win + Shift + S", "Alt + Tab", "Win + I")}
-ok(seen == {"Win + E": "Win + T", "Win + L": "None", "Win": "Win", "Win + Shift + S": "PrtSc", "Alt + Tab": "Win + +",
-            "Win + I": "Win + I"},
-   f"Keyboard page: other keys, no keys, one of two keys, and the ones you left alone ({seen})")
+ok(seen == {"Win + E": "Win+T", "Win + L": "None", "Win": "Win, Alt+F1", "Win + Shift + S": "PrtSc, Shift+PrtSc", "Alt + Tab": "Win++",
+            "Win + I": "Win+I"},
+   f"Keyboard shortcuts: other keys, no keys, two keys, and the ones you left alone ({seen})")
 give("Win + Alt + G", META | ALT | K["S"])
 give("Win + Alt + R", META | ALT | K["T"])
 captures = on_page("captures")
@@ -619,8 +626,8 @@ for keys in ("Win + =", "Win + -", "Win + Ctrl + Enter"):
 seen = under_the_title("zien", *SEEING)
 ok(seen == ["No shortcut", "No shortcut", reads], f"B690: and that there are none ({seen})")
 bi._VB["sneltoetsen"] = []   # no shortcut service, or one that does not know these yet
-kept = on_page("toetsenbord")
-ok(kept.get(names_of["Win + I"]) == "Win + I" and "" not in kept.values(),
+kept = on_page("spelen")
+ok(kept.get("Keyboard shortcut") == "Win + P",
    f"no answer from the shortcut service: the keys stay ({kept})")
 settings.close()
 bi._VB.pop("sneltoetsen")

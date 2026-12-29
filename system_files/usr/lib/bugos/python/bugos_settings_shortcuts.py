@@ -10,6 +10,7 @@ bugos_shortcuts (kglobalaccel over D-Bus).
 
 from __future__ import annotations
 
+import bugos_config as bi
 import bugos_shortcuts as sc
 from bugos_ui import (Chip, Groep, Knop, Rij, Zoekveld, announce, button_text, label, px, sectie, t, vraag_ja,
                       zoeksleutel)
@@ -273,6 +274,14 @@ class ShortcutsPage(Blad):
             self.teken_overzicht()
 
     def teken_overzicht(self) -> None:
+        # The ones that people use most, to see and to change at once.
+        known = {(s.component, s.action): s for c in self.comps for s in c.shortcuts}
+        often = [(icon, name, known[sc.BY_KEYS[keys]]) for icon, name, keys in bi.sneltoetsen()
+                 if keys in sc.BY_KEYS and sc.BY_KEYS[keys] in known]
+        if often:
+            g = self._kaart(t("Vaak gebruikt", "Often used"))
+            for icon, name, s in often:
+                g.voeg(self.rij(s, icon=icon, name=t(*name)))
         for area, kop in (("system", t("Systeem", "System")), ("apps", t("Apps", "Apps"))):
             deel = [c for c in self.comps if c.area == area]
             if not deel:
@@ -309,7 +318,7 @@ class ShortcutsPage(Blad):
         for c, s in gevonden[:SEARCH_LIMIT]:
             g.voeg(self.rij(s, c.name))
 
-    def rij(self, s: sc.Shortcut, deel: str = "") -> Rij:
+    def rij(self, s: sc.Shortcut, deel: str = "", icon: str = "sneltoets", name: str = "") -> Rij:
         """One shortcut: its name, its part (when searching) or its default (when changed), the keys as a button that
         records new ones, and '...' with Reset and Remove."""
         uitleg = deel
@@ -328,7 +337,7 @@ class ShortcutsPage(Blad):
         knop.clicked.connect(lambda _c=False, x=s: self.verander(x))
         rl.addWidget(knop)
         rl.addWidget(meer_knop(lambda x=s: self.menu(x)))
-        r = Rij("toetsenbord", s.name, uitleg, rechts, hoogte=52)
+        r = Rij(icon, name or s.name, uitleg, rechts, hoogte=52)
         r.titel.setWordWrap(True)
         r.setProperty("shortcut", f"{s.component}\n{s.action}")
         return r
