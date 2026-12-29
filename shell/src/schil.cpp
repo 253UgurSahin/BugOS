@@ -184,6 +184,25 @@ bool Schil::aanmelden()
     return DbusNaam::neem(QStringLiteral("org.kde.plasmashell"), this, [this]() { naamBinnen(); });
 }
 
+QString Schil::snapLayouts(const QString &request)
+{
+    snapChosen(QString());   // one that still waits: nothing was chosen
+    if (calledFromDBus()) {
+        setDelayedReply(true);
+        m_snapCall = message();
+    }
+    Q_EMIT snapLayoutsAsked(request);
+    return QString();
+}
+
+void Schil::snapChosen(const QString &part)
+{
+    if (m_snapCall.type() != QDBusMessage::MethodCallMessage)
+        return;
+    QDBusConnection::sessionBus().send(m_snapCall.createReply(part));
+    m_snapCall = QDBusMessage();
+}
+
 void Schil::naamBinnen()
 {
     m_isBureaublad = true;

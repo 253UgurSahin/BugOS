@@ -65,6 +65,9 @@ SYSTEM = (
 )
 SYSTEM_IDS = [cid for cid, _nl, _en in SYSTEM]
 
+# Not for a key: the title bar asks for this one when the pointer rests on the maximize button.
+HIDDEN_ACTIONS = {("kwin", "BugOS Snap Layouts Pointer")}
+
 # BugOS names for the shortcuts people look for most (the rest keep KDE's own name, in the session language).
 ACTION_NAMES = {
     ("plasmashell", "activate application launcher"): ("Start openen", "Open Start"),
@@ -79,6 +82,7 @@ ACTION_NAMES = {
     ("kwin", "Window Close"): ("Venster sluiten", "Close window"),
     ("kwin", "Window Maximize"): ("Venster maximaliseren", "Maximize window"),
     ("kwin", "Window Minimize"): ("Venster minimaliseren", "Minimize window"),
+    ("kwin", "BugOS Snap Layouts"): ("Indelingen", "Snap layouts"),
     ("kwin", "Walk Through Windows"): ("Wisselen tussen vensters", "Switch between windows"),
 }
 
@@ -103,6 +107,7 @@ BY_KEYS = {
     "Win + Alt + G": ("bugos-captures.desktop", "SaveReplay"),
     "Win + Alt + R": ("bugos-captures.desktop", "Record"),
     "Alt + Shift + PrtSc": ("bugos-contrast.desktop", "_launch"),
+    "Win + Z": ("kwin", "BugOS Snap Layouts"),
     "Alt + Tab": ("kwin", "Walk Through Windows"),
     "Win + Ctrl + Enter": ("org.kde.screenreader.desktop", "toggleScreenReader"),
     "Win + =": ("kwin", "view_zoom_in"),
@@ -216,7 +221,7 @@ def read_components(paths: list[str], infos_of) -> list[Component]:
             if not isinstance(info, (list, tuple)) or len(info) < 8:
                 continue
             action, kde_name, comp, comp_name = (str(x) for x in info[:4])
-            if not action or not kde_name or hidden(comp):
+            if not action or not kde_name or hidden(comp) or (comp, action) in HIDDEN_ACTIONS:
                 continue
             c = uit.get(comp)
             if c is None:

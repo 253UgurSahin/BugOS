@@ -109,6 +109,7 @@ SNELTOETSEN = [
     ("film", ("Opnemen starten of stoppen", "Start or stop recording"), "Win + Alt + R"),
     ("contrast", ("Contrastthema aan of uit", "Contrast theme on or off"), "Alt + Shift + PrtSc"),
     ("schermen", ("Ander venster", "Other window"), "Alt + Tab"),
+    ("schermen", ("Indelingen", "Snap layouts"), "Win + Z"),
     ("geluid", ("Schermlezer aan of uit", "Screen reader on or off"), "Win + Ctrl + Enter"),
 ]
 

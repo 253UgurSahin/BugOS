@@ -36,7 +36,12 @@ LIJN.setdefault("snap-suggestions", '<rect x="3" y="4.5" width="18" height="15" 
 # A tab in a window (Open extracted files).
 LIJN.setdefault("tabs", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18M12 4.5v5"/>')
 
+# Two halves and a corner of four (snap layouts).
+LIJN.setdefault("snap-layouts", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M12 4.5v15M12 12h9"/>')
+
 EFFECT = "bugos_snapassist"
+SCRIPT = "bugos_snaplayouts"
+SCRIPT_DIRS = (Path("/usr/share/kwin/scripts"),)
 EFFECT_DIRS = (Path("/usr/share/kwin/effects"),)
 
 
@@ -82,6 +87,28 @@ def set_snap_assist(on: bool) -> bool:
     return saved
 
 
+def snap_layouts_installed() -> bool:
+    """Is BugOS's KWin script for snap layouts on this system?"""
+    return bi.VOORBEELD or any((d / SCRIPT / "metadata.json").is_file() for d in SCRIPT_DIRS)
+
+
+def snap_layouts() -> bool:
+    """The halves and quarters of the screen under the maximize button, and with Win+Z (on by default)."""
+    if bi.VOORBEELD:
+        return bi._VB.setdefault("snap_layouts", True)
+    return bi.kde_lees("kwinrc", "Plugins", f"{SCRIPT}Enabled", "true") == "true"
+
+
+def set_snap_layouts(on: bool) -> bool:
+    """KWin loads or unloads the script when it reconfigures."""
+    if bi.VOORBEELD:
+        bi._VB["snap_layouts"] = on
+        return True
+    saved = bi.kde_schrijf("kwinrc", "Plugins", f"{SCRIPT}Enabled", "true" if on else "false")
+    bi.kwin_herlees()
+    return saved
+
+
 def extracted_way() -> str:
     """Where Files opens what you extracted."""
     if bi.VOORBEELD:
@@ -107,6 +134,7 @@ class MultitaskingPage(Blad):
                    "side by side half quarter edge corner windows tabs tabbladen bestanden files zip uitpakken extract")
     setting_keywords = {"snap-windows": "drag edge corner rand hoek slepen half quarter helft kwart tiling",
                         "show-snap-suggestions": "snap assist suggesties voorstellen naast elkaar other windows",
+                        "snap-layouts": "indelingen maximaliseren maximize button win+z knop",
                         "open-extracted-files": "zip archief archive uitpakken extract tab tabblad window venster"}
 
     def bouw(self) -> None:
@@ -132,6 +160,15 @@ class MultitaskingPage(Blad):
         else:
             log_hidden("Multitasking > Show snap suggestions",
                        f"the KWin effect {EFFECT} is not installed ({', '.join(str(d) for d in EFFECT_DIRS)})")
+        self.layouts = None
+        if snap_layouts_installed():
+            self.layouts = schuifje(snap_layouts(), lambda on: self.saved(set_snap_layouts(on)))
+            g.voeg(beta_row(Rij("snap-layouts", t("Indelingen", "Snap layouts"),
+                                t("Wijs de maximaliseerknop aan of druk op Win + Z",
+                                  "Point at a window's maximize button or press Win + Z"), self.layouts),
+                            self.sleutel, "snap-layouts"))
+        else:
+            log_hidden("Multitasking > Snap layouts", f"the KWin script {SCRIPT} is not installed")
         g = self.kaart(t("Bestanden", "Files"))
         names = bugos_files_open.way_names()
         self.extracted = Keuzes([(way, names[way]) for way in bugos_files_open.WAYS])
@@ -155,6 +192,10 @@ class MultitaskingPage(Blad):
             self.assist.blockSignals(True)
             self.assist.setChecked(snap_assist())
             self.assist.blockSignals(False)
+        if self.layouts is not None:
+            self.layouts.blockSignals(True)
+            self.layouts.setChecked(snap_layouts())
+            self.layouts.blockSignals(False)
         self.extracted.zet(extracted_way())
         self.deps.update(snap_windows=on)
 

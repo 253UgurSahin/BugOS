@@ -223,6 +223,10 @@ klopt '[ -f /usr/share/kwin/effects/bugos_overview/contents/ui/main.qml ] &&
 klopt '[ -f /usr/share/kwin/effects/bugos_snapassist/contents/ui/main.qml ] &&
     [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_snapassistEnabled)" = true ]' \
     "Snap Assist: the BugOS effect is installed and on by default"
+# Snap layouts: the panel under the maximize button (Settings > Multitasking).
+klopt 'HOME="$(mktemp -d)" kpackagetool6 -t KWin/Script -g -s bugos_snaplayouts >/dev/null 2>&1 &&
+    [ "$(kreadconfig6 --file /etc/xdg/kwinrc --group Plugins --key bugos_snaplayoutsEnabled)" = true ]' \
+    "Snap layouts: KWin finds the script of BugOS, and it is on by default"
 # KDE finds both itself. They were in a folder where KWin never looks, and Win+W and Win+Tab did nothing (B748).
 klopt 'HOME="$(mktemp -d)" kpackagetool6 -t KWin/Effect -g -s bugos_overview >/dev/null 2>&1 &&
     HOME="$(mktemp -d)" kpackagetool6 -t KWin/Effect -g -s bugos_snapassist >/dev/null 2>&1' \

@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "BugOS"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "Choose a layout for the window from its maximize button or with Meta+Z",
+        "Description[nl]": "Kies een indeling voor het venster bij de maximaliseerknop of met Meta+Z",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows",
+        "Id": "bugos_snaplayouts",
+        "License": "PolyForm-Noncommercial-1.0.0",
+        "Name": "BugOS Snap Layouts",
+        "Name[nl]": "BugOS-indelingen"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

@@ -165,6 +165,17 @@ klopt "grep -qx -- \"-j\" \"\$TMP/kscreen.log\"" "Win+P: de BugOS-schermkeuze le
 klopt "gdbus call --session --dest org.kde.kscreen.osdService --object-path /org/kde/kscreen/osdService --method org.kde.kscreen.osdService.hideOsd >/dev/null" \
     "Win+P: hideOsd werkt"
 
+# --- Snap layouts: the KWin script asks, and the answer comes when something is chosen or the panel goes away.
+# (No single quotes here: this whole part is one single-quoted text.)
+SNAP="gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.snapLayouts"
+$SNAP "{\"screen\": \"\", \"x\": 300, \"y\": 40, \"pointer\": false}" >"$TMP/snap" 2>&1 & snap=$!
+sleep 0.5
+klopt "[ ! -s \"\$TMP/snap\" ] && kill -0 $snap" "snap layouts: the script waits while the panel is open"
+$SNAP "{\"screen\": \"gone\"}" >"$TMP/snap2" 2>&1
+klopt "[ \"\$(tr -dc a-z <\"\$TMP/snap2\")\" = \"\" ] && grep -q , \"\$TMP/snap2\"" "snap layouts: a screen that is not there answers at once with nothing"
+wait $snap
+klopt "[ \"\$(tr -dc a-z <\"\$TMP/snap\")\" = \"\" ] && grep -q , \"\$TMP/snap\"" "snap layouts: a new question ends the one before it"
+
 # --- Achtergrond instellen vanuit een app (het achtergrondportaal van KDE roept na "Toestaan" setWallpaper aan).
 cp "$ROOT/system_files/usr/share/wallpapers/bugos/contents/images/3840x2160.jpg" "$TMP/Vakantie foto.jpg"
 klopt "gdbus call --session --dest org.kde.plasmashell --object-path /PlasmaShell --method org.kde.PlasmaShell.setWallpaper org.kde.image \"{\\\"Image\\\": <\\\"file://\$TMP/Vakantie%20foto.jpg\\\">}\" 0 >/dev/null" \

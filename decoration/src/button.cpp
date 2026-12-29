@@ -5,7 +5,10 @@
 
 #include <KDecoration3/DecoratedWindow>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QPainter>
+#include <QTimer>
 #include <QVariant>
 
 namespace BugOS
@@ -27,6 +30,7 @@ Button::Button(DecorationButtonType type, Decoration *decoration, QObject *paren
     case DecorationButtonType::Maximize:
         setVisible(c->isMaximizeable());
         connect(c, &KDecoration3::DecoratedWindow::maximizeableChanged, this, &Button::setVisible);
+        watchHover();
         break;
     case DecorationButtonType::Minimize:
         setVisible(c->isMinimizeable());
@@ -49,6 +53,28 @@ Button::Button(DecorationButtonType type, Decoration *decoration, QObject *paren
 Button::Button(QObject *parent, const QVariantList &args)
     : Button(args.at(0).value<DecorationButtonType>(), args.at(1).value<Decoration *>(), parent)
 {
+}
+
+// The KWin script bugos_snaplayouts has the action (it knows the window's place); kglobalaccel, in KWin itself, runs it. So
+// never wait for an answer here. Without the script (Settings > Multitasking) or without D-Bus nothing happens.
+void Button::watchHover()
+{
+    m_rest = new QTimer(this);
+    m_rest->setSingleShot(true);
+    m_rest->setInterval(500);
+    connect(m_rest, &QTimer::timeout, this, [this]() {
+        if (!isHovered() || isPressed() || !decoration() || !decoration()->window()->isActive()) {
+            return;
+        }
+        QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
+                                                           QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
+        call << QStringLiteral("BugOS Snap Layouts Pointer");
+        QDBusConnection::sessionBus().send(call);
+    });
+    connect(this, &KDecoration3::DecorationButton::hoveredChanged, this, [this](bool hovered) {
+        hovered ? m_rest->start() : m_rest->stop();
+    });
+    connect(this, &KDecoration3::DecorationButton::pressed, m_rest, &QTimer::stop);
 }
 
 KDecoration3::DecorationButton *Button::create(DecorationButtonType type, KDecoration3::Decoration *decoration, QObject *parent)

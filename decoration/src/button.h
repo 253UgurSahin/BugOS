@@ -8,6 +8,8 @@
 #include <QVariant>
 #include <QRectF>
 
+class QTimer;
+
 namespace BugOS
 {
 
@@ -39,6 +41,9 @@ public:
     }
 
 private:
+    // The pointer rests on the maximize button: the BugOS shell shows the snap layouts under it.
+    void watchHover();
+    QTimer *m_rest = nullptr;
     QMarginsF m_padding;
 };
 

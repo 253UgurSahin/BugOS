@@ -84,6 +84,8 @@ public:
     // 'Show desktop' on the taskbar's menu: the opposite of what KWin shows now (asked from KWin, not remembered).
     Q_INVOKABLE void bureaubladWissel();
     QString hoofdSchermNaam() const;
+    // The answer to snapLayouts: the part of the screen that was chosen, or "" for nothing.
+    Q_INVOKABLE void snapChosen(const QString &part);
 
     // De Windows-toets (en Alt+F1): bij kglobalaccel (in KWin) aanmelden als de sneltoets van Plasma, 'plasmashell' /
     // 'activate application launcher'. KWin 6.8 stuurt de Meta-toets niet meer zelf naar org.kde.plasmashell; Plasma
@@ -102,12 +104,16 @@ public Q_SLOTS:
     // Zoals Plasma (shellcorona.h): setWallpaper("org.kde.image", {"Image": "file:///..."}, scherm). De schil heeft één
     // achtergrond voor alle schermen (zoals Instellingen > Uiterlijk), dus het scherm doet er niet toe.
     Q_SCRIPTABLE void setWallpaper(const QString &wallpaperPlugin, const QVariantMap &parameters, uint screenNum);
+    // The KWin script bugos_snaplayouts asks for the panel with the halves and quarters of the screen (SnapLayouts.qml).
+    // The answer comes when something is chosen, or "" when the panel goes away.
+    Q_SCRIPTABLE QString snapLayouts(const QString &request);
 
 Q_SIGNALS:
     void startmenu();             // het startmenu openen of sluiten
     void snelleLijst();           // Win+X: open or close the Start button's quick link menu
     void quickMenuKey();          // Win+A
     void notificationsKey();      // Win+N
+    void snapLayoutsAsked(const QString &request);
     void taskKey(int number);     // Win+1 to Win+9: the first to the ninth app on the taskbar
     void closeKey();              // Alt+F4 while the desktop or the taskbar has the keyboard
     void bureaublad(bool tonen);  // 'Bureaublad tonen'
@@ -126,5 +132,6 @@ private:
     bool m_bureaubladGetoond = false;   // show-desktop mode, as KWin last reported it (or this shell asked for it)
     QString m_laatsteAchtergrond;   // het portaal vraagt het per scherm: dezelfde foto kort na elkaar maar één keer
     QElapsedTimer m_achtergrondKlok;
+    QDBusMessage m_snapCall;   // the KWin script that waits for a choice of snap layouts
     QHash<QString, QList<QDBusMessage>> m_wallpaperCalls;   // whoever waits for this photo to be the wallpaper
 };

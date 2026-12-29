@@ -142,6 +142,7 @@ class NepSchil(QObject):
     quickMenuKey = Signal()  # noqa: N815
     notificationsKey = Signal()  # noqa: N815
     taskKey = Signal(int)  # noqa: N815
+    snapLayoutsAsked = Signal(str)  # noqa: N815
     bureaublad = Signal(bool)
 
     def __init__(self):
@@ -149,6 +150,7 @@ class NepSchil(QObject):
         self.lagen: list[tuple[str, int]] = []
         self.plekken: list[tuple[int, int]] = []
         self.bureaublad_getoond: list[bool] = []
+        self.snaps: list[str] = []   # the answers of the snap layouts
         self.klaar = 0   # hoe vaak de QML zei dat de taakbalk er staat (KSplash 'desktop')
         self.ruimtes: list[tuple[str, int]] = []          # (window, exclusive zone) as the taskbar asked
         self.invoeren: list[tuple[str, list]] = []        # (window, input region rectangles)
@@ -159,6 +161,10 @@ class NepSchil(QObject):
     @Slot()
     def bureaubladKlaar(self):  # noqa: N802
         self.klaar += 1
+
+    @Slot(str)
+    def snapChosen(self, part):  # noqa: N802
+        self.snaps.append(part)
 
     @Slot(QObject, str, int, result=bool)
     def laag(self, _venster, soort, marge):
@@ -2226,6 +2232,57 @@ for _key, _menu in ((schil.quickMenuKey, "snel"), (schil.notificationsKey, "meld
     _key.emit()
     wacht()
     klopt(_open == _menu and root.property("open") == "", f"Win+{'A' if _menu == 'snel' else 'N'} opens and closes its menu ({_open})")
+
+# Snap layouts: Win+Z or the pointer on a maximize button (the KWin script bugos_snaplayouts asks for the panel).
+_snap = next(w for w in QGuiApplication.allWindows() if w.objectName() == "snapLayouts")
+_screen = QGuiApplication.primaryScreen()
+
+
+def _ask_snap(pointer: bool, x: int = 400, current: str = "") -> None:
+    schil.snaps.clear()
+    schil.plekken.clear()
+    schil.snapLayoutsAsked.emit(json.dumps({"screen": _screen.name(), "x": x, "y": 60, "pointer": pointer, "current": current}))
+    wacht()
+
+
+_ask_snap(True)
+klopt(_snap.isVisible() and _snap.property("soort") == "preview" and schil.plekken[-1] == (round(400 - _snap.width() / 2), 64)
+      and _snap.width() <= _screen.size().width(), f"snap layouts: under the pointer, and the window keeps the keyboard ({schil.plekken})")
+
+
+def _snap_part(name: str):
+    todo = list(_snap.contentItem().childItems())
+    while todo:
+        it = todo.pop()
+        if it.objectName() == name:
+            return it
+        todo.extend(it.childItems())
+    return None
+
+
+_parts = [_snap_part(f"snap-{n}") for n in ("left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")]
+klopt(all(p is not None and p.width() >= 32 and p.height() >= 32 for p in _parts), "snap layouts: two halves twice and four quarters, big enough to click")
+QTest.mouseClick(_snap, Qt.MouseButton.LeftButton, pos=_parts[5].mapToScene(QPointF(10, 10)).toPoint())
+wacht()
+klopt(schil.snaps == ["top-right"] and not _snap.isVisible(), f"snap layouts: a click answers with that part and closes the panel ({schil.snaps})")
+_ask_snap(False, x=5000)
+klopt(_snap.property("soort") == "menu" and schil.plekken[-1][0] == _screen.size().width() - _snap.width() - 8,
+      f"snap layouts: with Win+Z the panel has the keyboard, and stays inside the screen ({schil.plekken})")
+QTest.keyClick(_snap, Qt.Key.Key_Right)
+QTest.keyClick(_snap, Qt.Key.Key_Return)
+wacht()
+_ask_snap(False)
+QTest.keyClick(_snap, Qt.Key.Key_5)
+wacht()
+klopt(schil.snaps == ["top-left"] and not _snap.isVisible(), f"snap layouts: the number of a part chooses it ({schil.snaps})")
+_ask_snap(False)
+QTest.keyClick(_snap, Qt.Key.Key_Escape)
+wacht()
+klopt(schil.snaps == [""] and not _snap.isVisible(), f"snap layouts: Escape chooses nothing, and the script hears it ({schil.snaps})")
+_ask_snap(True)
+schil.snapLayoutsAsked.emit(json.dumps({"screen": "gone", "x": 1, "y": 1, "pointer": True}))
+wacht()
+klopt(schil.snaps == ["", ""] and not _snap.isVisible(), f"snap layouts: a screen that is not there: no panel, and an answer ({schil.snaps})")
 
 # A launcher on the desktop shows its own name, not its file name (the live installer: "liveinst.desktop").
 (BUREAUBLAD / "liveinst.desktop").write_text("[Desktop Entry]\nType=Application\nName=Install BugOS\nExec=bugos-install\n")

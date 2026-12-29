@@ -716,7 +716,7 @@ BETA_ROWS = frozenset({
     "scherm/windows-programs",       # Wine text size, and High DPI scaling per Windows program (Apps)
     "console-mode/add-my-other-games-to-steam",   # non-Steam shortcuts for Heroic, Lutris, Flatpak and Windows games
     "multitasking/open-extracted-files",           # Files: this window, a tab or a new window (bugos_files_open)
-    "multitasking/show-snap-suggestions",          # Snap Assist (the KWin effect bugos_snapassist)
+    "multitasking/show-snap-suggestions", "multitasking/snap-layouts",          # Snap Assist (the KWin effect bugos_snapassist)
     "start/section-often-used",      # Home: the pages you open the most
     "geluid/section-app-volume",     # the volume of each app that plays something (pactl sink-inputs)
     "taakbalk/clock-and-quick-menu",               # the dock's tray next to the apps (Paneel.qml trayBijApps)

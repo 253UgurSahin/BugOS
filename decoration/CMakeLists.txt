@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui DBus)
 find_package(KDecoration3 REQUIRED)
 find_package(KF6CoreAddons REQUIRED)
 
@@ -29,7 +29,7 @@ add_library(bugosdecoration MODULE
     src/button.cpp
 )
 set_target_properties(bugosdecoration PROPERTIES OUTPUT_NAME org.bugos.decoration PREFIX "")
-target_link_libraries(bugosdecoration PRIVATE bugosdecocore KDecoration3::KDecoration KF6::CoreAddons Qt6::Gui)
+target_link_libraries(bugosdecoration PRIVATE bugosdecocore KDecoration3::KDecoration KF6::CoreAddons Qt6::Gui Qt6::DBus)
 target_compile_options(bugosdecoration PRIVATE -Wall -Wextra)
 # Every symbol must resolve when KWin loads the plugin (build_files/style.sh checks it again with ldd -r).
 target_link_options(bugosdecoration PRIVATE -Wl,--no-undefined)

@@ -100,6 +100,10 @@ bugos_overviewEnabled=true
 # free part of the screen shows the other windows to put next to it, like Windows 11. Settings > Multitasking > Show
 # snap suggestions writes this key in ~/.config/kwinrc.
 bugos_snapassistEnabled=true
+#
+# BugOS Snap Layouts (/usr/share/kwin/scripts/bugos_snaplayouts, a KWin script): the halves and quarters of the screen under
+# the maximize button of a window, and with Meta+Z. Settings > Multitasking > Snap layouts writes this key.
+bugos_snaplayoutsEnabled=true
 windowviewEnabled=false
 tileseditorEnabled=false
 #

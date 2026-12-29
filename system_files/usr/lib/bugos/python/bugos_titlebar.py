@@ -118,14 +118,27 @@ def show_window_menu(bar: QWidget | None = None) -> None:
     small KWin script reached over D-Bus, calls showWindowMenu with a rect at the cursor. docs/TESTING.md has the
     check on real hardware."""
     del bar
+    invoke_kwin("Window Operations Menu")
+
+
+def show_snap_layouts() -> None:
+    """The halves and quarters of the screen under the maximize button (the KWin script bugos_snaplayouts), as the title
+    bar of any other window does when the pointer rests on that button (decoration/src/button.cpp)."""
+    invoke_kwin("BugOS Snap Layouts Pointer")
+
+
+def invoke_kwin(action: str) -> None:
+    """Run an action of KWin, without waiting for it."""
     try:
-        from PySide6.QtDBus import QDBusConnection, QDBusInterface
+        from PySide6.QtDBus import QDBusConnection, QDBusMessage
         bus = QDBusConnection.sessionBus()
         if not bus.isConnected():
             return
-        QDBusInterface("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component",
-                       bus).asyncCall("invokeShortcut", "Window Operations Menu")
-    except Exception:  # noqa: BLE001  (no QtDBus or no KWin: Alt+F3 and the ≡ menu still work)
+        call = QDBusMessage.createMethodCall("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component",
+                                             "invokeShortcut")
+        call.setArguments([action])
+        bus.send(call)
+    except Exception:  # noqa: BLE001  (no QtDBus or no KWin: the keys and the buttons still work)
         pass
 
 
@@ -714,6 +727,9 @@ class WindowButtons(QWidget):
             lay.addWidget(k)
         self.min.clicked.connect(lambda _c=False: self.window().showMinimized())
         self.max.clicked.connect(lambda _c=False: toggle_maximized(self.window()))
+        self.rest = QTimer(self, singleShot=True, interval=500)   # the pointer rests on maximize: the snap layouts
+        self.rest.timeout.connect(self._rested)
+        self.max.installEventFilter(self)
         self.close_.clicked.connect(lambda _c=False: self.window().close())
         self.set_buttons(buttons)
         # Shown only when no other bar has window buttons (own) and the app wants them now (wanted: Videos hides them
@@ -723,6 +739,19 @@ class WindowButtons(QWidget):
         self.setVisible(self.own)
         _LIVE_WINDOW_BUTTONS.add(self)
         follow_decoration()
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802 (Qt name)
+        if obj is self.max:
+            if e.type() == QEvent.Type.Enter:
+                self.rest.start()
+            elif e.type() in (QEvent.Type.Leave, QEvent.Type.MouseButtonPress, QEvent.Type.Hide):
+                self.rest.stop()
+        return super().eventFilter(obj, e)
+
+    def _rested(self) -> None:
+        w = self.window()
+        if self.max.underMouse() and w.isActiveWindow() and can_resize(w) and not w.isFullScreen():
+            show_snap_layouts()
 
     def buttons(self) -> list[BarButton]:
         return [k for k in (self.min, self.max, self.close_) if not k.isHidden()]

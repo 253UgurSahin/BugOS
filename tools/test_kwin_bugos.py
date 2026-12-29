@@ -138,6 +138,10 @@ def test_kwinrc() -> dict[str, dict[str, str]]:
              if (SYSTEM / "usr/share/kwin/effects" / n / "metadata.json").is_file()}
     klopt(len(eigen) == 2 and not (SYSTEM / "usr/share/kwin-wayland").exists(),
           f"the overview and Snap Assist are in the folder where KWin looks for effects ({sorted(eigen)}) (B748)")
+    scripts = {n for n in ("bugos_snaplayouts",) if (SYSTEM / "usr/share/kwin/scripts" / n / "metadata.json").is_file()}
+    klopt(plug.get("bugos_snaplayoutsEnabled") == "true" and len(scripts) == 1,
+          "kwinrc: BugOS Snap Layouts, a KWin script, is on by default (Settings > Multitasking > Snap layouts)")
+    namen -= scripts
     klopt(namen <= EFFECTEN | eigen, f"kwinrc: alleen effecten die KWin 6.8 heeft, of BugOS's own effects (onbekend: {sorted(namen - EFFECTEN - eigen)})")
     klopt(plug.get("bugos_snapassistEnabled") == "true" and "bugos_snapassist" in eigen,
           "kwinrc: BugOS Snap Assist is on by default (Settings > Multitasking > Show snap suggestions)")

@@ -1009,6 +1009,7 @@ Houder {
         function onStartmenu() { root.toon("start", root.hoofdScherm) }
         function onCloseKey() { root.aanUitKeuze() }
         function onQuickMenuKey() { root.toon("snel", root.hoofdScherm) }          // Win+A
+        function onSnapLayoutsAsked(request) { root.sluitAlles(); root.snapLayouts.ask(request) }
         function onNotificationsKey() { root.toon("meldingen", root.hoofdScherm) }   // Win+N
         function onTaskKey(number) {   // Win+1 to Win+9: that app on the taskbar, as a click on it
             const bar = root.paneelOp(root.hoofdScherm)
@@ -1656,6 +1657,8 @@ Houder {
     // Hover an app with windows on the taskbar: a card with a live picture of each window (WindowPreview.qml; the
     // task list asks for it, Paneel.qml passes it on).
     property WindowPreview windowPreview: WindowPreview { r: root }
+    // Snap layouts under the maximize button of a window, or with Win+Z (the KWin script bugos_snaplayouts asks for them).
+    property SnapLayouts snapLayouts: SnapLayouts { r: root }
 
     // ------------------------------------------------------------------------------------- Win+P: de schermkeuze
     property SchermKeuze schermKeuzeVenster: SchermKeuze { r: root; onCloseRequested: root.sluitAlles() }
