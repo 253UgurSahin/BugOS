@@ -40,9 +40,9 @@ ALLEEN_BEELD="${ALLEEN_BEELD:-}"
 REGISTRY="${REGISTRY:-}"
 ISO_ZSTD="${ISO_ZSTD:-3}"
 
-BASIS=ghcr.io/ublue-os/kinoite-main:${FEDORA:-44}
+BASIS=ghcr.io/ublue-os/kinoite-main:${FEDORA:-45}
 if [ "$VARIANT" = nvidia ]; then
-    DRIVERS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA:-44}
+    DRIVERS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA:-45}
     NAAM=bugos-nvidia
 else
     DRIVERS=scratch

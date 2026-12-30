@@ -462,13 +462,13 @@ jobs:
             echo "Nog geen test voor het uitzetscherm."
           fi
 
-  # BugOS's own title bar (decoration/, a KWin plugin in C++): built on Fedora 44 against the same KDecoration as
+  # BugOS's own title bar (decoration/, a KWin plugin in C++): built on Fedora 45 against the same KDecoration as
   # BugOS, with AddressSanitizer and UBSan, because a crash in it would take KWin (the whole desktop) down.
   # decoration-test checks the painting; decoration-preview loads the plugin the way KWin does and drives it.
   decoration:
     name: Title bar (KWin decoration)
     runs-on: ubuntu-24.04
-    container: registry.fedoraproject.org/fedora:44
+    container: registry.fedoraproject.org/fedora:45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build and test the title bar
@@ -506,12 +506,12 @@ jobs:
         include:
           - variant: main
             image: bugos
-            base: ghcr.io/ublue-os/kinoite-main:44
+            base: ghcr.io/ublue-os/kinoite-main:45
             drivers: scratch
           - variant: nvidia
             image: bugos-nvidia
-            base: ghcr.io/ublue-os/kinoite-main:44
-            drivers: ghcr.io/ublue-os/akmods-nvidia-open:main-44
+            base: ghcr.io/ublue-os/kinoite-main:45
+            drivers: ghcr.io/ublue-os/akmods-nvidia-open:main-45
     steps:
       # All commits (without file contents: blob:none), for the list of what is new since the previous BugOS.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -365,6 +365,8 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] BugOS for Nvidia from before 30 December 2026, updated to a version with the new base (kernel and driver from Universal Blue's
   driver image), Secure Boot on: it starts without a new question about a key, `uname -r` and `nvidia-smi` show a newer kernel and
   driver than before, sleep and wake work, a game uses the card, and on a laptop the second graphics card still switches off
+- [ ] BugOS on Fedora 44, updated to BugOS on Fedora 45: the start-up screen, signing in, your theme and your apps are as before; a
+  Windows program that was installed already still starts; **Captures** saves a clip; going back to the previous version works
 - [ ] Normal BugOS on a PC with an Nvidia card (GTX 16 or RTX) and Secure Boot: Store > Drivers > **Switch** says that there is a key to add, asks for the password when the download is done, and gives the steps. After the restart the blue **MOK Manager** screen waits for you; with those steps BugOS for Nvidia starts and Drivers says "The Nvidia driver … is working"
 - [ ] The same, but choose **Continue boot** on the blue screen: Drivers says that Secure Boot blocks the driver, and **Add key** gets the blue screen back
 - [ ] Install from a real USB stick: the installer shows a percentage that goes up, and the time it says ("20 to 40 minutes") is about right. Note how long it really took and whether it was a USB 2 or USB 3 stick

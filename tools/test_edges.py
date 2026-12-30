@@ -1347,14 +1347,14 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
               "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img", "/usr/lib/modules/*/vmlinuz": "modules/*/vmlinuz",
               "/usr/lib/modules/": "modules/", "/etc/yum.repos.d/_copr_ublue-os-staging.repo": "repos/staging.repo", **{f"/nvidia/{x}": f"nvidia/{x}" for x in (
                   "rpms", "rpms/kmods/nvidia-vars", "kernel-rpms/", "rpms/ublue-os/nvidia-install.sh")},
-              "/etc/yum.repos.d/*.repo": "repos/*.repo",
+              "/etc/yum.repos.d/*.repo": "repos/*.repo", "/usr/share/dnf5/repos.d/*.repo": "usr-repos/*.repo",
               **{x: x[1:] for x in ("/var/lib/selinux", _RULES, _STORE, f"{_SUBS[:-10]}.pre", "/usr/libexec/selinux/varrun-convert.sh",
                                     "/usr/libexec/selinux/binsbin-convert.sh")}}
     path = re.compile(r"(?<![\w.}:/])/[\w./*-]+")   # (not the ones in an address of a server)
     paths = set(path.findall(re.sub(r"^\s*#.*", "", code, flags=re.M))) - {"/dev/null", "/rpm-ostree/", "/var/home", "/var/home/someone"}
     if not paths <= {*places}:   # it deletes: never run it here when it names a place that is not in the list
         return -1, [], f"other paths than this test knows: {sorted(paths - {*places})}", False, []
-    for d in ("boot/loader/entries", "modules/7.3.10", "bin", "repos", "new", _STORE[1:], "usr/libexec/selinux"):
+    for d in ("boot/loader/entries", "modules/7.3.10", "bin", "repos", "usr-repos", "new", _STORE[1:], "usr/libexec/selinux"):
         (tmp / d).mkdir(parents=True)
 
     def put(where: Path, files: dict) -> None:
@@ -1372,7 +1372,8 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
                                  + f"missing     /var/lib/dbus\nS.5......    {tmp}/usr/lib64/a.pyc\n")
     dropped = " ".join(f"'{tmp}{file}'" for file, what in brings.items() if what is None)
     for repo in repos:
-        (tmp / "repos" / f"{repo}.repo").write_text(f"[{repo}]\nname=x\nenabled=1\n")
+        # As in Fedora 45: Fedora's own repositories in /usr, the others in /etc.
+        (tmp / ("repos" if repo == "fedora-multimedia" else "usr-repos") / f"{repo}.repo").write_text(f"[{repo}]\nname=x\nenabled=1\n")
     for f in ("boot/symvers.xz", "modules/7.3.10/initramfs.img", "modules/7.3.10/vmlinuz"):
         (tmp / f).touch()
     if drivers:
@@ -1493,7 +1494,7 @@ def _age(made: str, drivers: str = "scratch") -> str:
     (tmp / "skopeo").chmod(0o755)
     step = next(x for x in yaml.safe_load(bouw)["jobs"]["bouwen"]["steps"] if x.get("name") == "Say how old the base image is")
     r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], capture_output=True, text=True,
-                       env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "BASE": "ghcr.io/ublue-os/kinoite-main:44",
+                       env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "BASE": "ghcr.io/ublue-os/kinoite-main:45",
                             "DRIVERS": drivers})
     return r.stdout + r.stderr if r.returncode == 0 else f"exit {r.returncode}: {r.stderr}"
 
@@ -1503,8 +1504,8 @@ if yaml is not None and "Say how old the base image is" in bouw:
     _r = [_age(f"{_now - datetime.timedelta(days=d):%Y-%m-%d %H:%M:%S.5} +0000 UTC") for d in (45, 3)]
     klopt("::warning::" in _r[0] and "45 days" in _r[0] and "::warning::" not in _r[1] and "3 days old" in _r[1],
           f"X021: a base image that nobody makes any more is seen ({_r})")
-    _r = _age(f"{_now - datetime.timedelta(days=45):%Y-%m-%d %H:%M:%S.5} +0000 UTC", "ghcr.io/ublue-os/akmods-nvidia-open:main-44")
-    klopt(_r.count("::warning::") == 2 and "::warning::ghcr.io/ublue-os/akmods-nvidia-open:main-44" in _r,
+    _r = _age(f"{_now - datetime.timedelta(days=45):%Y-%m-%d %H:%M:%S.5} +0000 UTC", "ghcr.io/ublue-os/akmods-nvidia-open:main-45")
+    klopt(_r.count("::warning::") == 2 and "::warning::ghcr.io/ublue-os/akmods-nvidia-open:main-45" in _r,
           f"X021: so is an image with the Nvidia driver that nobody makes any more ({_r})")
 else:
     klopt(yaml is None, "X021: build.yml says how old the base image is")
@@ -1627,6 +1628,12 @@ _kinds = {n: set(re.findall(r'"(\w+)"', k)) for n, k in re.findall(r"QSet<QByteA
 _scans = re.findall(r"\bscans\(\w+\) > (\d+)", _shell)
 klopt(_kinds.get("photos") == _reader.PIXELS and _kinds.get("heavy", set()) - _reader.PIXELS == _reader.DRAWINGS and _scans == [str(_reader.SCANS)],
       f"B637: the shell and our programs read the same kinds of pictures (shell: {_kinds}, {_scans}; programs: {sorted(_reader.PIXELS)}, {_reader.SCANS})")
+
+# A move to another Fedora: every place that names its number has to go along. Half a move gives a driver or a title bar for another system.
+_places = {"Containerfile": r"(?:kinoite-main:|main-)(\d+)", ".github/workflows/build.yml": r"(?:kinoite-main:|main-|/fedora:)(\d+)",
+           "tools/iso-local.sh": r"FEDORA:-(\d+)", "build_files/build.sh": r"/fedora-(\d+)-x86_64/", "tools/plymouth/echt.sh": r"/fedora:(\d+)"}
+_r = {f: sorted(set(re.findall(p, (ROOT / f).read_text(encoding="utf-8")))) for f, p in _places.items()}
+klopt(all(len(x) == 1 for x in _r.values()) and len({x[0] for x in _r.values()}) == 1, f"the build uses one Fedora everywhere ({_r})")
 
 print(f"{fouten} fout(en).")
 sys.exit(1 if fouten else 0)

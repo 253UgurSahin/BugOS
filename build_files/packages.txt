@@ -96,6 +96,9 @@ rclone
 # Kinoite usually has both already; named here so a slimmer base can never drop them.
 python3-dbus
 python3-gobject-base
+# dbus-run-session: Plasma's start program uses it when there is no session bus yet, and test_image.sh for its own
+# programs. The base image does not have it any more since Fedora 45. BugOS keeps using dbus-broker.
+dbus-daemon
 # Live window thumbnails in the taskbar's window previews (bugos-shell, LiveThumbnail.qml): the QML module
 # org.kde.pipewire. Kinoite already has it (KWin and Plasma's task manager use it); named here so a slimmer base can
 # never drop it. Without it the previews still work, with the app icon in place of the live picture.

@@ -183,12 +183,12 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
 - [ ] In **Settings**, set the default branch to `main`. Then the weekly build (with security updates) runs on `main`.
 - [x] A new **base for BugOS for Nvidia**. Universal Blue stopped `kinoite-nvidia` on 7 November 2026. BugOS for Nvidia now has
   the same base as BugOS itself (`kinoite-main`), and every build adds Universal Blue's Nvidia driver with the kernel it is made
-  for (`akmods-nvidia-open:main-44`, made every day). The same cards work as before: GTX 16, RTX 20 and newer.
+  for (`akmods-nvidia-open`, made every day). The same cards work as before: GTX 16, RTX 20 and newer.
 - [ ] Try that version on a **real computer with an Nvidia card**, with Secure Boot on (`docs/TESTING.md`). It went to
   `main` on 30 December 2026 as the owner decided; no test on a real computer is written down yet.
-- [ ] Move to **Fedora 45**: Universal Blue made `kinoite-main:44` for the last time on 4 December 2026, and makes the one for Fedora
-  45 every day. No hurry: every build brings Fedora's updates, and Fedora 44 gets those until 2 June 2027. The build warns when an
-  image is older than two weeks.
+- [ ] Move to **Fedora 45** (updates until 8 December 2027). Universal Blue made `kinoite-main:44` for the last time on 4 December
+  2026, and makes the one for Fedora 45 every day. The code is ready on a branch. Before it goes to `main`: the update test
+  (`update-test.yml`) from the BugOS of now to that branch, and a real computer (`docs/TESTING.md`).
 - [ ] Signing through SignPath, volunteers and a domain name (see above).
 
 ### Next: testing on real computers

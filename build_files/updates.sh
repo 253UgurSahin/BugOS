@@ -27,8 +27,9 @@ REPOS=()
 # From negativo17 (ffmpeg and other codecs) and Cisco (openh264) only newer versions of what the base image has. They also
 # have packages that say that they replace Fedora's own, and nobody chose those for BugOS.
 HERE="$(rpm -qa --qf '%{NAME},')"
+# Since Fedora 45 Fedora's own repositories (Cisco's too) are in /usr. (dnf5 stops at an option for one that is not there.)
 for repo in fedora-multimedia fedora-cisco-openh264; do
-    if grep -qsxF "[$repo]" /etc/yum.repos.d/*.repo; then    # (dnf5 stops at an option for one that is not there)
+    if grep -qsxF "[$repo]" /etc/yum.repos.d/*.repo /usr/share/dnf5/repos.d/*.repo; then
         REPOS+=(--setopt="$repo.includepkgs=$HERE")
     fi
 done

@@ -3,24 +3,23 @@
 # Jip-en-Janneke: dit bestand zegt "pak deze fundering, doe er onze
 # BugOS-spullen in, en maak er een nieuw systeem van".
 #
-# BASE_IMAGE is the foundation, the same for every BugOS: ghcr.io/ublue-os/kinoite-main:44.
+# BASE_IMAGE is the foundation, the same for every BugOS: ghcr.io/ublue-os/kinoite-main:45.
 # DRIVERS_IMAGE is what comes on top of it for some computers:
 #   - scratch (nothing)                              -> normal computers (Intel/AMD)
-#   - ghcr.io/ublue-os/akmods-nvidia-open:main-44    -> computers with an Nvidia card: Nvidia's driver, and the kernel it is for
+#   - ghcr.io/ublue-os/akmods-nvidia-open:main-45    -> computers with an Nvidia card: Nvidia's driver, and the kernel it is for
 # Dat is kaal Fedora Kinoite (Fedora Atomic met KDE) van Universal Blue, met
 # alleen codecs en drivers erbij. Geen ander systeem eronder (zoals Aurora):
 # BugOS is een eigen systeem, net als Bazzite, dat op dezelfde basis bouwt.
 #
-# Het Fedora-nummer (44) staat vast, ook in .github/workflows/build.yml en
-# tools/iso-local.sh: een nieuwe Fedora komt er nooit 's nachts vanzelf in.
-# Overstappen (bijv. naar 45): verander het nummer op die drie plekken, bouw
-# een test-ISO en kijk of thema en menu's nog kloppen (build.sh zegt "LET OP"
-# als een aanpassing niet meer past). Fedora 44 krijgt updates tot 2 juni 2027.
+# The Fedora number (45) is fixed, also in .github/workflows/build.yml, tools/iso-local.sh and build_files/build.sh (LACT):
+# a new Fedora never comes in by itself at night. To move on (to 46): change the number there, make a trial build of a branch,
+# and run the update test (.github/workflows/update-test.yml) from the BugOS of now to that one. build.sh says "LET OP" when
+# a change no longer fits. Fedora 45 gets updates until 8 December 2027.
 #
 # The base image itself does not: it stays as it was on the day it was made, and Universal Blue stops making it when it
 # likes (its Nvidia version on 7 November 2026). So the 'basis' stage below brings Fedora's updates, in every build (X021).
 
-ARG BASE_IMAGE=ghcr.io/ublue-os/kinoite-main:44
+ARG BASE_IMAGE=ghcr.io/ublue-os/kinoite-main:45
 ARG DRIVERS_IMAGE=scratch
 
 # Deze tussenstap houdt de bouwscripts buiten het eindresultaat.
@@ -83,7 +82,9 @@ RUN mkdir -p /uit && \
 # Captures (Settings > Apps and gaming > Captures, /usr/libexec/bugos-captures): gpu-screen-recorder, the recorder
 # behind instant replay (Win+Alt+G) and recording (Win+Alt+R). It is not packaged in Fedora, so it is built here from a
 # pinned tarball (URLs and SHA-256 in build_files/gpu-screen-recorder.sha256) against the ffmpeg, PipeWire and VA-API of
-# BugOS; the compiler and -devel packages stay in this stage. Captures is an OS feature, not an extra: when the
+# BugOS; the compiler and -devel packages stay in this stage. The 'sed' adds a type of Nvidia's that the headers of ffmpeg 9
+# (Fedora 45) need and that 5.12.3 does not have; version 6 has it, but says other things than bugos_captures.py knows.
+# Captures is an OS feature, not an extra: when the
 # source cannot be fetched or verified, or the binary does not build or needs a library the base image lacks, the build
 # of BugOS stops here (the last check runs it, as an ordinary user: it refuses root). Capture goes through the
 # xdg-desktop-portal ScreenCast (KDE's screen chooser): no gsr-kms-server and no file capabilities, so nothing in BugOS
@@ -109,6 +110,8 @@ RUN set -eu; \
         vulkan-headers dbus-devel libX11-devel libXcomposite-devel libXrandr-devel libXfixes-devel libXdamage-devel; \
     mkdir -p /gsr /uit; \
     tar -xzf /gsr.tar.gz -C /gsr; \
+    sed -i '/^typedef struct CUgraphicsResource_st/i typedef struct { size_t Width, Height, Depth; int Format; unsigned int NumChannels, Flags; } CUDA_ARRAY3D_DESCRIPTOR;' \
+        /gsr/include/cuda.h; \
     meson setup /gsr/build /gsr --buildtype=release --prefix=/usr -Dstrip=true -Dsystemd=false -Dcapabilities=false \
         -Dnvidia_suspend_fix=false -Dportal=true -Dapp_audio=true -Dplugin_examples=false; \
     meson compile -C /gsr/build gpu-screen-recorder; \

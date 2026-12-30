@@ -1,12 +1,12 @@
 #!/usr/bin/bash
-# echt.sh - het BugOS-opstartscherm met de ECHTE Plymouth van Fedora 44, in een virtuele computer, met een
+# echt.sh - het BugOS-opstartscherm met de ECHTE Plymouth van Fedora 45, in een virtuele computer, met een
 # versleutelde schijf. Maakt schermafdrukken van elk scherm (opstarten, wachtwoord, 3 bolletjes, Caps Lock, fout
 # wachtwoord, ontgrendeld, een melding, uitzetten en bijwerken).
 #
 #   bash tools/plymouth/echt.sh <uitmap> [breedte hoogte [schaal]]      bijv. uit/ 1360 768, of uit/ 2560 1600 2
 #
 # Waarom: preview.py is een nabootsing; dit is wat een gebruiker echt ziet. Het script bouwt (één keer) een
-# Fedora 44-container met kernel, dracut, Plymouth, cryptsetup en QEMU, maakt daarin een initramfs met het thema uit
+# Fedora 45-container met kernel, dracut, Plymouth, cryptsetup en QEMU, maakt daarin een initramfs met het thema uit
 # deze repo (zoals build_files/style.sh dat doet: keymap-render.png uit spinner, plymouth-set-default-theme bugos),
 # maakt een LUKS-schijfje (wachtwoord 'testtest') en start QEMU zonder scherm. Een klein Python-script typt via de
 # QEMU-monitor en bewaart schermafdrukken; een hulpdienst in de initramfs (99bugosproef) schakelt na het ontgrendelen
@@ -26,9 +26,9 @@ werk="$(mktemp -d)"; trap 'rm -rf "$werk"' EXIT
 pad() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 export MSYS_NO_PATHCONV=1
 
-# --- de container (Fedora 44, net als BugOS) ---------------------------------------------------------------------
+# --- de container (Fedora 45, net als BugOS) ---------------------------------------------------------------------
 cat >"$werk/Containerfile" <<'EOF'
-FROM registry.fedoraproject.org/fedora:44
+FROM registry.fedoraproject.org/fedora:45
 # kernel-install zou bij het installeren meteen zelf een initramfs bouwen: overslaan, dat doet het script.
 RUN mkdir -p /etc/kernel/install.d && for f in 50-dracut.install 51-dracut-rescue.install 90-loaderentry.install \
         90-uki-copy.install 92-crashkernel.install 60-kdump.install; do ln -sf /dev/null /etc/kernel/install.d/$f; done

@@ -99,7 +99,7 @@ for pakket in "${ALLE_PAKKETTEN[@]}"; do
         PAKKETTEN+=("$pakket")
     fi
 done
-# Wine: the stable release from Fedora's own release repo ('fedora': Wine 11.0 for Fedora 44), not the newest
+# Wine: the stable release from Fedora's own release repo ('fedora': Wine 11.0 for Fedora 45), not the newest
 # development snapshot from 'updates' (11.x, every two weeks). Those snapshots broke Windows programs twice:
 #  - MobaXterm 26.7 hangs before its window appears on Wine 11.22: Task Manager shows it, the screen does not
 #    (2026-12-14). A deadlock: a thread that exits holds the loader lock and waits for win32u's lock (imm32, Wine commit
@@ -326,16 +326,16 @@ if ! editor_start; then
 fi
 
 # Graphics card tuning (Settings > Apps and gaming > Graphics card): the LACT daemon, headless (daemon and CLI, no GTK
-# app). Not in Fedora; the build of LACT's own COPR (ilyaz/LACT, fedora-44-x86_64), pinned to one RPM and checked with
+# app). Not in Fedora; the build of LACT's own COPR (ilyaz/LACT, fedora-45-x86_64), pinned to one RPM and checked with
 # sha256, like umu-launcher below. No COPR .repo file is added: LACT is updated with BugOS, by bumping the pin here.
 # Stops the build loudly when the download or the check fails. lactd stays disabled: bugos-gpu-root enables it the
 # first time something is tuned and disables it again on Reset. LACT is MIT-licensed.
 LACT_VERSION=0.10.1-1
 LACT_BUILD=10917967
-LACT_SHA256=d09352ba4932c77e74ea9da6204258a38c3fe334f2cd02c598442bc932347908
+LACT_SHA256=b0e8f66f561e65c2bed7688080a51bd1ded5530423bf62b2a97c1e93108cfde6
 LACT_TMP="$(mktemp -d)"
 curl -fsSL --retry 3 --retry-delay 5 -o "$LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm" \
-    "https://download.copr.fedorainfracloud.org/results/ilyaz/LACT/fedora-44-x86_64/$LACT_BUILD-lact-headless/lact-headless-$LACT_VERSION.x86_64.rpm"
+    "https://download.copr.fedorainfracloud.org/results/ilyaz/LACT/fedora-45-x86_64/$LACT_BUILD-lact-headless/lact-headless-$LACT_VERSION.x86_64.rpm"
 echo "$LACT_SHA256  $LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm" | sha256sum -c -
 dnf5 install -y "$LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm"
 rm -rf "$LACT_TMP"

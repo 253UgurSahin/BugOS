@@ -102,7 +102,7 @@ done
 # computer is the one that is in the image now, not the one of the base image.
 klopt '[ "$(wc -w <<<"$kernels")" = 1 ]' "kernel: there is one ($kernels)"
 klopt '[ -f /usr/share/bugos/security-updates-left ]' "updates: the build brought Fedora's updates ($(wc -l </usr/share/bugos/security-updates-left) lines of security updates did not get in)"
-klopt '[ "$(jq -r ".versions[] | .name + \"/\" + .rpm_evr" /usr/lib/bootupd/updates/EFI.json | sort)" = "$(cd /usr/lib/efi && printf "%s\n" */* | sort)" ]' \
+klopt '[ "$(jq -r ".versions[] | .name + \"/\" + (.evr // .rpm_evr)" /usr/lib/bootupd/updates/EFI.json | sort)" = "$(cd /usr/lib/efi && printf "%s\n" */* | sort)" ]' \
     "boot loader: bootupd has the versions that are in the image ($(jq -r .version /usr/lib/bootupd/updates/EFI.json))"
 # An update of a package puts back what the base image changed in it (updates.sh, B743). For SELinux that is where things are in an
 # image: with another label it refuses what the sign-in screen does in the folder of a new account. And its rules are the ones of the
