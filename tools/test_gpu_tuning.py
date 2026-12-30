@@ -1062,7 +1062,7 @@ check(shipped == gpu.DEFAULT_LACT_CONFIG and "admin_group: root" in shipped and 
       and "tcp_listen_address" not in shipped, "LACT config: the guard's default, root-only socket, no TCP, version 7")
 build = (ROOT / "build_files" / "build.sh").read_text()
 lact_block = build[build.index("LACT_VERSION="):build.index("rpm -q lact-headless")]
-check("LACT_SHA256=d09352ba4932c77e74ea9da6204258a38c3fe334f2cd02c598442bc932347908" in build
+check("LACT_SHA256=b0e8f66f561e65c2bed7688080a51bd1ded5530423bf62b2a97c1e93108cfde6" in build
       and "sha256sum -c -" in lact_block and "|| true" not in lact_block and "curl -fsSL" in lact_block
       and "dnf5 install -y \"$LACT_TMP/" in lact_block, "build.sh: pinned lact-headless RPM, sha256-checked, fails loudly")
 check("copr" not in build.lower().replace("download.copr.fedorainfracloud.org", "").replace("lact's own copr", "")
