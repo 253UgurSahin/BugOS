@@ -1307,13 +1307,14 @@ if yaml is not None:
         _r = _sftp(_file, _name, "host ssh-ed25519 AAAAright")
         klopt(_r[:2] == (True, True), f"X020: {_file}: the server that you know gets the files ({_r})")
 
-# X021: the base image is as old as the day it was made (Universal Blue stopped its Nvidia version on 7 November 2026), and BugOS
+# X021: the base image is as old as the day it was made (Universal Blue makes its image for Fedora 44 less and less), and BugOS
 # shipped that Fedora: 22 security updates were missing. Now the first stage of the build brings them, and every other stage starts
 # from it: the shell, the title bar and the recorder are built against the same Qt and ffmpeg that BugOS runs them with.
 _recipe = (ROOT / "Containerfile").read_text(encoding="utf-8")
 _stages = {m[2] or "bugos": m[1] for m in re.finditer(r"^FROM (\S+)(?: AS (\S+))?$", _recipe, re.M)}
 _first = _recipe.partition(" AS basis\n")[2].partition("\nFROM ")[0]
-klopt(_stages.pop("ctx", "") == "scratch" and _stages.pop("basis", "") == "${BASE_IMAGE}" and len(_stages) >= 4
+klopt(_stages.pop("ctx", "") == "scratch" and _stages.pop("basis", "") == "${BASE_IMAGE}"
+      and _stages.pop("drivers", "") == "${DRIVERS_IMAGE}" and len(_stages) >= 4
       and set(_stages.values()) == {"basis"} and "/ctx/updates.sh" in _first,
       f"X021: Containerfile: Fedora's updates come first, and everything is built on that ({_stages})")
 
@@ -1333,19 +1334,23 @@ _SUBS_BASE = """/run/lock /var/lock
 
 
 def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("fedora", "fedora-multimedia", "fedora-cisco-openh264"),
-             base: dict | None = None, brings: dict | None = None, seen: dict | None = None):
+             base: dict | None = None, brings: dict | None = None, seen: dict | None = None, drivers: str = "", fits: bool = True):
     """(how it ended, what dnf5 upgrade was asked, what did not get in, was the boot loader's list made again, what is left in /boot
     and of the initramfs) of build_files/updates.sh, with stand-ins for rpm, dnf5 and bootupctl. 'installed': a line 'name version'
     per package. base: the files of packages that the base image changed; brings: what the update puts there: a path and its text, or a
-    Path that it is a link to, or None: not there. seen: gets what is there afterwards."""
+    Path that it is a link to, or None: not there. seen: gets what is there afterwards. drivers: the kernel in the image with the
+    Nvidia driver ("": there is no such image); fits: is the driver in there made for that kernel."""
     code = (ROOT / "build_files" / "updates.sh").read_text(encoding="utf-8")
     tmp = Path(tempfile.mkdtemp(dir=TMP))
     base, brings = {_SUBS: _SUBS_BASE, **(base or {})}, brings or {}
     places = {"/boot": "boot", "/usr/share/bugos": "share", "/usr/share/bugos/security-updates-left": "share/security-updates-left",
-              "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img", "/etc/yum.repos.d/*.repo": "repos/*.repo",
+              "/usr/lib/modules/*/initramfs.img": "modules/*/initramfs.img", "/usr/lib/modules/*/vmlinuz": "modules/*/vmlinuz",
+              "/usr/lib/modules/": "modules/", "/etc/yum.repos.d/_copr_ublue-os-staging.repo": "repos/staging.repo", **{f"/nvidia/{x}": f"nvidia/{x}" for x in (
+                  "rpms", "rpms/kmods/nvidia-vars", "kernel-rpms/", "rpms/ublue-os/nvidia-install.sh")},
+              "/etc/yum.repos.d/*.repo": "repos/*.repo",
               **{x: x[1:] for x in ("/var/lib/selinux", _RULES, _STORE, f"{_SUBS[:-10]}.pre", "/usr/libexec/selinux/varrun-convert.sh",
                                     "/usr/libexec/selinux/binsbin-convert.sh")}}
-    path = re.compile(r"(?<![\w.}])/[\w./*-]+")
+    path = re.compile(r"(?<![\w.}:/])/[\w./*-]+")   # (not the ones in an address of a server)
     paths = set(path.findall(re.sub(r"^\s*#.*", "", code, flags=re.M))) - {"/dev/null", "/rpm-ostree/", "/var/home", "/var/home/someone"}
     if not paths <= {*places}:   # it deletes: never run it here when it names a place that is not in the list
         return -1, [], f"other paths than this test knows: {sorted(paths - {*places})}", False, []
@@ -1368,20 +1373,26 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
     dropped = " ".join(f"'{tmp}{file}'" for file, what in brings.items() if what is None)
     for repo in repos:
         (tmp / "repos" / f"{repo}.repo").write_text(f"[{repo}]\nname=x\nenabled=1\n")
-    for f in ("boot/symvers.xz", "modules/7.3.10/initramfs.img"):
+    for f in ("boot/symvers.xz", "modules/7.3.10/initramfs.img", "modules/7.3.10/vmlinuz"):
         (tmp / f).touch()
+    if drivers:
+        for d in ("nvidia/rpms/kmods", "nvidia/rpms/ublue-os", "nvidia/kernel-rpms"):
+            (tmp / d).mkdir(parents=True)
+        (tmp / "nvidia/rpms/kmods/nvidia-vars").write_text(f"RELEASE=x\nKERNEL_VERSION={drivers}\nKMOD_REPO=nvidia\n")
+        for x in ("", "-core", "-modules", "-modules-core", "-modules-extra", "-devel", "-uki-virt"):
+            (tmp / f"nvidia/kernel-rpms/kernel{x}-{drivers}.rpm").touch()
     (tmp / "installed").write_text(installed)
     (tmp / "left").write_text(left)
     for name, text in {
         "rpm": f"""case "$*" in
-            "-q --qf %{{VERSION}} kmod-nvidia") sed -n 's/^kmod-nvidia //p' "{tmp}/installed" | grep . || {{
-                echo "package kmod-nvidia is not installed"; exit 1; }} ;;
-            "-qa --qf %{{NAME}} %{{VERSION}}\\n") cat "{tmp}/installed" ;;
+            "--erase --nodeps kernel "*) echo "$*" >>"{tmp}/driver"; rm -rf "{tmp}"/modules/* ;;
             "-qa --qf %{{NAME}},") cut -d" " -f1 "{tmp}/installed" | tr "\\n" "," ;;
             "-Va "*) cat "{tmp}/changed"; exit 1 ;;
             *) echo "rpm: $*" >&2; exit 9 ;; esac""",
         "dnf5": f"""case "$1" in
-            upgrade) printf "%s\\n" "$@" >"{tmp}/upgrade"; rm -f {dropped}
+            install) shift 2; echo "install ${{*##*/}}" >>"{tmp}/driver"; ls "$@" >/dev/null || exit 1
+                mkdir -p "{tmp}/modules/{drivers}"; touch "{tmp}/modules/{drivers}/vmlinuz" ;;
+            upgrade) printf "%s\\n" "$@" >"{tmp}/upgrade"; rm -f {dropped}; echo upgrade >"{tmp}/driver"
                 cp -a --remove-destination "{tmp}/new/." "{tmp}/"; exit {upgrade} ;;
             -q) printf "%s\\n" "$@" >"{tmp}/list"; cat "{tmp}/left" ;; esac""",
             "semodule": f'echo "semodule $*" >>"{tmp}/rules"',
@@ -1389,6 +1400,10 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
             echo unconfined_u:object_r:user_home_dir_t:s0; else echo system_u:object_r:default_t:s0; fi""",
         "../usr/libexec/selinux/varrun-convert.sh": f'echo "varrun $*" >>"{tmp}/rules"; exit 1',   # nothing to do
         "../usr/libexec/selinux/binsbin-convert.sh": f'echo "binsbin $*" >>"{tmp}/rules"',
+        "modinfo": f'[ "$*" = "-k {drivers} nvidia" ] && [ -e "{tmp}/modules/$2/nvidia.ko" ]',
+        **({"../nvidia/rpms/ublue-os/nvidia-install.sh": f'grep -qx "\\[copr:copr.fedorainfracloud.org:ublue-os:staging\\]" "{tmp}/repos/staging.repo" || exit 1\n'
+            f'echo "driver $IMAGE_NAME ${{AKMODNV_PATH#{tmp}}}" >>"{tmp}/driver"\n'
+            + (f'touch "{tmp}/modules/{drivers}/nvidia.ko"' if fits else "")} if drivers else {}),
         "bootupctl": f'echo "$*" >"{tmp}/bootupctl"'}.items():
         (tmp / "bin" / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
         (tmp / "bin" / name).chmod(0o755)
@@ -1396,17 +1411,20 @@ def _updates(installed: str, left: str = "", upgrade: int = 0, repos: tuple = ("
     r = subprocess.run(["bash", "-c", code], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"})
     asked, listed = ([x for x in (tmp / f).read_text().splitlines() if x.startswith("--exclude") or x.startswith("--setopt")]
                      if (tmp / f).exists() else None for f in ("upgrade", "list"))
-    if r.returncode == 0 and asked != listed:
+    kernel = [x for x in asked or [] if x.startswith("--exclude")]   # a safer kernel that did not get in has to be said
+    if r.returncode == 0 and [x for x in asked if x not in kernel] != listed:
         return -1, asked, f"the list of what is left was asked with something else: {listed}", False, []
     if seen is not None:
         for f in (f for d in ("etc", "usr", "var") for f in (tmp / d).rglob("*") if f.is_symlink() or f.is_file()):
             seen[f"/{f.relative_to(tmp)}"] = f.readlink() if f.is_symlink() else f.read_text()
         seen["rules"] = (tmp / "rules").read_text() if (tmp / "rules").exists() else ""
         seen["said"] = r.stderr
+        seen["repos"] = "".join(x.read_text() for x in (tmp / "repos").iterdir())
+        seen["driver"] = (tmp / "driver").read_text().splitlines() if (tmp / "driver").exists() else []
     said, boot = tmp / "share/security-updates-left", tmp / "bootupctl"
     return (r.returncode, asked, said.read_text() if said.exists() else None,
             boot.exists() and boot.read_text() == "backend generate-update-metadata\n",
-            [x.name for d in ("boot", "modules/7.3.10") for x in (tmp / d).iterdir()])
+            [x.name for x in (*(tmp / "boot").iterdir(), *(tmp / "modules").glob("*/initramfs.img"))])
 
 
 if (ROOT / "build_files" / "updates.sh").exists():
@@ -1415,9 +1433,15 @@ if (ROOT / "build_files" / "updates.sh").exists():
     klopt(_r == (0, [f"--setopt={x}.includepkgs=kernel,qt6-qtbase,ffmpeg-libs," for x in ("fedora-multimedia", "fedora-cisco-openh264")],
                  "", True, []),
           f"X021: everything goes up, the kernel too; the boot loader's list follows, and nothing stays that BugOS does not use ({_r})")
-    _r = _updates("kernel 7.2.15\nkmod-nvidia 620.70\nnvidia-driver 620.70\nqt6-qtbase 6.11.2\n")
-    klopt(_r[0] == 0 and _r[1][:1] == ["--exclude=kernel*,kmod-nvidia,nvidia-driver"],
-          f"X021: with the Nvidia driver, that one and the kernel it is made for stay as they are ({_r})")
+    _names = ["kernel", "kernel-core", "kernel-modules", "kernel-modules-core", "kernel-modules-extra"]
+    _r = _updates(_plain, seen=(_seen := {}), drivers="7.3.11-200.fc44.x86_64")
+    klopt(_r[0] == 0 and _r[1][:1] == [f"--exclude={','.join(_names)}"] and _r[3:] == (True, []) and _seen["driver"] == [
+        "upgrade", f"--erase --nodeps {' '.join(_names)}", "install " + " ".join(f"{x}-7.3.11-200.fc44.x86_64.rpm" for x in _names),
+        "driver kinoite /nvidia/rpms"] and "ublue-os:staging" not in _seen["repos"],
+          f"X021: BugOS for Nvidia: the driver comes with the kernel it is made for, not with the one of Fedora ({_r}, {_seen['driver']})")
+    _r = _updates(_plain, seen=(_seen := {}), drivers="7.3.11-200.fc44.x86_64", fits=False)
+    klopt(_r[0] == 1 and "The Nvidia driver does not fit the kernel" in _seen["said"],
+          f"X021: a driver that does not fit the kernel: the build stops and says so ({_r}, {_seen['said'][-200:]!r})")
     _r = _updates(_plain, repos=("fedora", "updates"))
     klopt(_r[0] == 0 and _r[1] == [], f"X021: a base image without those two places works too ({_r})")
     _missing = "FEDORA-2026-1 security Important openssl-libs-3.5.6\n"
@@ -1462,14 +1486,15 @@ else:
     klopt(False, "X021: build_files/updates.sh is there")
 
 
-def _age(made: str) -> str:
+def _age(made: str, drivers: str = "scratch") -> str:
     """What the step about the age of the base image says, with a base that was made on that moment."""
     tmp = Path(tempfile.mkdtemp(dir=TMP))
     (tmp / "skopeo").write_text(f"#!/bin/sh\necho '{made}'\n")
     (tmp / "skopeo").chmod(0o755)
     step = next(x for x in yaml.safe_load(bouw)["jobs"]["bouwen"]["steps"] if x.get("name") == "Say how old the base image is")
     r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", step["run"]], capture_output=True, text=True,
-                       env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "BASE": "ghcr.io/ublue-os/kinoite-nvidia:44"})
+                       env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "BASE": "ghcr.io/ublue-os/kinoite-main:44",
+                            "DRIVERS": drivers})
     return r.stdout + r.stderr if r.returncode == 0 else f"exit {r.returncode}: {r.stderr}"
 
 
@@ -1478,6 +1503,9 @@ if yaml is not None and "Say how old the base image is" in bouw:
     _r = [_age(f"{_now - datetime.timedelta(days=d):%Y-%m-%d %H:%M:%S.5} +0000 UTC") for d in (45, 3)]
     klopt("::warning::" in _r[0] and "45 days" in _r[0] and "::warning::" not in _r[1] and "3 days old" in _r[1],
           f"X021: a base image that nobody makes any more is seen ({_r})")
+    _r = _age(f"{_now - datetime.timedelta(days=45):%Y-%m-%d %H:%M:%S.5} +0000 UTC", "ghcr.io/ublue-os/akmods-nvidia-open:main-44")
+    klopt(_r.count("::warning::") == 2 and "::warning::ghcr.io/ublue-os/akmods-nvidia-open:main-44" in _r,
+          f"X021: so is an image with the Nvidia driver that nobody makes any more ({_r})")
 else:
     klopt(yaml is None, "X021: build.yml says how old the base image is")
 
@@ -1509,7 +1537,8 @@ def _signed(workflow: str, owner: str) -> list[str]:
         wrong = [] if policy["default"] == [{"type": "reject"}] else ["an image that is not named is accepted"]
         attached = yaml.safe_load((tmp / "etc" / "registries.d" / "signed.yaml").read_text())["docker"]
         keys = {"ghcr.io/ublue-os": ".github/containers/ublue-os.pub", f"ghcr.io/{owner.lower()}": "system_files/etc/pki/containers/bugos.pub"}
-        for image in [x["base"] for x in job.get("strategy", {}).get("matrix", {}).get("include", [])] + [f"ghcr.io/{owner.lower()}/bugos:latest"]:
+        matrix = job.get("strategy", {}).get("matrix", {}).get("include", [])
+        for image in [x["base"] for x in matrix] + [x["drivers"] for x in matrix if x["drivers"] != "scratch"] + [f"ghcr.io/{owner.lower()}/bugos:latest"]:
             place = image.rpartition("/")[0]
             rule = policy["transports"]["docker"].get(place, [{}])
             key = tmp / "etc" / Path(rule[0].get("keyPath", "none")).name

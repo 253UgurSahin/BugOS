@@ -502,13 +502,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # drivers: what comes on top of the base (DRIVERS_IMAGE in the Containerfile); scratch is nothing.
         include:
           - variant: main
             image: bugos
             base: ghcr.io/ublue-os/kinoite-main:44
+            drivers: scratch
           - variant: nvidia
             image: bugos-nvidia
-            base: ghcr.io/ublue-os/kinoite-nvidia:44
+            base: ghcr.io/ublue-os/kinoite-main:44
+            drivers: ghcr.io/ublue-os/akmods-nvidia-open:main-44
     steps:
       # All commits (without file contents: blob:none), for the list of what is new since the previous BugOS.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -558,19 +561,23 @@ jobs:
             --out build_files/changes.json --label-out /tmp/changes-label || true
           [ -s /tmp/changes-label ] || echo '{}' >/tmp/changes-label
 
-      # Fedora's updates come in with every build (build_files/updates.sh), but a base image that nobody makes any more is
-      # still a problem: BugOS for Nvidia keeps the kernel and the driver of its base. Universal Blue stopped that one on
-      # 7 November 2026, and nothing here said so (X021).
+      # Fedora's updates come in with every build (build_files/updates.sh), but an image that nobody makes any more is still a
+      # problem: BugOS for Nvidia gets its kernel and its driver from the driver image. Universal Blue stopped its Nvidia base
+      # image on 7 November 2026, and nothing here said so (X021).
       - name: Say how old the base image is
         env:
           BASE: ${{ matrix.base }}
+          DRIVERS: ${{ matrix.drivers }}
         run: |
-          made="$(skopeo inspect --format '{{.Created}}' "docker://${BASE}")"   # 2026-11-07 04:11:23.5 +0000 UTC
-          days=$(( ($(date +%s) - $(date -u -d "${made%% *}" +%s)) / 86400 ))
-          echo "${BASE}: ${days} days old"
-          if [ "$days" -gt 14 ]; then
-            echo "::warning::${BASE} was made ${days} days ago (${made%% *}). Does Universal Blue still make it?"
-          fi
+          for image in "$BASE" "$DRIVERS"; do
+            [ "$image" != scratch ] || continue
+            made="$(skopeo inspect --format '{{.Created}}' "docker://${image}")"   # 2026-11-07 04:11:23.5 +0000 UTC
+            days=$(( ($(date +%s) - $(date -u -d "${made%% *}" +%s)) / 86400 ))
+            echo "${image}: ${days} days old"
+            if [ "$days" -gt 14 ]; then
+              echo "::warning::${image} was made ${days} days ago (${made%% *}). Does Universal Blue still make it?"
+            fi
+          done
 
       # What is accepted, and why: .github/containers/registries.d/signed.yaml.
       - name: Accept only signed images
@@ -590,6 +597,7 @@ jobs:
           sudo podman build \
             --annotation org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --build-arg BASE_IMAGE=${{ matrix.base }} \
+            --build-arg DRIVERS_IMAGE=${{ matrix.drivers }} \
             --build-arg BUGOS_VARIANT=${{ matrix.variant }} \
             --build-arg BUGOS_VERSION=${{ steps.meta.outputs.versie }} \
             --label org.opencontainers.image.title="BugOS" \

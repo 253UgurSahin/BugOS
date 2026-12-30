@@ -40,11 +40,12 @@ ALLEEN_BEELD="${ALLEEN_BEELD:-}"
 REGISTRY="${REGISTRY:-}"
 ISO_ZSTD="${ISO_ZSTD:-3}"
 
+BASIS=ghcr.io/ublue-os/kinoite-main:${FEDORA:-44}
 if [ "$VARIANT" = nvidia ]; then
-    BASIS=ghcr.io/ublue-os/kinoite-nvidia:${FEDORA:-44}
+    DRIVERS=ghcr.io/ublue-os/akmods-nvidia-open:main-${FEDORA:-44}
     NAAM=bugos-nvidia
 else
-    BASIS=ghcr.io/ublue-os/kinoite-main:${FEDORA:-44}
+    DRIVERS=scratch
     NAAM=bugos
 fi
 # De naam die BugOS op de stick en na het installeren krijgt: daar haalt de computer later zijn updates. Dat is
@@ -96,6 +97,7 @@ mkdir -p "$WERK"
 stap "1. BugOS bouwen (fundering: $BASIS)"
 podman build \
     --build-arg BASE_IMAGE="$BASIS" \
+    --build-arg DRIVERS_IMAGE="$DRIVERS" \
     --build-arg BUGOS_VARIANT="$VARIANT" \
     --build-arg BUGOS_VERSION="$VERSIE" \
     --label containers.bootc=1 \

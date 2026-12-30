@@ -341,8 +341,8 @@ dnf5 install -y "$LACT_TMP/lact-headless-$LACT_VERSION.x86_64.rpm"
 rm -rf "$LACT_TMP"
 rpm -q lact-headless
 # Nvidia (bugos-nvidia): lact-headless is built with LACT's nvidia feature and dlopens libnvidia-ml.so.1 (NVML: power
-# limit, fan, clock offsets) and, optionally, libnvidia-api.so.1. It has no package dependency on them; the base
-# image's Nvidia driver brings them (negativo17 libnvidia-ml or nvidia-driver-common, and nvidia-driver-libs). Without
+# limit, fan, clock offsets) and, optionally, libnvidia-api.so.1. It has no package dependency on them; the
+# Nvidia driver (updates.sh) brings them (negativo17 libnvidia-ml or nvidia-driver-common, and nvidia-driver-libs). Without
 # NVML, Nvidia tuning would silently show nothing, so the Nvidia build stops here when it is missing.
 if [ "$BUGOS_VARIANT" = nvidia ]; then
     rpm -q --whatprovides 'libnvidia-ml.so.1()(64bit)' \

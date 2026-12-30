@@ -17,7 +17,7 @@ The most important idea: **BugOS can't break.**
 
 | Topic | What we chose | Why, in plain words |
 |---|---|---|
-| Foundation | Fedora Atomic: its own system on Universal Blue's `kinoite-main` (plain Fedora Kinoite with codecs and drivers), just like Bazzite. The Nvidia version uses `kinoite-nvidia`. | The system is made of "unbreakable glass". Every update is a complete new version. Something goes wrong? Then you pick the previous version when the computer starts. |
+| Foundation | Fedora Atomic: its own system on Universal Blue's `kinoite-main` (plain Fedora Kinoite with codecs and drivers), just like Bazzite. The Nvidia version adds Universal Blue's Nvidia driver to it. | The system is made of "unbreakable glass". Every update is a complete new version. Something goes wrong? Then you pick the previous version when the computer starts. |
 | Shell | Our own BugOS coat on the KDE engine | KDE already handles windows, Wi-Fi, Bluetooth and screens well. We make the start menu, the taskbar, the style and our own BugOS apps. |
 | Look | Our own BugOS style, light or dark | Buttons are where you know them from Windows, but it looks different. You choose light or dark yourself. |
 | Updates | Automatic by default, with a switch for "I'll do it myself" | Bugie doesn't have to do anything. Anyone who wants to choose can. |
@@ -181,9 +181,13 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   - and installed computers get no updates.
   - (Installing from the "try first" stick does work: BugOS itself is on the stick.)
 - [ ] In **Settings**, set the default branch to `main`. Then the weekly build (with security updates) runs on `main`.
-- [ ] Choose a new **base for BugOS for Nvidia**. Universal Blue stopped `kinoite-nvidia` on 7 November 2026: every build
-  brings Fedora's updates, but this version keeps the kernel and the Nvidia driver of that day, without their security
-  fixes. `kinoite-main:44` was last made on 4 December 2026; the build warns when a base is older than two weeks.
+- [x] A new **base for BugOS for Nvidia**. Universal Blue stopped `kinoite-nvidia` on 7 November 2026. BugOS for Nvidia now has
+  the same base as BugOS itself (`kinoite-main`), and every build adds Universal Blue's Nvidia driver with the kernel it is made
+  for (`akmods-nvidia-open:main-44`, made every day). The same cards work as before: GTX 16, RTX 20 and newer.
+- [ ] Try that version on a **real computer with an Nvidia card**, with Secure Boot on (`docs/TESTING.md`), before it goes to `main`.
+- [ ] Move to **Fedora 45**: Universal Blue made `kinoite-main:44` for the last time on 4 December 2026, and makes the one for Fedora
+  45 every day. No hurry: every build brings Fedora's updates, and Fedora 44 gets those until 2 June 2027. The build warns when an
+  image is older than two weeks.
 - [ ] Signing through SignPath, volunteers and a domain name (see above).
 
 ### Next: testing on real computers
@@ -355,7 +359,7 @@ A setting the hardware or driver does not support is not shown at all; why goes 
   Fedora's repos), so BugOS would have to ship and maintain one itself. **Pairing by QR code**: KDE Connect pairs by
   finding the phone on the network and comparing a code on both screens; it has no QR pairing to hand off to, and the
   image has no QR library.
-- **Its own system on `kinoite-main`:** BugOS no longer builds on Aurora. Just like Bazzite, it builds on Universal Blue's plain base (Fedora Kinoite with codecs and drivers); the Nvidia version uses `kinoite-nvidia`. Because of that, BugOS is also called BugOS on the inside (`ID=bugos`, `ID_LIKE=fedora`) and handles its own updates: `rpm-ostreed-automatic.timer` for the system (staged, active after a restart) and `bugos-update-apps.timer` for the Flatpak apps (daily).
+- **Its own system on `kinoite-main`:** BugOS no longer builds on Aurora. Just like Bazzite, it builds on Universal Blue's plain base (Fedora Kinoite with codecs and drivers); the Nvidia version adds Universal Blue's Nvidia driver to it. Because of that, BugOS is also called BugOS on the inside (`ID=bugos`, `ID_LIKE=fedora`) and handles its own updates: `rpm-ostreed-automatic.timer` for the system (staged, active after a restart) and `bugos-update-apps.timer` for the Flatpak apps (daily).
 
 ## Glossary
 

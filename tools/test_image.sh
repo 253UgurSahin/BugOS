@@ -300,6 +300,18 @@ klopt 'grep -q "<action id=\"org.bugos.gpu.probe\">" /usr/share/polkit-1/actions
     "graphics card: polkit action org.bugos.gpu.probe (read NVML's limits without a password)"
 if [ "${VARIANT_ID:-}" = bugos-nvidia ]; then
     klopt '[ -e /usr/lib64/libnvidia-ml.so.1 ]' "graphics card: /usr/lib64/libnvidia-ml.so.1 (NVML) for Nvidia tuning"
+    # The driver (updates.sh) is made for one kernel. With another one, or when Secure Boot does not know its key, there is no picture.
+    K="$(basename "$(dirname /usr/lib/modules/*/vmlinuz)")"
+    klopt '[ -f "/usr/lib/modules/$K/vmlinuz" ] && [ "$(rpm -q --qf "%{VERSION}-%{RELEASE}.%{ARCH}" kernel-core)" = "$K" ]' \
+        "Nvidia: there is one kernel ($K)"
+    klopt 'for m in nvidia nvidia-drm nvidia-modeset nvidia-uvm; do [[ "$(modinfo -k "$K" -F vermagic "$m")" = "$K "* ]] || exit 1; done' \
+        "Nvidia: the driver is made for this kernel"
+    klopt '[ "$(modinfo -k "$K" -F version nvidia)" = "$(rpm -q --qf "%{VERSION}" nvidia-driver)" ]' \
+        "Nvidia: the driver in the kernel and the rest of the driver have the same version ($(rpm -q --qf "%{VERSION}" nvidia-driver))"
+    klopt '[ "$(modinfo -k "$K" -F sig_key nvidia | tr -d ":")" = "$(openssl x509 -in /etc/pki/akmods/certs/akmods-ublue.der -noout -serial | sed "s/^serial=//")" ]' \
+        "Nvidia: the driver is signed with the key that BugOS adds for Secure Boot"
+    klopt 'grep -q "/nvidia\.ko" <<<"$(lsinitrd "/usr/lib/modules/$K/initramfs.img" 2>/dev/null)"' "Nvidia: the driver is there at the start of the computer"
+    klopt 'grep -qx "blacklist nouveau" /usr/lib/modprobe.d/*.conf' "Nvidia: the old driver (nouveau) stays out of the way"
 fi
 # Captures (Settings > Apps and gaming > Captures): gpu-screen-recorder from the 'captures' stage of the Containerfile.
 # Only the recorder, all its libraries in the image, the pinned version, running as an ordinary user. Capture goes

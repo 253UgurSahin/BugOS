@@ -3,25 +3,33 @@
 # ========================
 # Runs once, in the first stage of the build (Containerfile); everything else in BugOS is built on the result.
 #
-# The base image is a copy of Fedora of the day it was made, and it can be weeks old: Universal Blue stopped its Nvidia
-# version on 7 November 2026, and its kinoite-main:44 was not made again after 4 December. The BugOS of 21 December, built
-# on that one, missed 22 security updates that Fedora had published (X021). So every build brings them itself.
+# The base image is a copy of Fedora of the day it was made, and it can be weeks old: Universal Blue did not make its
+# kinoite-main:44 again after 4 December 2026. The BugOS of 21 December, built on that one, missed 22 security updates that
+# Fedora had published (X021). So every build brings them itself.
 # Always the whole system at once, never a few packages: a part that is newer than the rest breaks (D-09 in build.sh).
 
 set -ouex pipefail
 
 WITHOUT=()
-# The Nvidia driver in the base image is made and signed for exactly the kernel that is in there. With another kernel, or
-# with a driver that is built on the computer itself, there is no picture. So those two stay as they are.
-if DRIVER="$(rpm -q --qf '%{VERSION}' kmod-nvidia)"; then
-    WITHOUT=(--exclude="kernel*$(rpm -qa --qf '%{NAME} %{VERSION}\n' | awk -v v="$DRIVER" '$2 == v {printf ",%s", $1}')")
+# BugOS for Nvidia: /nvidia is Universal Blue's image with the Nvidia driver (DRIVERS_IMAGE in the Containerfile); it is empty for
+# the normal BugOS. The driver is made and signed for exactly one kernel, and that kernel is in the same image. With another one
+# there is no picture. So Fedora's kernel stays out of the update here, and this one comes in below, together with the driver.
+KERNEL=()
+KERNEL_VERSION=""
+if [ -d /nvidia/rpms ]; then
+    KERNEL_VERSION="$(sed -n 's|^KERNEL_VERSION=||p' /nvidia/rpms/kmods/nvidia-vars)"
+    for name in kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra; do
+        KERNEL+=("/nvidia/kernel-rpms/$name-$KERNEL_VERSION.rpm")
+    done
+    WITHOUT=("--exclude=kernel,kernel-core,kernel-modules,kernel-modules-core,kernel-modules-extra")
 fi
+REPOS=()
 # From negativo17 (ffmpeg and other codecs) and Cisco (openh264) only newer versions of what the base image has. They also
 # have packages that say that they replace Fedora's own, and nobody chose those for BugOS.
 HERE="$(rpm -qa --qf '%{NAME},')"
 for repo in fedora-multimedia fedora-cisco-openh264; do
     if grep -qsxF "[$repo]" /etc/yum.repos.d/*.repo; then    # (dnf5 stops at an option for one that is not there)
-        WITHOUT+=(--setopt="$repo.includepkgs=$HERE")
+        REPOS+=(--setopt="$repo.includepkgs=$HERE")
     fi
 done
 
@@ -41,7 +49,35 @@ while read -r state file; do
 done < <(awk -v skip='\\.pyc$|^/(afs|boot|run|var|usr/local|usr/etc)(/|$)' \
     '{ file = substr($0, index($0, "/")) } file !~ skip { print $1, file }' "$KEPT.list")
 
-dnf5 upgrade -y --refresh "${WITHOUT[@]}"
+dnf5 upgrade -y --refresh "${WITHOUT[@]}" "${REPOS[@]}"
+
+if [ -n "$KERNEL_VERSION" ]; then
+    # As Universal Blue does it: first the old kernel out, else there are two. Then its own script puts the driver in; that is how
+    # the Nvidia base image was made that BugOS had until Universal Blue stopped it (7 November 2026).
+    rpm --erase --nodeps kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra
+    dnf5 install -y "${KERNEL[@]}"
+    # The script asks a server of Copr where Universal Blue's own packages are, unless that is known here already. That server does
+    # not always answer (30 December 2026), and the one with the packages did. It is only for this script: BugOS does not keep it.
+    cat >/etc/yum.repos.d/_copr_ublue-os-staging.repo <<'REPO'
+[copr:copr.fedorainfracloud.org:ublue-os:staging]
+name=Copr repo for staging owned by ublue-os
+baseurl=https://download.copr.fedorainfracloud.org/results/ublue-os/staging/fedora-$releasever-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=https://download.copr.fedorainfracloud.org/results/ublue-os/staging/pubkey.gpg
+repo_gpgcheck=0
+enabled=0
+enabled_metadata=1
+REPO
+    IMAGE_NAME=kinoite AKMODNV_PATH=/nvidia/rpms /nvidia/rpms/ublue-os/nvidia-install.sh
+    rm -f /etc/yum.repos.d/_copr_ublue-os-staging.repo
+    if [ "$(echo /usr/lib/modules/*/vmlinuz)" != "/usr/lib/modules/$KERNEL_VERSION/vmlinuz" ] \
+        || ! modinfo -k "$KERNEL_VERSION" nvidia >/dev/null; then
+        echo "The Nvidia driver does not fit the kernel ($KERNEL_VERSION expected): there would be no picture." >&2
+        exit 1
+    fi
+fi
 
 while read -r file; do
     { [ -e "$file" ] || [ -L "$file" ]; } || continue    # the package does not have it any more
@@ -84,9 +120,10 @@ fi
 
 # What another package keeps back (it needs the older version, most of the time for a few days). That is no reason to keep all
 # the other updates from everybody: build.yml publishes this BugOS, and then fails with this list. It is asked of the same
-# metadata as the upgrade just now, so nothing that Fedora publishes in the meantime is on it.
+# metadata as the upgrade just now, so nothing that Fedora publishes in the meantime is on it. In BugOS for Nvidia the kernel is on
+# it too, when Fedora has a safer one than Universal Blue has made the driver for.
 mkdir -p /usr/share/bugos
-dnf5 -q advisory list --updates --security "${WITHOUT[@]}" >/usr/share/bugos/security-updates-left
+dnf5 -q advisory list --updates --security "${REPOS[@]}" >/usr/share/bugos/security-updates-left
 
 # The boot loader that new installations get, and that computers update to (bootupd): from the packages of now. What rpm puts
 # in /boot is not used: on a computer /boot is a place of its own. And style.sh makes the initramfs with the BugOS boot screen;

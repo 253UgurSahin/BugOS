@@ -3,9 +3,10 @@
 # Jip-en-Janneke: dit bestand zegt "pak deze fundering, doe er onze
 # BugOS-spullen in, en maak er een nieuw systeem van".
 #
-# BASE_IMAGE kiest de fundering:
-#   - ghcr.io/ublue-os/kinoite-main:44    -> gewone pc's (Intel/AMD)
-#   - ghcr.io/ublue-os/kinoite-nvidia:44  -> pc's met een Nvidia-kaart
+# BASE_IMAGE is the foundation, the same for every BugOS: ghcr.io/ublue-os/kinoite-main:44.
+# DRIVERS_IMAGE is what comes on top of it for some computers:
+#   - scratch (nothing)                              -> normal computers (Intel/AMD)
+#   - ghcr.io/ublue-os/akmods-nvidia-open:main-44    -> computers with an Nvidia card: Nvidia's driver, and the kernel it is for
 # Dat is kaal Fedora Kinoite (Fedora Atomic met KDE) van Universal Blue, met
 # alleen codecs en drivers erbij. Geen ander systeem eronder (zoals Aurora):
 # BugOS is een eigen systeem, net als Bazzite, dat op dezelfde basis bouwt.
@@ -17,19 +18,24 @@
 # als een aanpassing niet meer past). Fedora 44 krijgt updates tot 2 juni 2027.
 #
 # The base image itself does not: it stays as it was on the day it was made, and Universal Blue stops making it when it
-# likes (kinoite-nvidia on 7 November 2026). So the 'basis' stage below brings Fedora's updates, in every build (X021).
+# likes (its Nvidia version on 7 November 2026). So the 'basis' stage below brings Fedora's updates, in every build (X021).
 
 ARG BASE_IMAGE=ghcr.io/ublue-os/kinoite-main:44
+ARG DRIVERS_IMAGE=scratch
 
 # Deze tussenstap houdt de bouwscripts buiten het eindresultaat.
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 
+# The Nvidia driver, or nothing. Only updates.sh sees this; it is never in BugOS as a whole.
+FROM ${DRIVERS_IMAGE} AS drivers
+
 # The base image with all of Fedora's updates (build_files/updates.sh). Everything below starts from this, so what is
 # built here uses the same Qt and ffmpeg as BugOS itself.
 FROM ${BASE_IMAGE} AS basis
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=bind,from=drivers,source=/,target=/nvidia \
     --mount=type=cache,dst=/var/cache \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
