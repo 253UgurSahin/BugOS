@@ -8,8 +8,8 @@ Project: BugOS at commit 4232e4b (branch ccr-868b04ff-9pisl5). A bootable Fedora
 shell (C++/QML), its own apps (Python/Qt, bash), polkit helpers, systemd units, a Store that installs programs of other makers, GitHub
 Actions that build and sign the image, and a static website. No server accounts, no database, no payments.
 
-Later, 30 December 2026: X021 is repaired for BugOS for Nvidia too, on branch ccr-868b04ff-9pisl5 only (6095994a). The verdict stays FAIL until
-that version was tried on a real computer with an Nvidia card and is on `main`; `latest` still has the old kernel and driver.
+Later, 30 December 2026: X021 is repaired for BugOS for Nvidia too (6095994a), and on `main` as the owner decided. Computers get it with the
+first build of `main` after that. The verdict stays FAIL until that version was tried on a real computer with an Nvidia card.
 
 The verdict is FAIL for one reason: BugOS for Nvidia stays on the kernel and the driver of 7 November (X021). BugOS itself gets all updates
 of Fedora with every build now. What to do about the Nvidia version is a choice for the owner. X001 to X017 are from the round before
@@ -79,9 +79,9 @@ story: Somebody with BugOS for Nvidia starts a game that a stranger put on a for
        Fedora closed weeks ago is still open here; the game uses it to become the administrator of the computer, reads the files of everybody who uses it, and
        stays after a restart. Nothing on the screen shows that this BugOS is behind. That there is a ready-made attack for one of these two holes is a guess; that the
        holes are known and still open is not. With another base the kernel comes along with every weekly build, as it does in BugOS itself since this round.
-fixed: ae02330 for BugOS itself; 6095994a for BugOS for Nvidia, on the branch only. The base is now kinoite-main with Universal Blue's signed Nvidia modules
+fixed: ae02330 for BugOS itself; 6095994a for BugOS for Nvidia. The base is now kinoite-main with Universal Blue's signed Nvidia modules
        and the kernel they are made for (7.3.11, driver 620.85.02). The complete build of 30 December passed (run 52738144748), with its checks of the
-       driver, the key and the start-up files. Still to do: a real computer with an Nvidia card and Secure Boot (docs/TESTING.md), then `main`
+       driver, the key and the start-up files. Still to do: a real computer with an Nvidia card and Secure Boot (docs/TESTING.md)
 
 ### X018 [medium] A program could write on the start-up partition of another drive
 where: `system_files/usr/share/polkit-1/rules.d/50-bugos-drives.rules:3`
