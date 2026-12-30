@@ -1512,9 +1512,10 @@ if up.libarchive() is not None:
               f"{name}: open ({vragen})")
         voor = set(W.iterdir())
         w.k_alles.click()
-        wacht(lambda: w.klus is None and "Klaar" in w.banner.tekst.text(), 5000)
+        # Until it is done: 7-Zip makes the folder first, and on a slow computer the files in it can take longer than 5 seconds.
+        done = wacht(lambda: w.klus is None and "Klaar" in w.banner.tekst.text(), 30000)
         nieuw = [m_ for m_ in set(W.iterdir()) - voor if m_.is_dir()]
-        klopt(len(nieuw) == 1 and (nieuw[0] / "hoofdstuk/b.txt").read_text() == "tweede\n" and len(vragen) == 2
+        klopt(done and len(nieuw) == 1 and (nieuw[0] / "hoofdstuk/b.txt").read_text() == "tweede\n" and len(vragen) == 2
               and "klopt niet" in vragen[1], f"{name}: a wrong password, then the right one ({nieuw}, {vragen})")
         os.environ["PATH"] = echt_pad
         echte_seven, up.seven_zip = up.seven_zip, lambda: None
