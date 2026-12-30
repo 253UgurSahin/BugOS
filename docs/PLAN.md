@@ -186,9 +186,13 @@ All heavy work runs next to the window (a runspace, or a hidden administrator ta
   for (`akmods-nvidia-open`, made every day). The same cards work as before: GTX 16, RTX 20 and newer.
 - [ ] Try that version on a **real computer with an Nvidia card**, with Secure Boot on (`docs/TESTING.md`). It went to
   `main` on 30 December 2026 as the owner decided; no test on a real computer is written down yet.
-- [ ] Move to **Fedora 45** (updates until 8 December 2027). Universal Blue made `kinoite-main:44` for the last time on 4 December
-  2026, and makes the one for Fedora 45 every day. The code is ready on a branch. Before it goes to `main`: the update test
-  (`update-test.yml`) from the BugOS of now to that branch, and a real computer (`docs/TESTING.md`).
+- [ ] Move to **Fedora 45** (updates until 8 December 2027). On `main` since 30 December 2026. The trial build and the
+  update test (from 2026.12.30, back, and again) passed. Still to do on a real computer: the check in `docs/TESTING.md`,
+  also with an NVIDIA card (picture, sleep, games, Secure Boot), which a virtual computer cannot show.
+  Seen in the update test: after going back to Fedora 44, `bootloader-update.service` of the old version fails once per
+  start; the old version starts and works. The log does not say why; the older bootupd (0.3.2) reading what the newer one
+  (0.4.1) wrote is the likely cause. In Fedora 45 itself only `mcelog` fails, as it did before (it does not know every
+  processor).
 - [ ] Signing through SignPath, volunteers and a domain name (see above).
 
 ### Next: testing on real computers
