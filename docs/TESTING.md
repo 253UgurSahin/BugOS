@@ -121,6 +121,8 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
 - [ ] Double-click `MobaXterm_Personal_26.7.exe` (the portable one): its window opens; double-click it again while it
       runs: no "BugOS is updating Windows programs" window. If something goes wrong, send `~/.cache/bugos/exe.log`
       (and `exe.log.1`)
+- [ ] **Drag into a Windows program**: in MobaXterm, connect to a server and drag a file from Files onto the file
+      list on the left: it is uploaded to the folder that is shown there
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
 - [ ] **"Keep this display?" with a second monitor** (Settings > Display):
   - [ ] Choose another resolution for that monitor and pull its cable while the question is open. Wait until the question

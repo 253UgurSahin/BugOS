@@ -133,7 +133,7 @@ RUN --mount=type=secret,id=bugssh_token \
     --mount=type=tmpfs,dst=/tmp \
     bash /bugssh/build.sh
 
-FROM basis
+FROM basis AS bugos
 
 # BugSSH (see the 'bugssh' stage above): /usr/lib/bugssh and its menu entry, or nothing.
 COPY --from=bugssh /uit/ /
@@ -155,6 +155,18 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
     BUGOS_VARIANT="${BUGOS_VARIANT}" BUGOS_VERSION="${BUGOS_VERSION}" /ctx/build.sh
+
+# Files dragged onto a Windows program arrive where they are dropped (build_files/wine-drop-fix.sh). It starts from the
+# finished image, so it builds for exactly the Wine that is installed; the compiler stays in this stage.
+FROM bugos AS winefix
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    /ctx/wine-drop-fix.sh
+
+FROM bugos
+COPY --from=winefix /uit/ /
 
 # Laatste controle: is het een geldig opstartbaar systeem?
 RUN bootc container lint

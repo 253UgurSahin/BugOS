@@ -1311,11 +1311,18 @@ if yaml is not None:
 # shipped that Fedora: 22 security updates were missing. Now the first stage of the build brings them, and every other stage starts
 # from it: the shell, the title bar and the recorder are built against the same Qt and ffmpeg that BugOS runs them with.
 _recipe = (ROOT / "Containerfile").read_text(encoding="utf-8")
-_stages = {m[2] or "bugos": m[1] for m in re.finditer(r"^FROM (\S+)(?: AS (\S+))?$", _recipe, re.M)}
+_stages = {m[2] or "final": m[1] for m in re.finditer(r"^FROM (\S+)(?: AS (\S+))?$", _recipe, re.M)}
 _first = _recipe.partition(" AS basis\n")[2].partition("\nFROM ")[0]
-klopt(_stages.pop("ctx", "") == "scratch" and _stages.pop("basis", "") == "${BASE_IMAGE}"
-      and _stages.pop("drivers", "") == "${DRIVERS_IMAGE}" and len(_stages) >= 4
-      and set(_stages.values()) == {"basis"} and "/ctx/updates.sh" in _first,
+def _built_on(image):
+    """The stage that 'image' goes back to: a stage can also start from the finished image ('winefix')."""
+    while image != "basis" and image in _stages:
+        image = _stages[image]
+    return image
+
+
+klopt(_stages.pop("ctx", "") == "scratch" and _stages.get("basis", "") == "${BASE_IMAGE}"
+      and _stages.pop("drivers", "") == "${DRIVERS_IMAGE}" and len(_stages) >= 5
+      and {_built_on(v) for k, v in _stages.items() if k != "basis"} == {"basis"} and "/ctx/updates.sh" in _first,
       f"X021: Containerfile: Fedora's updates come first, and everything is built on that ({_stages})")
 
 

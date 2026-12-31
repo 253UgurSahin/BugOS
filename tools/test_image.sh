@@ -514,6 +514,10 @@ klopt 'v="$(rpm -q --qf "%{VERSION}" wine-mono)" && [ -d "/usr/share/wine/mono/w
 # wine-release) may it be another version. No dnf query here: the check also works without internet.
 klopt 'v="$(rpm -q --qf "%{VERSION}" wine-core)" && { [[ "$v" =~ ^[0-9]+\.0(\.[0-9]+)?$ ]] && grep -q "^stable $v-" /usr/share/bugos/wine-release || grep -q "^newest" /usr/share/bugos/wine-release; }' \
     "Windows programs: the stable Wine release ($(rpm -q --qf "%{VERSION}" wine-core 2>/dev/null)), not a development snapshot"
+# Wine before 12.0 gives dropped files to the program's main window instead of the part under the pointer (MobaXterm then
+# gets nothing). build_files/wine-drop-fix.sh rebuilds user32.dll; Wine 12.0 and later have it right by themselves.
+klopt 'for a in i386 x86_64; do grep -aq "Sending WM_DROPFILES: hwnd_drop" "/usr/lib64/wine-wow64/wine/$a-windows/user32.dll" || exit 1; done' \
+    "Windows programs: dragged files arrive in the part of the window where you drop them"
 # Games with Proton outside Steam (bugos-exe --game): umu-run from the pinned release, and vulkaninfo for the check
 # whether DXVK can run on a real graphics card.
 klopt 'umu-run --version 2>&1 | grep -q "umu-launcher version" && command -v vulkaninfo >/dev/null' \

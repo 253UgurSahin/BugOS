@@ -1618,6 +1618,9 @@ def files_part() -> None:  # noqa: PLR0915
     stage = re.search(r"^FROM (\S+) AS captures\n(.*?)(?=^FROM )", cf, re.S | re.M)
     body = stage.group(2) if stage else ""
     image = re.findall(r"^FROM (\S+)$", cf, re.M)[-1:]
+    named = {name: base for base, name in re.findall(r"^FROM (\S+) AS (\S+)$", cf, re.M)}
+    while stage is not None and image and image[0] != stage.group(1) and image[0] in named:
+        image = [named[image[0]]]   # the finished image is a named stage itself (for 'winefix')
     check(stage is not None and image == [stage.group(1)],
           f"Containerfile: the recorder is built on what BugOS itself is made from, so with the same ffmpeg ({image})")
     check(stage is not None and "sha256sum -c" in body and body.count("exit 1") >= 2 and "|| echo" not in body
