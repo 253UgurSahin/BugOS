@@ -123,7 +123,7 @@ RUN set -eu; \
       = "$(field GSR_VERSION)" ]; \
     install -Dm755 /gsr/build/gpu-screen-recorder /uit/gpu-screen-recorder
 
-FROM basis
+FROM basis AS bugos
 
 # bugos-shell (als het bouwen lukte; anders is /uit leeg en komt er niets bij).
 COPY --from=schil /uit/ /usr/bin/
@@ -142,6 +142,18 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
     BUGOS_VARIANT="${BUGOS_VARIANT}" BUGOS_VERSION="${BUGOS_VERSION}" /ctx/build.sh
+
+# Files dragged onto a Windows program arrive where they are dropped (build_files/wine-drop-fix.sh). It starts from the
+# finished image, so it builds for exactly the Wine that is installed; the compiler stays in this stage.
+FROM bugos AS winefix
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    /ctx/wine-drop-fix.sh
+
+FROM bugos
+COPY --from=winefix /uit/ /
 
 # Laatste controle: is het een geldig opstartbaar systeem?
 RUN bootc container lint
