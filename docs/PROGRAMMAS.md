@@ -77,6 +77,12 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   loader lock and waits for win32u's lock (imm32, Wine commit 80614331), while the main thread holds that lock and
   waits for the loader lock. Same image and Windows folder with Wine 11.0: MobaXterm opens. `tools/test_image.sh`
   checks the stable version.
+- **Dragging files into a Windows program** (2026-12-31): Wine before 12.0 sends dropped files to the program's main
+  window instead of the part under the pointer that accepts them, so a file list inside a window gets nothing (seen
+  with a test program under Wine 10.0 and 11.0, from BugOS Files; reported for MobaXterm). The build rebuilds only
+  Wine's `user32.dll` from the source of the installed Wine with the fix of 12.0 (`build_files/wine-drop-fix.sh`, the
+  `winefix` stage of the `Containerfile`). With Wine 12.0 or later the script does nothing and the stage can go.
+  `tools/test_image.sh` checks that the DLL has the fix.
 - **A program that hangs while starting**: `bugos-exe` runs Wine with only its error messages (`WINEDEBUG=-all,err+all`)
   and watches the first ten minutes for Wine's deadlock message (`loader_section" wait timed out`). One such message is
   no proof: Wine prints it after 5 s of waiting, which a healthy program with a slow DLL (DRM, licence code) also
