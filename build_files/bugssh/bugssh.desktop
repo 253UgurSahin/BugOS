@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=BugSSH
+GenericName=SSH and remote desktop (Beta)
+GenericName[nl]=SSH en extern bureaublad (Beta)
+Comment=Your servers in one place: SSH with files, FTP and Remote Desktop
+Comment[nl]=Je servers op één plek: SSH met bestanden, FTP en Extern bureaublad
+Exec=/usr/bin/bugssh
+Icon=bugssh
+Terminal=false
+Categories=Network;
+Keywords=ssh;sftp;ftp;rdp;terminal;server;
+StartupWMClass=bugssh

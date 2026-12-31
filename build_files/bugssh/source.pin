@@ -1,0 +1,3 @@
+# The BugSSH that comes with BugOS: a commit of 253UgurSahin/BugSSH. To update it, put the new commit and version here.
+BUGSSH_VERSION=0.2.0
+BUGSSH_COMMIT=f2af47fee2ce4dc592aa1363da108826ec03b460

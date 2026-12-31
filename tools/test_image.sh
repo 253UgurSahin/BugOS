@@ -113,6 +113,16 @@ rules="$(rpm -q --qf '[%{FILEDIGESTS}  %{FILENAMES}\n]' selinux-policy-targeted 
     sed -nE 's#^([0-9a-f]{64}  )/var/lib(/selinux/targeted/active/modules/100/)#\1/etc\2#p')"
 klopt '[ "$(wc -l <<<"$rules")" -gt 1000 ] && sha256sum -c --quiet <<<"$rules"' "SELinux: the rules of the package are the ones in use ($(wc -l <<<"$rules") files)"
 
+# BugSSH comes with BugOS when the build had a token for its private repository (build_files/bugssh/build.sh).
+# BUGOS_BUGSSH=true says that it had one, so BugSSH must be there.
+if [ "${BUGOS_BUGSSH:-}" = true ] || [ -e /usr/lib/bugssh ]; then
+    klopt '[ -x /usr/bin/bugssh ] && [ -s /usr/share/icons/hicolor/512x512/apps/bugssh.png ] && desktop-file-validate /usr/share/applications/bugssh.desktop' \
+        "BugSSH: program, icon and menu entry"
+    klopt '! ldd /usr/lib/bugssh/bugssh | grep -q "not found"' "BugSSH: every library it needs is in the image"
+else
+    echo "      BugSSH is not in this build (no token for its repository)"
+fi
+
 # 3. App-starters en hun pictogrammen
 for d in /usr/share/applications/bugos-*.desktop; do
     uit="$(desktop-file-validate "$d" 2>&1 | grep -v -i 'hint:' || true)"
