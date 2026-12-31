@@ -1,3 +1,6 @@
 # The BugSSH that comes with BugOS: a commit of 253UgurSahin/BugSSH. To update it, put the new commit and version here.
 BUGSSH_VERSION=0.2.0
 BUGSSH_COMMIT=f2af47fee2ce4dc592aa1363da108826ec03b460
+# The Node.js that builds it: the official download from nodejs.org, with its SHA-256 from SHASUMS256.txt there.
+NODE_VERSION=22.24.0
+NODE_SHA256=041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463

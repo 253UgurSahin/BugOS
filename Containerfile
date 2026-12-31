@@ -125,12 +125,11 @@ RUN set -eu; \
 
 # BugSSH (build_files/bugssh/), the SSH and remote desktop client that comes with BugOS, built from a pinned commit of
 # its own repository. That repository is private: the token comes in as a build secret and stays out of the image.
-# Without the secret the stage makes nothing. Node.js and npm come from the official Node.js image and stay in this stage.
+# Without the secret the stage makes nothing. Node.js and npm are downloaded and checked in this stage and stay there
+# (no image from elsewhere: the build only accepts signed ones, .github/containers/policy.json).
 FROM basis AS bugssh
-COPY --from=docker.io/library/node:22-bookworm /usr/local /node
 COPY build_files/bugssh /bugssh
 RUN --mount=type=secret,id=bugssh_token \
-    --mount=type=tmpfs,dst=/tmp \
     bash /bugssh/build.sh
 
 FROM basis AS bugos

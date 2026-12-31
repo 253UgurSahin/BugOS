@@ -20,11 +20,17 @@ fi
 # shellcheck source=build_files/bugssh/source.pin
 . "$here/source.pin"
 
-# Node.js as the Containerfile puts it there; git when the base image has none. A home of our own: /root is not there.
-[ ! -d /node/bin ] || export PATH="/node/bin:$PATH"
+# git when the base image has none. A home of our own: /root is not there.
 command -v git >/dev/null || dnf5 install -y --setopt=install_weak_deps=False git-core
 HOME="$(mktemp -d)"
 export HOME
+
+node_dir="$(mktemp -d)"
+curl -fsSL --retry 3 --retry-delay 5 -o "$node_dir/node.tar.gz" \
+    "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.gz"
+echo "$NODE_SHA256  $node_dir/node.tar.gz" | sha256sum -c -
+tar -xzf "$node_dir/node.tar.gz" -C "$node_dir" --strip-components=1
+export PATH="$node_dir/bin:$PATH"
 
 src="$(mktemp -d)"
 git init -q "$src"
