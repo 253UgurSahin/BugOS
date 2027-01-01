@@ -3183,6 +3183,7 @@ class Winkel(Venster):
         self._toon_zoek = ""       # de zoektekst bij de vorige toon()
         self.lijst.currentRowChanged.connect(lambda _: self.onderwerp_gekozen())
         self.lijst.itemClicked.connect(self.zijbalk_klik)   # ook hetzelfde onderwerp nog eens (C-10)
+        self.lijst.itemActivated.connect(self.zijbalk_klik)   # and with Enter
         # The window's own title bar (design step 10): the ≡ menu and "Winkel" in a 232 px left zone, the pill search
         # field truly centred (below), minimize, maximize and close, a hairline. The menu holds what has no button of
         # its own; 'Search all apps' moved here from the bottom of the sidebar.
