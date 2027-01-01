@@ -5,7 +5,8 @@ Settings > Updates and system > Troubleshoot > Save report, or `bugos-help --rep
 
 The archive (bugos-report-YYYYMMDD-HHMM.tar.zst, or .zip when you pick that) holds one text file per subject (FILES).
 Every file goes through redact() before it is packed: the user names and full names of everybody with an account here,
-the computer name, your home folder, MAC, IPv4, IPv6 and e-mail addresses, Wi-Fi network names and serial numbers.
+the computer name, your home folder, MAC, IPv4, IPv6 and e-mail addresses, Wi-Fi network names, serial numbers,
+passwords and tokens that a message spells out, and the query part of web addresses.
 README.txt lists what is inside and what was removed. A missing program or one that hangs writes "unavailable" into its
 file; the report still saves.
 
@@ -30,6 +31,7 @@ import subprocess
 import tarfile
 import time
 import zipfile
+from collections import deque
 from pathlib import Path
 
 from bugos_base import in_place_of, t
@@ -50,6 +52,7 @@ FILES = [
     ("boot.txt", "systemd-analyze time and blame (top 20), systemctl --failed"),
     ("sleep.txt", "Sleep state and the last ten sleeps (bugos-sleep-log)"),
     ("journal-system.txt", "System journal, warnings and errors, this boot and the previous boot"),
+    ("journal-bugos.txt", "BugOS's own messages at every level and script errors, this boot and the previous boot"),
     ("journal-user.txt", "Your session's journal, warnings and errors, this boot"),
     ("crashes.txt", "coredumpctl list, last 7 days (no core dumps)"),
     ("audio.txt", "wpctl status"),
@@ -58,7 +61,8 @@ FILES = [
     ("apps.txt", "Installed Flatpak apps and versions"),
 ]
 REMOVED = ("user names", "full names", "computer name", "home folder path", "MAC addresses", "IPv4 addresses",
-           "IPv6 addresses", "e-mail addresses", "Wi-Fi network names", "serial numbers")
+           "IPv6 addresses", "e-mail addresses", "Wi-Fi network names", "serial numbers", "passwords and tokens",
+           "the query part of web addresses")
 DMI = ("sys_vendor", "product_name", "product_version", "bios_version", "bios_date")
 DEPLOYMENT_KEYS = ("id", "osname", "version", "timestamp", "booted", "staged", "pinned", "unlocked", "checksum",
                    "base-checksum", "container-image-reference", "container-image-reference-digest")
@@ -161,8 +165,9 @@ _MACS = (r"(?<![\w:])(?:" + _BYTE + r"[:-]){5}" + _BYTE + r"(?![\w:])",
 _BEFORE_NAME = r"(\]:\s+(?=\S+ : )|\b(?:user(?:name)?|logname|ruser)(?:[=:]\s?| )['\"]?|\bfor |\buid=\d+\()"
 
 
-def redact(text: str, r: Redactor) -> str:
-    """Remove what identifies you or this computer (REMOVED) from one file's text."""
+def redact(text: str, r: Redactor, ipv4: bool = True) -> str:
+    """Remove what identifies you or this computer (REMOVED) from one file's text. ipv4=False: for a file that holds
+    version numbers of four parts ('1.0.0.85') and no addresses."""
     homes = {r.home} if r.home else set()
     if r.user:
         homes |= {f"/home/{r.user}", f"/var/home/{r.user}"}
@@ -172,14 +177,20 @@ def redact(text: str, r: Redactor) -> str:
     # The folders of everybody else, and the mount of a USB stick (run-media-jan-STICK.mount, a '-' in a name is \x2d).
     text = re.sub(r"(/home/|/run/media/)[\w.+-]*\w", r"\1<user>", text)
     text = re.sub(r"(\brun-media-)[\w.\\]+", r"\1<user>", text)
-    # An e-mail address, not a service (user@1000.service).
-    text = re.sub(r"[\w.+-]+@(?![\w.-]*\.(?:service|socket|target|slice|timer|mount)\b)[\w-]+(?:\.[\w-]+)+",
-                  "<email>", text)
+    # An e-mail address, not a service (user@1000.service) and not a screen mode (3440x1440@164.90): the last part of
+    # its domain starts with a letter.
+    text = re.sub(r"[\w.+-]+@(?![\w.-]*\.(?:service|socket|target|slice|timer|mount)\b)[\w-]+(?:\.[\w-]+)*"
+                  r"\.[^\W\d_][\w-]*", "<email>", text)
+    # A password or token that a message spells out, and what a web address carries after '?'.
+    text = re.sub(r"(?i)(?<![a-z-])((?:password|passwd|token|secret|api[_-]?key|authorization)\s*[=:]\s*"
+                  r"(?:(?:bearer|basic)\s+)?[\"']?)[^\s&\"',;<]+", r"\1<removed>", text)
+    text = re.sub(r"(https?://[^\s?#'\"]+)\?[^\s'\"]+", r"\1?<removed>", text)
     for mac in _MACS:
         text = re.sub(mac, "<mac>", text)
     text = re.sub(r"(?<![\w:.])[0-9A-Fa-f:]*:" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, _mapped, text)
     text = re.sub(r"(?<![\w:.])(?=[0-9A-Fa-f]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?![\w:])", _ipv6, text)
-    text = re.sub(r"(?<![\w.])" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, "<ipv4>", text)
+    if ipv4:
+        text = re.sub(r"(?<![\w.])" + _OCTET + r"(?:\." + _OCTET + r"){3}" + _IPV4_END, "<ipv4>", text)
     # Wi-Fi network names: wpa_supplicant ("SSID 'Home'", "ssid=\"Home\""), NetworkManager (connection names are the
     # network's name by default: "starting connection 'Home'", "set 'Home' (wlp4s0) as default"). A name may hold an
     # apostrophe ("Bob's iPhone"): the closing quote is the one that is not followed by a letter.
@@ -260,6 +271,36 @@ def system_journal() -> str:
     return "\n".join(section(" ".join(c), run(*c, timeout=30)) for c in system_journal_commands())
 
 
+# A program of BugOS, by what it was started with; a folder of your own with 'bugos' in its name is not one.
+_OWN_PROGRAM = re.compile(r"/usr/(?:bin|libexec)/bugos[-_]|/usr/(?:lib|share)/bugos/")
+BUGOS_LINES = 5000
+
+
+def bugos_journal() -> str:
+    """BugOS's own journal lines at every level, and script errors (Python, QML) of any program: what a fault in BugOS
+    leaves behind is mostly written below 'warning'. Without journal access this holds your own session only."""
+    lines: deque[str] = deque(maxlen=BUGOS_LINES)
+    for boot in ("-1", "0"):
+        out = run("journalctl", "--no-pager", "--all", "-o", "json", "-b", boot, "-n", "50000", timeout=60)
+        if out == UNAVAILABLE and boot == "0":
+            return UNAVAILABLE
+        for line in out.splitlines():
+            try:
+                e = json.loads(line)
+                message = e["MESSAGE"]
+                when = time.localtime(int(e["__REALTIME_TIMESTAMP"]) / 1e6)
+            except (ValueError, KeyError, TypeError):
+                continue
+            if not isinstance(message, str):
+                continue
+            name = str(e.get("SYSLOG_IDENTIFIER", ""))
+            unit = f"{e.get('_SYSTEMD_UNIT', '')} {e.get('_SYSTEMD_USER_UNIT', '')}"
+            if (name.startswith("bugos") or "bugos" in unit or _OWN_PROGRAM.search(str(e.get("_CMDLINE", "")))
+                    or "Traceback (most recent call last)" in message or ".qml:" in message):
+                lines.append(f"{time.strftime('%m-%d %H:%M:%S', when)} {name}[{e.get('_PID', '?')}]: {message}")
+    return "\n".join(lines) or "No messages."
+
+
 def rpm_ostree_status() -> str:
     out = run("rpm-ostree", "status", "--json")
     try:
@@ -316,6 +357,7 @@ def collect(include_apps: bool = True, checks: str | None = None, journal: str |
         "boot.txt": boot(),
         "sleep.txt": sleep(),
         "journal-system.txt": journal if journal is not None else system_journal(),
+        "journal-bugos.txt": bugos_journal(),
         "journal-user.txt": run("journalctl", "--user", "--no-pager", "-b", "-p", "warning", "-o", "short-monotonic",
                                 "-n", "1000", timeout=30),
         "crashes.txt": run("coredumpctl", "list", "--since=-7d", "--no-pager"),
@@ -402,7 +444,8 @@ def build(include_apps: bool = True, checks: str | None = None, journal: str | N
     """Every file of the archive, redacted, plus README.txt."""
     now = time.time() if now is None else now
     redactor = redactor or Redactor.for_this_computer()
-    files = {name: redact(text, redactor) for name, text in collect(include_apps, checks, journal).items()}
+    files = {name: redact(text, redactor, ipv4=name != "apps.txt")   # app versions look like IPv4 addresses
+             for name, text in collect(include_apps, checks, journal).items()}
     files["README.txt"] = readme(time.strftime("%Y-%m-%d %H:%M", time.localtime(now)))
     return files
 
