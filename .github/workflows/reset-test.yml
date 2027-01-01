@@ -190,8 +190,21 @@ jobs:
           check "no ordering cycle at start-up" bash -c '! grep -qi "ordering cycle" "$1"' _ "$LOGS/serial.log"
           echo "SELinux messages (permissive in this VM):"
           vm 'journalctl -b --no-pager | grep -i "avc:  denied" | head -30; true'
+          assistant() {
+            for _ in $(seq 60); do
+              vm --timeout 30 'pgrep -u plasma-setup >/dev/null' && return 0
+              sleep 10
+            done
+            return 1
+          }
+          check "the first-start assistant is on the screen, to make an account" assistant
           sleep 60
           picture after-reset
+          # The picture in the log too, small: readable without downloading the logs.
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          echo "-----BEGIN PICTURE after-reset-----"
+          convert "$LOGS/after-reset.png" -resize 640x -quality 50 jpg:- | base64 -w 120
+          echo "-----END PICTURE-----"
 
           echo "== 5. The next start is a normal one"
           vm 'touch /var/lib/after-the-reset'
