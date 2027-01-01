@@ -1458,7 +1458,7 @@ class Muziek(QWidget):
             m.zet_huidig(None if self.radio else pad)
         if self.radio is not None:
             st = self.radio
-            self._nu_teksten = (st.name, self.radio_title or t("Radio", "Radio") + (f" · {st.country}"
+            self._nu_teksten = (st.name, self.radio_title or t("Radio", "Radio") + (f" · {st.country_label}"
                                                                                      if st.country else ""))
             self._kort_nu()
             self.n_titel.setToolTip(platte_tip(st.name))
