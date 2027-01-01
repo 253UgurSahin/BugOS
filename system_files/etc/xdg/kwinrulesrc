@@ -4,8 +4,8 @@
 # (above, regel 3: bij het openen; je kunt het zelf nog verplaatsen). Zelf regels maken (KDE-instellingen > Vensterbeheer)
 # kan gewoon: dan gelden de jouwe.
 [General]
-count=1
-rules=bugos-wachtwoord
+count=2
+rules=bugos-wachtwoord,bugos-steam-game
 
 [bugos-wachtwoord]
 Description=BugOS: wachtwoord voor beheerderstaken
@@ -16,3 +16,14 @@ fsplevelrule=2
 above=true
 aboverule=3
 
+
+# A game that runs inside the Steam Flatpak can say that it is Steam (War Thunder: "aces com.valvesoftware.Steam"), and
+# the taskbar then put it under the Steam button. Forcing another desktop id gives it a button of its own, with the
+# window's own icon. Steam's own windows ("steam...") keep theirs. No backslashes: KConfig reads them as escapes.
+[bugos-steam-game]
+Description=BugOS: a Steam game gets its own button on the taskbar
+wmclass=^(?!steam).* com[.]valvesoftware[.]Steam$
+wmclasscomplete=true
+wmclassmatch=3
+desktopfile=bugos-steam-game
+desktopfilerule=2

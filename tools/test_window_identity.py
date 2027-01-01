@@ -184,6 +184,24 @@ check(all(suffix.search(s) for s in ('f"{pad.name} - {appnaam()}"', 'f"{naam} â€
       and not suffix.search('f"{titel} â€“ {o.app_naam}"'),
       "the check finds the old kinds of titles and leaves a title that names another app")
 
+# A game inside the Steam Flatpak that calls itself Steam gets its own taskbar button (etc/xdg/kwinrulesrc).
+rules = configparser.ConfigParser(interpolation=None)
+rules.optionxform = str
+rules.read(SYSTEM / "etc" / "xdg" / "kwinrulesrc", encoding="utf-8")
+listed = rules["General"]["rules"].split(",")
+check(listed == ["bugos-wachtwoord", "bugos-steam-game"] and rules["General"]["count"] == str(len(listed))
+      and all(rules.has_section(name) for name in listed), "window rules: both are listed, counted and defined")
+game = rules["bugos-steam-game"]
+pattern = re.compile(game["wmclass"])          # KWin matches it with "<resource name> <resource class>"
+check(game["wmclasscomplete"] == "true" and game["wmclassmatch"] == "3" and game["desktopfilerule"] == "2"
+      and game["desktopfile"] != "com.valvesoftware.Steam" and "\\" not in game["wmclass"],
+      "window rules: a forced desktop id that is not Steam's, matched on the whole window class")
+check(bool(pattern.search("aces com.valvesoftware.Steam"))
+      and not any(pattern.search(w) for w in ("steamwebhelper steam", "steam com.valvesoftware.Steam",
+                                              "steamwebhelper com.valvesoftware.Steam", "aces comXvalvesoftwareXSteam",
+                                              "dolphin org.kde.dolphin")),
+      "window rules: it takes a game that calls itself Steam, not Steam's own windows or other apps")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print("All good." if not failures else f"{failures} failure(s).")
 sys.exit(1 if failures else 0)
