@@ -251,7 +251,7 @@
     "en": "Updates",
     "nl": "Updates"
    },
-   "keywords": "update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten updates update upgrade version roll back rollback previous version task manager backup help start-up menu startup menu boot menu grub dual boot windows"
+   "keywords": "update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten updates update upgrade version roll back rollback previous version task manager backup help start-up menu startup menu boot menu grub dual boot windows herstel opnieuw instellen herinstalleren schone installatie alles wissen fabrieksinstellingen recovery reset this pc reinstall clean install factory reset remove everything"
   },
   "updatedetails": {
    "title": {
@@ -4677,6 +4677,32 @@
    "section": {
     "en": "Tools",
     "nl": "Hulpmiddelen"
+   }
+  },
+  {
+   "page": "updates",
+   "anchor": "section-recovery",
+   "kind": "section",
+   "title": {
+    "en": "Recovery",
+    "nl": "Herstel"
+   }
+  },
+  {
+   "page": "updates",
+   "anchor": "reset-this-pc",
+   "kind": "row",
+   "title": {
+    "en": "Reset this PC",
+    "nl": "Deze pc opnieuw instellen"
+   },
+   "description": {
+    "en": "Remove everything and start with a clean BugOS.",
+    "nl": "Alles wissen en met een schone BugOS beginnen."
+   },
+   "section": {
+    "en": "Recovery",
+    "nl": "Herstel"
    }
   },
   {

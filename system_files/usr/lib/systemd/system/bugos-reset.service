@@ -1,0 +1,18 @@
+# Reset this PC (Settings > Updates > Recovery; /usr/lib/bugos/python/bugos_reset.py). Runs early in the start after the
+# reset was asked, before anything writes to /var, and restarts when done. Enabled by a link in /usr (build.sh), not in
+# /etc: the reset puts /etc back, and after a power cut halfway it has to start again.
+[Unit]
+Description=BugOS: reset this PC
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target systemd-journal-flush.service systemd-tmpfiles-setup.service systemd-random-seed.service systemd-update-utmp.service
+Conflicts=shutdown.target
+ConditionPathExists=/var/lib/bugos-reset/pending
+ConditionKernelCommandLine=!rd.live.image
+SuccessAction=reboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/bugos-reset run
+TimeoutStartSec=infinity
+LimitNOFILE=65536

@@ -1,0 +1,112 @@
+#!/usr/bin/python3
+"""Reset this PC, as root (bugos_reset explains what it removes and keeps).
+
+  bugos-reset schedule   from Settings > Updates > Recovery, through pkexec (polkit org.bugos.reset): ask for a reset
+                         and restart. Exit 3: packages added with rpm-ostree could not be removed. Exit 4: the restart
+                         did not start (nothing is asked any more). Exit 5: this system cannot be reset.
+  bugos-reset run        bugos-reset.service only, early at start-up.
+
+Every step is one line in the journal (journalctl -t bugos-reset) and, after the reset, in /var/log/bugos-reset.log.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+# The shared module, next to this file in the repository (tests) and in the image (/usr/lib/bugos/python).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib" / "bugos" / "python"))
+import bugos_reset  # noqa: E402
+
+# What rpm-ostree calls a change someone made to the system image.
+LAYERED = ("requested-packages", "requested-local-packages", "requested-local-fileoverride-packages",
+           "requested-base-removals", "requested-base-local-replacements", "requested-base-remote-replacements",
+           "requested-modules", "regenerate-initramfs", "initramfs-etc")
+
+
+def log(line: str, warning: bool = False) -> None:
+    try:
+        import syslog
+        syslog.openlog("bugos-reset", 0, syslog.LOG_DAEMON)
+        syslog.syslog(syslog.LOG_WARNING if warning else syslog.LOG_INFO, line)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run(*cmd: str, timeout: int = 900) -> tuple[int, str]:
+    try:
+        r = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, errors="replace",
+                           env={**os.environ, "LC_ALL": "C.UTF-8"}, stdin=subprocess.DEVNULL)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, str(e)
+
+
+def layered() -> bool:
+    code, out = run("rpm-ostree", "status", "--json", timeout=120)
+    if code != 0:
+        log(f"schedule: rpm-ostree status: exit {code}, added packages unknown", warning=True)
+        return False
+    try:
+        # The first is what the next start uses (a staged update, else the running one).
+        first = json.loads(out[out.index("{"):])["deployments"][0]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return False
+    return any(first.get(key) for key in LAYERED)
+
+
+def schedule() -> int:
+    why = bugos_reset.cannot_reset()
+    if why:
+        log(f"schedule: refused: {why}", warning=True)
+        return 5
+    if layered():
+        code, out = run("rpm-ostree", "reset", "--overlays", "--overrides", "--initramfs")
+        log(f"schedule: rpm-ostree reset: exit {code} {' '.join(out.split())[-600:]}", warning=code != 0)
+        if code != 0:
+            return 3
+    bugos_reset.write_request()
+    log(f"schedule: reset asked by user {os.environ.get('PKEXEC_UID', 'root')}, restarting")
+    code, out = run("systemctl", "reboot", timeout=120)
+    if code != 0:
+        bugos_reset.cancel_request()
+        log(f"schedule: systemctl reboot: exit {code} {out.strip()}", warning=True)
+        return 4
+    return 0
+
+
+def say(line: str) -> None:
+    print(line, flush=True)
+    log(line)
+
+
+def on_screen() -> None:
+    """A message on the start-up screen; the reset can take a few minutes."""
+    try:
+        dutch = Path("/etc/locale.conf").read_text(errors="replace").find("LANG=nl") >= 0
+    except OSError:
+        dutch = False
+    text = ("BugOS wordt opnieuw ingesteld. Zet de computer niet uit." if dutch else
+            "Resetting BugOS. Do not turn off your computer.")
+    run("plymouth", "display-message", f"--text={text}", timeout=10)
+
+
+def reset() -> int:
+    on_screen()
+    code = bugos_reset.perform(say=say)
+    if code == 0:
+        run("restorecon", "-RF", "/etc", "/var", timeout=3600)
+        os.sync()
+    return code
+
+
+def main(argv: list[str]) -> int:
+    if argv not in (["schedule"], ["run"]):
+        print("usage: bugos-reset schedule|run", file=sys.stderr)
+        return 2
+    return schedule() if argv == ["schedule"] else reset()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

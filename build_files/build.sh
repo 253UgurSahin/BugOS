@@ -549,6 +549,10 @@ systemctl enable bugos-first-boot.service
 systemctl enable bugos-first-boot.timer
 # Geen gebruiker na het installeren? Dan alsnog KDE's assistent om er een te maken.
 systemctl enable bugos-user-check.service
+# Reset this PC (Settings > Updates > Recovery). The link is in /usr, not in /etc as 'enable' makes it: the reset puts
+# /etc back, and after a power cut halfway it has to start again. It does nothing unless a reset was asked.
+install -d /usr/lib/systemd/system/sysinit.target.wants
+ln -sf ../bugos-reset.service /usr/lib/systemd/system/sysinit.target.wants/bugos-reset.service
 # De systeemdelen (wortel, /boot, EFI) niet als volle, rode schijven in KDE-bestandsvensters (B-06).
 systemctl enable bugos-hide-system-drives.service
 # Engels als standaard, maar internationaal (dag/maand, 24 uur, A4) als de computer niet in de VS staat.
