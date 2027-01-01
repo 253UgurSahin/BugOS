@@ -328,7 +328,9 @@ _eigen12 = _bk12 / f"{_ik}@{bb.computernaam()}"
 _papa12 = _bk12 / "papa@oude-laptop"
 for _b in (_eigen12, _papa12):
     (_b / "Documents" / "sub").mkdir(parents=True)
-    (_b / bb.LIJSTJE).write_text(json.dumps({"DOCUMENTS": "Documents"}))
+    # With this computer's id in the list, our own folder is ours whatever the date is: 16 November of this year lies
+    # in the future for most of the year, and a folder written after your last backup otherwise counts as another's.
+    (_b / bb.LIJSTJE).write_text(json.dumps({"DOCUMENTS": "Documents", "computer": bb.computer_id()}))
     os.utime(_b / bb.LIJSTJE, (_stip, _stip))
 _n_eigen, _n_papa = bb.mooie_naam(_eigen12), bb.mooie_naam(_papa12)
 _vraag12 = bb.terug_vraag(_eigen12)
