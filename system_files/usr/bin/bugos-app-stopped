@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -72,6 +73,9 @@ def reopen_command(req: dict) -> list[str] | None:
     if not (path.endswith(".desktop") and os.path.isfile(path)):
         return None
     launch = ["gio", "launch", path]
+    uri = str(req.get("uri") or "")
+    if re.fullmatch(r"steam://rungameid/\d+", uri):   # a Steam game: Steam starts that game, not only itself
+        launch.append(uri)
     if shutil.which("systemd-run"):
         desktop_id = str(req.get("id") or os.path.basename(path)[:-len(".desktop")])
         return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice",

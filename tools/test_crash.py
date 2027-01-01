@@ -157,6 +157,35 @@ klopt(not bc.kde_wanted(), "KDE's DrKonqi only if you ask for it")
 klopt(bc.kde_wanted(), "~/.config/bugos/drkonqi: always KDE's DrKonqi")
 (HOME / ".config/bugos/drkonqi").unlink()
 
+# ---------------------------------------------------------------------------------------------- Steam games
+desktop("com.valvesoftware.Steam", "Name=Steam\nExec=/usr/bin/flatpak run com.valvesoftware.Steam @@u %U @@\n"
+                                   "Icon=com.valvesoftware.Steam\n")
+LIB = TMP / "SteamLibrary" / "steamapps"
+(LIB / "common").mkdir(parents=True)
+(LIB / "appmanifest_8930.acf").write_text('"AppState"\n{\n\t"appid"\t\t"8930"\n\t"name"\t\t"Sid Meier\'s '
+                                          'Civilization V"\n\t"installdir"\t\t"Civ V"\n}\n', encoding="utf-8")
+
+
+def game_entry(exe: str, **kw) -> bytes:
+    scope = "app-flatpak-com.valvesoftware.Steam-1234.scope"
+    return entry(COREDUMP_EXE=exe, COREDUMP_COMM=os.path.basename(exe)[:15], COREDUMP_CMDLINE=exe,
+                 COREDUMP_USER_UNIT=scope, COREDUMP_CGROUP=f"/user.slice/app.slice/{scope}", **kw)
+
+
+game = bc.parse_entry(game_entry(f"{LIB}/common/Civ V/Civ5XP"))
+d = bc.decide(game, uid, {}, now=1.0, sys_fs=str(SYS))
+request = bc.window_request(game, d.app) if d.app else {}
+klopt(d.show and d.app.name == "Sid Meier's Civilization V" and request.get("uri") == "steam://rungameid/8930"
+      and request.get("desktop", "").endswith("com.valvesoftware.Steam.desktop"),
+      "a Steam game that crashes is named, not Steam; Reopen starts the game")
+d = bc.decide(bc.parse_entry(game_entry(f"{LIB}/common/Unknown Game/bin/game")), uid, {}, now=1.0, sys_fs=str(SYS))
+klopt(d.show and d.app.name == "Unknown Game" and not d.app.path and not d.app.uri,
+      "without an appmanifest: the folder's name and no Reopen")
+d = bc.decide(bc.parse_entry(game_entry(f"{LIB}/common/Civ V/CrashReporter")), uid, {}, now=1.0, sys_fs=str(SYS))
+klopt(not d.show, "a game's own crash reporter that crashes says nothing")
+klopt(bc.steam_game(bc.parse_entry(game_entry(f"{LIB}/common/Proton 9.0/files/bin/wine64"))) is None,
+      "Steam's own tools are not games")
+
 # ---------------------------------------------------------------------------------------------------- the launcher
 FAKE = TMP / "fake"
 FAKE.mkdir()
@@ -249,6 +278,9 @@ cmd = started[0] if started else []
 klopt(cmd[-3:] == ["gio", "launch", kate_desktop] and not w.isVisible()
       and (cmd[:3] == ["systemd-run", "--user", "--scope"] or len(cmd) == 3),
       f"window: Reopen starts the app again (in its own scope, so it outlives the crash service) and closes ({cmd})")
+klopt(g["reopen_command"](request)[-1] == "steam://rungameid/8930"
+      and g["reopen_command"]({**request, "uri": "file:///etc/passwd"})[-1] == request["desktop"],
+      "window: Reopen gives Steam the game to start, and nothing else that a request names")
 unit = g["unit_name"]("bugos-fotos")
 klopt(bc.desktop_id_from_unit(unit) == "bugos-fotos" and unit.endswith(".scope")
       and bc.desktop_id_from_unit(g["unit_name"]("we\u00efrd \u2603 app")) == "we\u00efrd \u2603 app",
