@@ -123,7 +123,19 @@ RUN set -eu; \
       = "$(field GSR_VERSION)" ]; \
     install -Dm755 /gsr/build/gpu-screen-recorder /uit/gpu-screen-recorder
 
+# BugSSH (build_files/bugssh/), the SSH and remote desktop client that comes with BugOS, built from a pinned commit of
+# its own repository. That repository is private: the token comes in as a build secret and stays out of the image.
+# Without the secret the stage makes nothing. Node.js and npm are downloaded and checked in this stage and stay there
+# (no image from elsewhere: the build only accepts signed ones, .github/containers/policy.json).
+FROM basis AS bugssh
+COPY build_files/bugssh /bugssh
+RUN --mount=type=secret,id=bugssh_token \
+    bash /bugssh/build.sh
+
 FROM basis AS bugos
+
+# BugSSH (see the 'bugssh' stage above): /usr/lib/bugssh and its menu entry, or nothing.
+COPY --from=bugssh /uit/ /
 
 # bugos-shell (als het bouwen lukte; anders is /uit leeg en komt er niets bij).
 COPY --from=schil /uit/ /usr/bin/

@@ -55,6 +55,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           shellcheck -x build_files/updates.sh build_files/wine-drop-fix.sh build_files/build.sh \
+            build_files/bugssh/build.sh \
             system_files/usr/share/bugos/lib.sh tools/screenshots/*.sh \
             $(grep -l '^#!/usr/bin/bash' system_files/usr/bin/bugos-*)
       - name: Python nakijken
@@ -593,8 +594,18 @@ jobs:
         # updates' in Settings names the new version with it.
         # revision: the commit this BugOS was built from; the next build lists the changes since it.
         # org.bugos.changes: the short list of what is new (step above).
+        # BUGSSH_TOKEN: a token that may read the private repository of BugSSH (build_files/bugssh/build.sh).
+        env:
+          BUGSSH_TOKEN: ${{ secrets.BUGSSH_TOKEN }}
         run: |
-          sudo podman build \
+          bugssh=()
+          if [ -n "$BUGSSH_TOKEN" ]; then
+            (umask 077 && printf %s "$BUGSSH_TOKEN" >"$RUNNER_TEMP/bugssh-token")
+            bugssh=(--secret "id=bugssh_token,src=$RUNNER_TEMP/bugssh-token")
+          else
+            echo "::warning::No secret BUGSSH_TOKEN: this BugOS is built without BugSSH"
+          fi
+          sudo podman build "${bugssh[@]}" \
             --annotation org.opencontainers.image.created="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --build-arg BASE_IMAGE=${{ matrix.base }} \
             --build-arg DRIVERS_IMAGE=${{ matrix.drivers }} \
@@ -611,7 +622,7 @@ jobs:
             -t localhost/${{ matrix.image }}:build .
 
       - name: Testen in het gebouwde beeld (naam, pictogrammen, diensten, stijl; elk programma laadt)
-        run: sudo podman run --rm -v "$PWD:/repo:ro" --entrypoint /usr/bin/bash localhost/${{ matrix.image }}:build /repo/tools/test_image.sh
+        run: sudo podman run --rm -e BUGOS_BUGSSH=${{ secrets.BUGSSH_TOKEN != '' }} -v "$PWD:/repo:ro" --entrypoint /usr/bin/bash localhost/${{ matrix.image }}:build /repo/tools/test_image.sh
 
       # Not 'latest' yet: computers update to that one, and refuse it without a signature (B171). See 'Ondertekenen'.
       # An upload that stands still is stopped and tried again (tools/retry.sh).
