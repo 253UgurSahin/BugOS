@@ -1175,7 +1175,8 @@ class Fotos(QWidget):
         if self.beeld.pix is None:
             self.k_zoom.setText("")
             return
-        self.k_zoom.setText(f"{round(self.beeld.zoom() * 100)} %")
+        percent = round(self.beeld.zoom() * 100)
+        self.k_zoom.setText(t(f"{percent} %", f"{percent}%"))
         self._zweef_plaats()
 
     # --------------------------------------------------------------------------------------------- de map
