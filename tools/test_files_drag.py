@@ -25,7 +25,7 @@ os.environ["XDG_CONFIG_HOME"] = str(TMP / ".config")
 os.environ["LC_ALL"] = "C.UTF-8"
 
 from PySide6.QtCore import QDir, QItemSelectionModel, Qt  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtGui import QColor, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileSystemModel, QListView, QTreeView  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
@@ -118,6 +118,22 @@ check(drag.badge_text(41) == "41" and drag.badge_text(250) == "99+", "the badge 
 pm_hidpi, _ = drag.drag_pixmap(rows, 2.0)
 check(pm_hidpi.width() == pm_many.width() * 2 and pm_hidpi.devicePixelRatio() == 2,
       "sharp on a scaled screen (drawn at the screen's pixel ratio)")
+
+# A photo is dragged as its own picture, as the view shows it; a file without a thumbnail as paper.
+class OnePreview:
+    def pixmap(self, path: str):
+        green = QPixmap(64, 64)
+        green.fill(QColor("#00ff00"))
+        return green
+
+
+def greens(picture) -> int:
+    image = picture.toImage()
+    return sum(image.pixelColor(x, y) == QColor("#00ff00") for x in range(image.width()) for y in range(image.height()))
+
+
+check(greens(drag.drag_pixmap(rows[:1], 1.0, OnePreview())[0]) > 1000 and greens(pm_one) == 0,
+      "a file with a thumbnail is dragged as that picture")
 
 # The dragged data is still every selected file.
 data = model.mimeData(rows)

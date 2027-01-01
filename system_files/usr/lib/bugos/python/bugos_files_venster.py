@@ -517,6 +517,8 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
             self.leeg_kop.setText(kop)
             self.leeg_sub.setText(sub)
             self.leeg_sub.setVisible(bool(sub))
+            self.leeg.setAccessibleName(kop)   # the page takes the focus: a screen reader says what is there
+            self.leeg.setAccessibleDescription(sub)
             self.stapel.setCurrentWidget(self.leeg)
         else:
             self.stapel.setCurrentWidget(self.weergave())
