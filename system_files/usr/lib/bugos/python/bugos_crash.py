@@ -31,6 +31,10 @@ QUIET_EXES = {"plasmashell", "kwin_wayland", "kwin_x11", "kded6", "kded5", "ksms
               "xdg-desktop-portal", "xdg-desktop-portal-kde", "pipewire", "wireplumber", "Xwayland", "drkonqi",
               "bugos-app-stopped", "bugos-crash-launcher"}
 REPEAT_SECONDS = 60          # the same app again within this time: no second window (a crash loop)
+# Touched by udev (62-bugos-gpu-reset.rules) each time the kernel says that it reset a graphics card.
+GPU_RESET_STAMP = "/run/bugos-gpu-reset"
+GPU_RESET_BEFORE = 15        # a program can crash while the reset is still going on
+GPU_RESET_AFTER = 60         # or some seconds later, when it first notices
 
 
 @dataclass
@@ -353,12 +357,30 @@ def save_seen(path: Path, seen: dict[str, float], now: float | None = None) -> N
         pass
 
 
+def gpu_was_reset(when: float) -> bool:
+    """Was the graphics card reset around this moment? Then that is what closed the program."""
+    try:
+        reset = os.stat(os.environ.get("BUGOS_GPU_RESET_STAMP") or GPU_RESET_STAMP).st_mtime
+    except OSError:
+        return False
+    return -GPU_RESET_BEFORE <= when - reset <= GPU_RESET_AFTER
+
+
+def gpu_tuned() -> bool:
+    """Custom clocks, voltage or power on a graphics card (a fan curve alone does not hang a card)."""
+    import bugos_gpu
+    return any(not key.startswith(("fan", "zero")) for values in bugos_gpu.tuned().values() for key in values)
+
+
 def window_request(c: Crash, app: App) -> dict:
     """What the window needs (one line of JSON on its command line)."""
     request = {"name": app.name, "icon": app.icon, "desktop": app.path, "id": app.desktop_id, "exe": c.exe,
                "signal": c.signal, "pid": c.pid, "time": c.timestamp or time.time()}
     if app.uri:
         request["uri"] = app.uri
+    if gpu_was_reset(request["time"]):
+        request["gpu_reset"] = True
+        request["gpu_tuned"] = gpu_tuned()
     return request
 
 

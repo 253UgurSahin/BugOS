@@ -29,7 +29,8 @@ os.environ.pop("LC_ALL", None)
 os.environ.pop("BUGOS_CRASH", None)
 os.environ.update(HOME=str(HOME), XDG_CONFIG_HOME=str(HOME / ".config"), XDG_DATA_HOME=str(HOME / ".local/share"),
                   XDG_DATA_DIRS=str(DATA), XDG_RUNTIME_DIR=str(TMP), LANG="nl_NL.UTF-8", LANGUAGE="nl",
-                  BUGOS_PYTHON=str(PY), BUGOS_THEMA="licht", BUGOS_MEERDERE="1")
+                  BUGOS_PYTHON=str(PY), BUGOS_THEMA="licht", BUGOS_MEERDERE="1",
+                  BUGOS_GPU_RESET_STAMP=str(TMP / "gpu-reset"), BUGOS_GPU_STATE=str(TMP / "gpu"))
 sys.path.insert(0, str(PY))
 
 import bugos_crash as bc  # noqa: E402
@@ -186,6 +187,33 @@ klopt(not d.show, "a game's own crash reporter that crashes says nothing")
 klopt(bc.steam_game(bc.parse_entry(game_entry(f"{LIB}/common/Proton 9.0/files/bin/wine64"))) is None,
       "Steam's own tools are not games")
 
+# ---------------------------------------------------------------------------------------- a graphics card reset
+kate = bc.parse_entry(entry())                       # crashed at 1765000000
+kate_app = bc.find_desktop("org.kde.kate")
+stamp = TMP / "gpu-reset"
+
+
+def reset_at(offset: float) -> dict:
+    stamp.touch()
+    os.utime(stamp, (kate.timestamp + offset, kate.timestamp + offset))
+    return bc.window_request(kate, kate_app)
+
+
+klopt("gpu_reset" not in bc.window_request(kate, kate_app), "no reset: the window says nothing about the graphics card")
+klopt([bool(reset_at(o).get("gpu_reset")) for o in (0, -40, 10, -600, 300)] == [True, True, True, False, False],
+      "a crash around a graphics card reset says so; one long before or after it does not")
+klopt(reset_at(0).get("gpu_tuned") is False, "default graphics settings: not mentioned")
+(TMP / "gpu").mkdir()
+(TMP / "gpu" / "state.json").write_text(json.dumps({"cards": {"0c:00.0": {"zero_rpm": True}}}))
+klopt(reset_at(0).get("gpu_tuned") is False, "a fan setting alone: not mentioned")
+(TMP / "gpu" / "state.json").write_text(json.dumps({"cards": {"0c:00.0": {"voltage_offset": -100}}}))
+gpu_request = reset_at(0)
+klopt(gpu_request.get("gpu_tuned") is True, "custom voltage: the window names the custom settings")
+stamp.unlink()
+rule = (ROOT / "system_files/usr/lib/udev/rules.d/62-bugos-gpu-reset.rules").read_text()
+klopt('SUBSYSTEM=="drm"' in rule and 'ENV{WEDGED}=="?*"' in rule and bc.GPU_RESET_STAMP in rule,
+      "image: udev notes the time of a graphics card reset where the crash window looks for it")
+
 # ---------------------------------------------------------------------------------------------------- the launcher
 FAKE = TMP / "fake"
 FAKE.mkdir()
@@ -285,6 +313,20 @@ unit = g["unit_name"]("bugos-fotos")
 klopt(bc.desktop_id_from_unit(unit) == "bugos-fotos" and unit.endswith(".scope")
       and bc.desktop_id_from_unit(g["unit_name"]("we\u00efrd \u2603 app")) == "we\u00efrd \u2603 app",
       f"window: the scope name of a reopened app reads back as its desktop id ({unit})")
+w3 = g["Stopped"]({**gpu_request, "desktop": kate_desktop})
+started.clear()
+w3.show()
+app.processEvents()
+klopt(all(x.height() >= x.heightForWidth(x.width()) for x in (w3.text, w3.gpu_note)),
+      f"window after a graphics card reset: no line is cut off ({w3.text.height()}, {w3.gpu_note.height()})")
+w3.gpu_button.click()
+klopt("videokaart" in w3.text.text() and "eigen instellingen" in w3.gpu_note.text() and w3.isVisible()
+      and w3.reopen_button.isDefault() and started[-1][-2:] == ["bugos-settings", "graphics-card"],
+      "window after a graphics card reset: says so, names the custom settings and opens them")
+w3.close()
+w4 = g["Stopped"]({"name": "Kate", "desktop": kate_desktop, "gpu_reset": True})
+klopt("videokaart" in w4.text.text() and w4.gpu_button is None and w.gpu_button is None and "videokaart" not in
+      w.text.text(), "window: no button with default settings; an ordinary crash has neither")
 w2 = g["Stopped"]({"name": "Ghost", "desktop": "/nope.desktop"})
 klopt(w2.reopen_button.isHidden() and w2.close_button.isDefault(),
       "window: no .desktop file: no Reopen, Close is the default")
