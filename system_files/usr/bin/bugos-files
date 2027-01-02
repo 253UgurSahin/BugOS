@@ -9,7 +9,7 @@ Jip-en-Janneke:
   - Weggooien gaat altijd eerst naar de prullenbak. Daar zet je het terug.
   - Meer knoppen nodig? Rechtermuisknop.
   - Storage (bottom of the sidebar, was 'This computer'): your drives, how much space is free and what takes up the
-    most. The drives themselves are in the sidebar, each with its size.
+    most. The drives themselves are in the sidebar, each with its free space.
   - Three views: tiles, a list (name, date modified, type, size, like Windows) and columns.
   - 'Toon in map' in Firefox, Chrome en andere apps opent ook Bestanden (niet de bestandsbeheerder van KDE): de
     map, met het bestand al gekozen. Zie bugos_files_dbus.py.

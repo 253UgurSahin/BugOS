@@ -220,8 +220,8 @@ pixels for older programs. Settings > Easier to see > Bigger pointer keeps worki
   always and elsewhere from 12 files on. Downloads has the newest on top, "Today" and "Yesterday" as the date, and folders among
   the files; how you sort a folder is remembered for that folder. The search field knows types too ("zip", "photo").
 - **Files: calm** (January 2027, Beta): one line over the files and nothing at the bottom. The name of the folder big (`titel`),
-  how many items next to it, the buttons at the right. The free space stands there only on a drive; the icon size is under
-  View > Icon size (and Ctrl + mouse wheel). A tile has the name at 14 px; the type in words stands under it only for a
+  how many items next to it, the buttons at the right. The free space stands in the sidebar, at the right of each drive
+  (its size while it is not open); the icon size is under "..." > View > Icon size (and Ctrl + mouse wheel). A tile has the name at 14 px; the type in words stands under it only for a
   document with its first page as its picture.
 - **Files: tabs** (Beta): a row of pills above the folder's name, only from the second tab on, each with its own place, Back,
   search and choice. Ctrl+T, a middle click or "..." > New tab open one; the + stands after the tabs. The open tab is on

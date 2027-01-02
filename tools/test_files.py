@@ -1576,8 +1576,8 @@ _z = {venster.zijbalk.item(i).data(Qt.ItemDataRole.UserRole): venster.zijbalk.it
       for i in range(venster.zijbalk.count())}
 _stick_item = _z.get("schijf:/dev/sdx1")
 klopt("systeem" in _z and _z["systeem"].text() == "Systeemschijf" and bool(_z["systeem"].data(EXTRA_ROL))
-      and _stick_item is not None and _stick_item.data(EXTRA_ROL) == "16 GB" and "computer" not in _z,
-      f"zijbalk: Systeemschijf and the stick, each with its size ({_stick_item.data(EXTRA_ROL) if _stick_item else None}); "
+      and _stick_item is not None and _stick_item.data(EXTRA_ROL) == "12 GB vrij" and "computer" not in _z,
+      f"zijbalk: Systeemschijf and the stick, each with its free space ({_stick_item.data(EXTRA_ROL) if _stick_item else None}); "
       "no 'Deze computer' among the drives")
 klopt([venster.bak_lijst.item(i).text() for i in range(venster.bak_lijst.count())] == ["Opslag", "Prullenbak"],
       "zijbalk: Opslag and Prullenbak at the bottom")
@@ -4029,6 +4029,12 @@ def _crumbs() -> list[str]:
     return uit
 
 
+def _free_in_sidebar() -> str:
+    """The words at the right of System drive in the sidebar."""
+    items = (venster.zijbalk.item(i) for i in range(venster.zijbalk.count()))
+    return next((it.data(EXTRA_ROL) or "" for it in items if it.data(Qt.ItemDataRole.UserRole) == "systeem"), "")
+
+
 def _beta_visible() -> bool:
     ws = [venster.pad_lay.itemAt(i).widget() for i in range(venster.pad_lay.count())]
     return any(isinstance(w, _QLdrv) and w.objectName() == "beta" and w.isVisible() for w in ws)
@@ -4038,10 +4044,10 @@ klopt(venster.in_drive and venster.lijst.model() is venster.drive_model
       and _drive_rows() == [("Gebruikers", str(_DRV_USERS)), ("Programma's", "::programs"), ("Systeem", "/")],
       f"System drive: Users, Programs and System, each the real folder (Programs: its own level) ({_drive_rows()})")
 klopt(venster.stapel.currentWidget() is venster.lijst and venster.weergave() is venster.lijst
-      and venster.status.text().startswith("3 ") and venster.vrij.text().endswith("vrij")
+      and venster.status.text().startswith("3 ") and _free_in_sidebar().endswith("vrij")
       and venster.zoek.isHidden() and not venster.weergave_keuze.isVisible(),
-      f"System drive: three tiles, the free space, no search or view buttons ({venster.status.text()!r}, "
-      f"{venster.vrij.text()!r})")
+      f"System drive: three tiles, the free space in the sidebar, no search or view buttons ({venster.status.text()!r}, "
+      f"{_free_in_sidebar()!r})")
 klopt(_crumbs() == ["Systeemschijf"] and venster.plek_naam() == "Systeemschijf"
       and venster.windowTitle() == "Systeemschijf" and _beta_visible(),
       f"System drive: the path and the window title say System drive, with Beta after the path ({_crumbs()})")
@@ -4982,7 +4988,7 @@ _until479(lambda: not _mute630.silent_for(_nas630), 2000)
 time.sleep(0.4)
 _mute630._heard.clear()   # (it said nothing for a while)
 _slow_open630 = _doing630(lambda: venster.ga_naar(_nas630 / "music"), lambda: len(_rows630()) == 2, 8000)[1]
-_slowly630 = (venster.huidig == _nas630 / "music", sorted(_rows630()), _says479()["page"], venster.vrij.text() != "")
+_slowly630 = (venster.huidig == _nas630 / "music", sorted(_rows630()), _says479()["page"], venster.status.text() != "")
 _drive630.lag = 0.0
 # A copy of a file with empty parts asks Qt what kind of drive this is, and Qt would let the window wait too.
 with open(_nas630 / "disk.img", "wb") as _file:

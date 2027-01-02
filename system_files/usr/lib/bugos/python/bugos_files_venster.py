@@ -19,11 +19,11 @@ from bugos_files_bar import Commands
 from bugos_files_groups import GroupedTiles
 from bugos_files_preview import Previews
 from bugos_files_navigeren import TitleCrumb
-from bugos_drives import Schijf, mooie_maat, schijven
+from bugos_drives import Schijf, schijven
 from bugos_file_kinds import kind_of
 from bugos_files_find import Finding
 from bugos_files_find import style as find_style
-from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
+from bugos_files_plekken import PAD_ROL, bijzondere_mappen, thuis, zit_in
 from bugos_files_drive import DRIVE, beta_chip, drive_icons, is_drive_level
 from bugos_files_links import nowhere_text, why_nowhere
 from bugos_files_rows import waiting_text
@@ -122,11 +122,10 @@ class Kop(QWidget):
         self.title.setObjectName("kop_titel")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.status = label("", "klein", wrap=False)
-        self.vrij = label("", "klein", wrap=False)
         self.beta = beta_chip()    # (the header, tabs, groups by date and the preview pane are new)
         self.beta.setToolTip(t("Nieuw in Bestanden: de balk bovenaan, tabbladen, groepen op datum en het voorbeeldvenster",
                                "New in Files: the top bar, tabs, groups by date and the preview pane"))
-        for w in (self.title, self.status, self.vrij, self.beta):
+        for w in (self.title, self.status, self.beta):
             lay.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
         lay.addWidget(commands, 1)
         lay.addStretch(0)   # (Storage has no buttons: the words stay at the left)
@@ -143,10 +142,6 @@ class Kop(QWidget):
         self.title.setText(short)
         self.title.setToolTip(platte_tip(self._name) if short != self._name else "")
         self.title.setAccessibleName(self._name)
-
-    def free(self, words: str, shown: bool = False) -> None:
-        self.vrij.setText(words)
-        self.vrij.setVisible(bool(words) and shown)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -309,7 +304,7 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         around.addWidget(self.tabs_setup())   # (bugos_files_tabs)
         around.addLayout(rechts, 1)
         self.kop = Kop(self.commands_setup())         # the folder's name and New, Sort, ... (bugos_files_bar)
-        self.status, self.vrij = self.kop.status, self.kop.vrij
+        self.status = self.kop.status
         rechts.addWidget(self.kop)
         rechts.addWidget(self.melding)
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
@@ -519,7 +514,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
                                   f"{n} USB-sticks of schijven aangesloten",
                                   f"{n} USB stick or drive connected" if n == 1 else
                                   f"{n} USB sticks or drives connected") if n else "")
-            self.kop.free("")
             self.stapel.setCurrentWidget(self.computer)
             self.show_damaged(False)
             self.update_preview()
@@ -579,14 +573,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         delen = [] if loading else [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
-        free, shown = "", self.in_drive
-        if self.in_drive:
-            free = mooie_maat(eigen_ruimte()[1])   # the same number as the sidebar's tip on System drive
-        elif not self.in_prullenbak:
-            hier = schijf_van(self.here, self.lijst_schijven)
-            free = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.here)
-            shown = hier is not None    # (on a drive of its own; that of your own files is in Storage)
-        self.kop.free(t(f"Nog {free} vrij", f"{free} free") if free else "", shown)
         self.status.setText("  ·  ".join(delen))
         self.update_preview()
         self.update_commands()

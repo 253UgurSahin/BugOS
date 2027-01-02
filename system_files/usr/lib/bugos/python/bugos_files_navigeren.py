@@ -328,7 +328,7 @@ class Navigeren(WaitsForDrives):
     # ------------------------------------------------------------ zijbalk
     def vul_zijbalk(self, drives: list[Schijf] | None = None) -> None:
         """Vaste plekken, then 'Quick access' (folders you pinned), and 'Drives': the system drive, then USB sticks and
-        other drives, each with its size at the right (so two drives with almost the same name can be told apart).
+        other drives, each with its free space at the right (its size while it is not open).
 
         drives: what DriveWatch read in the background; without it they are read now."""
         self.look_if_there()
@@ -347,6 +347,7 @@ class Navigeren(WaitsForDrives):
         sleutels = ([f"plek:{p[0]}:{p[1]}" for p in plekken()] + [f"vast:{p}" for p in vast] + [f"systeem|{totaal}"]
                     + [f"{x.apparaat}|{x.naam}|{x.wortel}|{x.op_slot}|{x.grootte}|{x.identity}" for x in lijst])
         if getattr(self, "_zijbalk_sleutels", None) == sleutels:
+            self.show_free_space(totaal, vrij)
             return
         self._zijbalk_sleutels = sleutels
         # Stond je in een schijf die nu dicht is of eruit is gehaald? Dan terug naar Thuis.
@@ -368,22 +369,38 @@ class Navigeren(WaitsForDrives):
         # The drive BugOS itself is on (C: in Windows). 'This computer' (how the space is used) is now 'Storage', at
         # the bottom of the sidebar next to the trash: here are only the drives themselves.
         item = self.zijbalk.voeg_toe("lijn:systeemschijf", t("Systeemschijf", "System drive"), "systeem")
-        if totaal:
-            item.setData(EXTRA_ROL, mooie_maat(totaal))
-            item.setToolTip(platte_tip(t(f"BugOS, je apps en je eigen bestanden. {mooie_maat(vrij)} vrij van "
-                                         f"{mooie_maat(totaal)}.", f"BugOS, your apps and your own files. "
-                                         f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}.")))
         for x in lijst:
             item = self.zijbalk.voeg_toe(f"lijn:{'slot' if x.op_slot else x.icoon}", x.naam, f"schijf:{x.apparaat}")
             item.setToolTip(platte_tip(self.schijf_uitleg(x)))
-            maat = mooie_maat(x.grootte) if x.grootte else ""
-            if maat and maat not in x.naam:   # 'USB stick (16 GB)' already says it
-                item.setData(EXTRA_ROL, maat)
+        self.show_free_space(totaal, vrij)
         self.markeer_zijbalk()
         if self.in_computer:
             self.vul_computer()
         elif not self.in_prullenbak:
             self.bouw_pad()
+
+    def show_free_space(self, totaal: int, vrij: int) -> None:
+        """At the right of each drive in the sidebar: how much is free, or its size while it is not open. Also without
+        a new sidebar: the free space changes while you copy."""
+        drives = {f"schijf:{x.apparaat}": x for x in self.lijst_schijven}
+        for i in range(self.zijbalk.count()):
+            item = self.zijbalk.item(i)
+            key = item.data(Qt.ItemDataRole.UserRole)
+            if key == "systeem" and totaal:
+                words = t(f"{mooie_maat(vrij)} vrij", f"{mooie_maat(vrij)} free")
+                item.setToolTip(platte_tip(t(f"BugOS, je apps en je eigen bestanden. {mooie_maat(vrij)} vrij van "
+                                             f"{mooie_maat(totaal)}.", f"BugOS, your apps and your own files. "
+                                             f"{mooie_maat(vrij)} free of {mooie_maat(totaal)}.")))
+            elif x := drives.get(key):
+                if x.vrij is not None:
+                    words = t(f"{mooie_maat(x.vrij)} vrij", f"{mooie_maat(x.vrij)} free")
+                else:   # ('USB stick (16 GB)' already says its size)
+                    size = mooie_maat(x.grootte) if x.grootte else ""
+                    words = "" if size in x.naam else size
+            else:
+                continue
+            if (item.data(EXTRA_ROL) or "") != words:
+                item.setData(EXTRA_ROL, words)
 
     @property
     def in_folder(self) -> bool:
