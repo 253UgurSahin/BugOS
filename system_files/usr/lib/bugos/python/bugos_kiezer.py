@@ -986,6 +986,8 @@ class KiesVenster(RepairsNames, WaitsForDrives, QDialog):
             pad = self._pad_van(tekst.strip('"'))
         if self.o.extensie and not (self.o.keep_ending and has_ending(pad.name)):
             pad = met_extensie(pad, self.huidig_filter())
+        if self.o.ending and pad.name.strip(".") and not has_ending(pad.name):
+            pad = pad.with_name(f"{pad.name}.{self.o.ending}")
         if pad.name.strip(".") == "":
             self.melding.toon(t("Een naam mag geen / bevatten en niet alleen uit punten bestaan.",
                                 "A name cannot contain / or be only dots."), "fout")

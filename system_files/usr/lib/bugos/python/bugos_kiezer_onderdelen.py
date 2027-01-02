@@ -82,6 +82,7 @@ class Opdracht:
     modaal: bool = True            # portal: de app wacht op dit venster (dan blijft het boven, zie de portal)
     extensie: bool = True          # opslaan: de extensie van het filter erachter als die ontbreekt (BugOS-apps)
     keep_ending: bool = False      # opslaan: only behind a name without any ending ('todo.py' stays todo.py)
+    ending: str = ""               # saving: what a name without an ending gets when the file type names none
     app_naam: str = ""             # portal: welke app het vraagt ('Firefox'), voor de regel bovenin
     naam_van_app: bool = False     # portal: naam came from the app; taken literally in the folder shown (no ~)
 

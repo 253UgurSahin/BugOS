@@ -123,6 +123,9 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       (and `exe.log.1`)
 - [ ] **Drag into a Windows program**: in MobaXterm, connect to a server and drag a file from Files onto the file
       list on the left: it is uploaded to the folder that is shown there
+- [ ] **BugOS file window in Windows programs**: in MobaXterm, download a file from a server and upload one: the
+      BugOS file window opens (not Wine's grey one) and the file arrives where you chose. "Open folder" on the download
+      opens BugOS Files. In Notepad++: Open, Save as (an existing name asks Replace) and Settings that ask for a folder
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
 - [ ] **"Keep this display?" with a second monitor** (Settings > Display):
   - [ ] Choose another resolution for that monitor and pull its cable while the question is open. Wait until the question

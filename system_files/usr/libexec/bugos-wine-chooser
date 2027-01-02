@@ -1,0 +1,106 @@
+#!/usr/bin/python3 -I
+"""bugos-wine-chooser <request> <answer>: the BugOS file window for Windows programs.
+
+Wine's Open, Save and folder dialogs are changed to start this program (build_files/wine-dialogs/bugos_dialog.h),
+so a Windows program shows the same window as every BugOS app (bugos_kiezer) instead of Wine's own.
+
+The request file holds fields that each end with a NUL byte, in UTF-8:
+    "bugos-dialog-1", mode (open, open-multiple, save or folder), title, folder to start in (a Linux path),
+    "1" when that folder goes before the one used last time, suggested name, text of the OK button, default
+    extension, "1" when a saved name gets an extension, name of the program, number of the chosen file type
+    (from 1), and then per file type its name and its patterns ("*.txt;*.log").
+
+The answer is "ok", the number of the chosen file type and the Linux paths, or "cancel", each with a NUL byte.
+Any other end (an exit status that is not 0) makes Wine show its own dialog.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/lib/bugos/python")
+
+MODES = {"open": "open", "open-multiple": "open", "save": "bewaar", "folder": "map"}
+
+
+def read_request(path: str) -> dict:
+    """The fields of the request file. Raises ValueError for anything else."""
+    fields = [f.decode("utf-8", "replace") for f in Path(path).read_bytes().split(b"\0")]
+    if len(fields) < 12 or fields[-1] != "" or fields[0] != "bugos-dialog-1" or fields[1] not in MODES:
+        raise ValueError("not a request of the Wine dialogs")
+    names = ("mode", "title", "dir", "fixed", "name", "button", "ending", "extend", "program", "index")
+    request: dict = dict(zip(names, fields[1:11]))
+    pairs = fields[11:-1]
+    request["filters"] = list(zip(pairs[::2], pairs[1::2]))
+    request["index"] = int(request["index"] or 0)
+    return request
+
+
+def patterns(spec: str) -> list[str]:
+    """'*.txt;*.log' -> ['*.txt', '*.log']; Windows says '*.*' for every file, also one without a dot."""
+    return ["*" if p == "*.*" else p for p in (part.strip() for part in spec.split(";")) if p]
+
+
+def order(request: dict):
+    """The request as a question for bugos_kiezer."""
+    from bugos_kiezer_onderdelen import GLOB, Filter, Opdracht
+    filters = [Filter(name or spec, tuple((GLOB, p) for p in patterns(spec))) for name, spec in request["filters"]]
+    index = request["index"]
+    kind = MODES[request["mode"]]
+    extend = kind == "bewaar" and request["extend"] == "1"
+    ending = request["ending"].lstrip(".")
+    return Opdracht(
+        kind, request["title"], Path(request["dir"]) if request["dir"] else None,
+        map_vast=request["fixed"] == "1", naam="" if kind == "map" else request["name"],
+        filters=filters, filter_nu=filters[index - 1] if 0 < index <= len(filters) else None,
+        meer=request["mode"] == "open-multiple", knop=request["button"],
+        # every program remembers its own folder, apart for opening and saving
+        sleutel=f"windows/{request['program'].lower()}/{kind}",
+        extensie=extend, keep_ending=True, ending=ending if extend and ending not in ("", "*") else "",
+    )
+
+
+def answer_fields(filters: list, result) -> list[str]:
+    """The answer for what bugos_kiezer gave back (None: Cancel)."""
+    if result is None or not result.paden:
+        return ["cancel"]
+    number = next((i for i, f in enumerate(filters, 1) if f is result.filter_),
+                  next((i for i, f in enumerate(filters, 1) if f == result.filter_), 0))
+    return ["ok", str(number), *(str(p) for p in result.paden)]
+
+
+def write_answer(path: str, fields: list[str]) -> None:
+    part = Path(f"{path}.part")
+    part.write_bytes(b"".join(os.fsencode(f) + b"\0" for f in fields))
+    part.replace(path)
+
+
+def main() -> int:
+    if len(sys.argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return 3
+    signal.pthread_sigmask(signal.SIG_SETMASK, [])   # Wine's threads block signals, and a child inherits that
+    request = read_request(sys.argv[1])
+
+    from bugos_ui import maak_app
+    import bugos_kiezer as kiezer
+    from bugos_kiezer_portal import plaats_venster
+    from PySide6.QtWidgets import QDialog
+
+    app = maak_app("bugos-kiezer", "bugos-kiezer", sys.argv[:1])
+    question = order(request)
+    window = kiezer.KiesVenster(None, question)
+    plaats_venster(window, "", "", True)   # above the program that asks, as long as it waits
+    accepted = window.exec() == QDialog.DialogCode.Accepted
+    write_answer(sys.argv[2], answer_fields(question.filters, window.uitkomst if accepted else None))
+    del app
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
