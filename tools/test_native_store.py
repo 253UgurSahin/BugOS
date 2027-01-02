@@ -1520,6 +1520,26 @@ os.environ.pop("BUGOS_TEST_INSTALL_HOLD")
 for _weg in ("BUGOS_TEST_LIJST_NAAR", "BUGOS_TEST_LIJST_XML", "BUGOS_TEST_VERVERS_SLAAP"):
     os.environ.pop(_weg, None)
 
+# ============================================================== 17. a long program name fits in the window ===
+# 'My apps' with Windows programs whose names are longer than a column: the names wrap, and nothing slides sideways.
+_long = "Microsoft Visual C++ 2015-2022 Redistributable (x86) - 14.44.35211"
+_prog = [{"id": f"windows:{i}", "naam": n, "uitleg": "Windows program", "soort": "windows", "icoon": "",
+          "verwijderbaar": True} for i, n in enumerate((_long, "MobaXterm", _long.replace("x86", "x64")))]
+_echt, alle.lokale_apps = alle.lokale_apps, lambda *a, **k: _prog
+v = winkel.Winkel(CAT)
+v.resize(1180, 800)
+v.show()
+wacht(lambda: v.flathub is not None)
+v.lijst.kies("_mijn")
+for _breed in (1275, 1180, 920):
+    v.resize(_breed, 800)
+    even(400)
+    klopt(v.scroll.horizontalScrollBar().maximum() == 0,
+          f"17: 'My apps' does not slide sideways at {_breed} px with a long program name "
+          f"({v.scroll.horizontalScrollBar().maximum()} px, {v.kolommen} columns)")
+v.close()
+alle.lokale_apps = _echt
+
 print()
 print("Fouten:", fouten)
 # os._exit, like the other Qt tests: tearing down the Qt objects at interpreter exit can crash (exit 139) even

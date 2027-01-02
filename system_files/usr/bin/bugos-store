@@ -1320,8 +1320,10 @@ class LokaleKaart(Kaart):
         blok.setSpacing(4)
         kop_rij = QHBoxLayout()
         kop_rij.setSpacing(8)
-        kop_rij.addWidget(label(app["naam"], "kop3", wrap=False))
-        kop_rij.addStretch(1)
+        # The name breaks onto a second line when the column is narrower than the name (a long Windows program name),
+        # so the card never makes the grid wider than the window.
+        kop_rij.addWidget(NaamLabel(app["naam"], "kop3"), 1)
+        kop_rij.addStretch(0)
         blok.addLayout(kop_rij)
         blok.addWidget(label(app.get("uitleg", ""), "klein"))
         blok.addStretch(1)
@@ -4189,7 +4191,7 @@ class Winkel(Venster):
             if self.list_unread and cat_id == "_mijn" and not zoek:
                 self.melding.zet(t("De lijst kon niet worden gelezen", "Couldn't read the list"), "fout")
         self.melding_weg = False
-        if self.kaarten and self.passende_kolommen() < self.kolommen:
+        if self.met_kaarten() and self.passende_kolommen() < self.kolommen:
             # A card in this subject is wider than the ones before (a long name): fewer columns, nothing sticks out.
             self.kolommen = self.passende_kolommen()
             self.toon()
@@ -4220,7 +4222,7 @@ class Winkel(Venster):
                                            else QBoxLayout.Direction.TopToBottom)
         if nieuw != self.kolommen:
             self.kolommen = nieuw
-            if self.kaarten:
+            if self.met_kaarten():
                 self.toon()
             if self.meer_kaarten:
                 self.zoek_meer()
@@ -4229,12 +4231,16 @@ class Winkel(Venster):
         """How wide the list on the right can be (the window minus the sidebar, which grows with 'Large text')."""
         return self.width() - self.zij.width() - 72
 
+    def met_kaarten(self) -> list:
+        """The cards in the grid: the apps from Flathub and the ones that are not a Flatpak."""
+        return self.kaarten + [k for k in self.lokaal_kaarten if isinstance(k, LokaleKaart)]
+
     def passende_kolommen(self) -> int:
         """How many cards fit next to each other: as wide as the widest card really is (with 'Remove' and 'Open',
         large text), not a fixed 330 (U482). All cards count: one long name can make a card wider. Never so narrow that
         the descriptions no longer fit (B700): 100 px for the icon and the margins, the rest for the words and the
         button."""
-        breed = max([100 + bugos_ui.px(328)] + [k.minimumSizeHint().width() + 16 for k in self.kaarten])
+        breed = max([100 + bugos_ui.px(328)] + [k.minimumSizeHint().width() + 16 for k in self.met_kaarten()])
         return max(1, min(3, self.ruimte_rechts() // breed))
 
     def closeEvent(self, e) -> None:  # noqa: N802
