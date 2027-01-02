@@ -658,6 +658,7 @@ class TegelTekenaar(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(optie.rect).adjusted(5, 5, -5, -5)
+        kind_words = ""
         gekozen = bool(optie.state & QStyle.StateFlag.State_Selected)
         boven = bool(optie.state & QStyle.StateFlag.State_MouseOver)
         pad = index.data(PAD_ROL) or ""
@@ -694,6 +695,11 @@ class TegelTekenaar(QStyledItemDelegate):
         else:
             voorbeeld = self.voorbeelden.pixmap(pad) if kind == FILE else None
             if voorbeeld is not None and not voorbeeld.isNull():
+                # The type in words under the name only where the picture does not say it: a document with its first page. A
+                # photo or video shows itself, and a drawn file has its shape, colour and extension.
+                of = kind_of(Path(pad).name)
+                if of.group == "documents" and of.shape == "page":
+                    kind_words = t(*type_name(Path(pad).name))
                 maat = voorbeeld.size().scaled(plek.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
                 doel = QRectF(0, 0, maat.width(), maat.height())
                 doel.moveCenter(plek.center())
@@ -723,9 +729,8 @@ class TegelTekenaar(QStyledItemDelegate):
             naam = index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name
         naam = naam or toon_naam(index.data(Qt.ItemDataRole.DisplayRole) or Path(pad).name, is_map)
         notitie = system_note(pad) if is_map else ""   # a folder in System: what it is for, under its name
-        kind_words = "" if is_app or is_map or kind != FILE else t(*type_name(Path(pad).name))   # a file: what it is, under its name
         f = QFont(optie.font)
-        f.setPixelSize(px(13))
+        f.setPixelSize(px(14))
         if gekozen:
             f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)

@@ -21,8 +21,8 @@ from bugos_files_programs import level_signs
 from bugos_files_silent import ask, is_folder, silent
 from bugos_titlebar import BarButton, TitleTabBar, draw_text
 from bugos_ui import for_once, lijn_icoon, platte_tip, px, ring_zichtbaar, t
-from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import QEvent, QItemSelectionModel, QPoint, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QSizePolicy, QWidget
 
 TRASH, STORAGE = "::prullenbak", "::computer"     # (Navigeren.plek_nu)
@@ -43,8 +43,7 @@ class Tab:
 
 
 class FilesTabBar(TitleTabBar):
-    """The tabs above the files: all of the same width, with the icon of the place and an x of their own. The open one is a part of
-    the folder under it, with an accent line on top."""
+    """The tabs above the files: pills, all of the same width, with the icon of the place and an x of their own."""
 
     X_GLYPH = 8
     X_BUTTON = 22
@@ -57,6 +56,7 @@ class FilesTabBar(TitleTabBar):
         self.setObjectName("files_tabs")
         self.ink_inactive = "tekst2"
         self.icons: list[str] = []      # the line icon of each tab
+        self.counted: Callable[[], None] = lambda: None     # (a tab came or went: FilesTabRow)
         self.tabMoved.connect(lambda a, b: self.icons.insert(b, self.icons.pop(a)))
         self.setMovable(True)
         self.setAcceptDrops(True)
@@ -65,10 +65,12 @@ class FilesTabBar(TitleTabBar):
     def tabInserted(self, i: int) -> None:  # noqa: N802
         self.icons.insert(i, "map")
         super().tabInserted(i)
+        self.counted()
 
     def tabRemoved(self, i: int) -> None:  # noqa: N802
         del self.icons[i]
         super().tabRemoved(i)
+        self.counted()
 
     def set_icon(self, i: int, name: str) -> None:
         if self.icons[i] != name:
@@ -96,12 +98,6 @@ class FilesTabBar(TitleTabBar):
         hint.setWidth(0)
         return hint
 
-    def _paint_scroll_button(self, k) -> None:
-        super()._paint_scroll_button(k)     # (it covers the tabs that go on under it, and the line under them)
-        p = QPainter(k)
-        p.fillRect(QRect(0, k.height() - 1, k.width(), 1), QColor(bugos_ui.K["rand_sterk"]))
-        p.end()
-
     def icon_rect(self, i: int, rect: QRectF | None = None) -> QRectF:
         r = self.tile_rect(i, rect)
         return QRectF(r.x() + px(12), r.y() + (r.height() - px(self.ICON)) / 2, px(self.ICON), px(self.ICON))
@@ -117,29 +113,26 @@ class FilesTabBar(TitleTabBar):
         return QRectF(round(rect.right() - px(6) - k), round(rect.center().y() - k / 2), k, k)
 
     def paint_tab(self, p, opt) -> None:
+        """A pill (docs/BRAND.md): the open tab is on knop, the others have an outline."""
         i = opt.tabIndex if opt.tabIndex >= 0 else self.currentIndex()
         open_ = i == self.currentIndex()
         k, r = bugos_ui.row_colors(open_), self.tile_rect(i, QRectF(opt.rect))
         p.save()
         p.setRenderHint(p.RenderHint.Antialiasing)
-        shape = QPainterPath()      # round at the top; the bottom goes on into the folder
-        shape.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, 2 * self.radius), self.radius, self.radius)
-        p.setClipRect(r)
+        shape = QPainterPath()
+        shape.addRoundedRect(r.adjusted(px(2) + 0.5, 0.5, -px(2) - 0.5, -0.5), r.height() / 2, r.height() / 2)
         if open_:
-            p.setPen(QPen(QColor(bugos_ui.K["rand_sterk"]), 1))
-            p.setBrush(QColor(k["knop" if bugos_ui.CONTRAST else "achter"]))
+            p.fillPath(shape, QColor(k["knop"]))
+            if bugos_ui.CONTRAST:
+                p.setPen(QPen(QColor(k["tekst"]), 1))
+                p.drawPath(shape)
+        else:
+            if i == self._onder:
+                p.fillPath(shape, QColor(k["knop_hover"]))
+            p.setPen(QPen(QColor(k["rand_sterk"]), 1))
             p.drawPath(shape)
-            if not bugos_ui.CONTRAST:
-                p.setClipPath(shape, Qt.ClipOperation.IntersectClip)
-                p.fillRect(QRectF(r.x(), r.y(), r.width(), px(3)), QColor(k["accent"]))
-                p.setClipRect(r)
-        elif i == self._onder:
-            p.fillPath(shape, QColor(k["knop_hover"]))
-            p.fillRect(QRectF(r.x(), r.bottom() - 1, r.width(), 1), QColor(k["rand_sterk"]))
-        elif i > 0 and i - 1 not in (self.currentIndex(), self._onder):
-            p.fillRect(QRectF(r.x(), r.y() + px(8), 1, r.height() - 2 * px(8)), QColor(k["rand_sterk"]))
         if open_ and ring_zichtbaar(self):
-            bugos_ui.paint_ring(p, r.adjusted(px(3), px(5), -px(3), -px(2)), self.radius - px(2), QColor(k["accent"]))
+            bugos_ui.paint_ring(p, r.adjusted(px(5), px(3), -px(5), -px(3)), r.height() / 2 - px(3), QColor(k["accent"]))
         ink = "tekst" if open_ else self.ink_inactive
         lijn_icoon(self.icons[i], QColor(k[ink]), self.ICON, gekozen=None).paint(p, self.icon_rect(i, QRectF(opt.rect)).toRect())
         draw_text(p, self.label_rect(i, QRectF(opt.rect)), self.tabText(i), QColor(k[ink]), 600 if open_ else 400)
@@ -154,30 +147,28 @@ class FilesTabBar(TitleTabBar):
 
 
 class FilesTabRow(QWidget):
-    """The strip with the tabs and the + after them, as wide as the folder under it."""
+    """The tabs and the + after them. Only there from the second tab on; one tab is Ctrl+T or "..." > New tab."""
 
     def __init__(self, bar: FilesTabBar, new_tab: Callable[[], None]) -> None:
         super().__init__()
-        self.setFixedHeight(bar.tab_h + px(6))
+        self.setFixedHeight(bar.tab_h + px(10))
         self.new = BarButton("plus", t("Nieuw tabblad (Ctrl+T)", "New tab (Ctrl+T)"), "tab")
         self.new.setObjectName("new_tab")
         self.new.rest_ink = "tekst"
         self.new.clicked.connect(lambda _c=False: new_tab())
         self.bar = bar
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(px(12), 0, px(12), 0)
+        lay.setContentsMargins(px(20), px(10), px(20), 0)
         lay.setSpacing(px(6))
         lay.addWidget(bar, 0, Qt.AlignmentFlag.AlignBottom)
         self.new.setFixedHeight(bar.tab_h)
         lay.addWidget(self.new, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addStretch(1)
+        bar.counted = self.follow
+        self.follow()
 
-    def paintEvent(self, _e) -> None:  # noqa: N802
-        self.bar.under = "achter" if bugos_ui.CONTRAST else "vlak_hover" if bugos_ui.DONKER else "knop"
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(bugos_ui.K[self.bar.under]))
-        p.fillRect(QRect(0, self.height() - 1, self.width(), 1), QColor(bugos_ui.K["rand_sterk"]))
-
+    def follow(self) -> None:
+        self.setVisible(self.bar.count() > 1)
 
 class Tabs:
     """The part of the window that has the tabs."""

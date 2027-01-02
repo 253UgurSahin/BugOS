@@ -212,21 +212,28 @@ def can() -> set[str]:
     return {key for key, b in cmd.items() if not b.isHidden() and b.isEnabled()}
 
 
-always = {"new", "sort", "view", "more", "preview"}
+idle, chosen = {"new", "sort", "more"}, {"cut", "copy", "delete", "more"}
 QApplication.clipboard().clear()
 win.lijst.clearSelection()
 QTest.qWait(30)
-check(can() == always, f"nothing chosen: what you can do then ({can()})")
+check(can() == idle, f"nothing chosen: New, Sort and More ({can()})")
 win.selecteer(DOCS / "letter.txt")
-check(can() == always | {"cut", "copy", "rename", "delete"}, f"a file: also Cut, Copy, Rename and Delete ({can()})")
+check(can() == chosen | {"rename"}, f"a file: Cut, Copy, Rename, Delete and More, and nothing grey ({can()})")
 win.lijst.selectAll()
-check(can() == always | {"cut", "copy", "delete"}, "more than one: no Rename")
-places_before = {key: b.x() for key, b in cmd.items() if not b.isHidden()}
+check(can() == chosen, f"more than one: no Rename ({can()})")
+check([a.text() for a in win.more_menu().actions()][:3] == ["New", "Sort", "View"], "New, Sort and View are under More then")
+def places() -> dict:
+    return {key: cmd[key].mapTo(win, QPoint(0, 0)).x() for key in ("rename", "cut", "copy", "delete", "more")}
+
+
 win.ga_naar(DOWN)
 wait(lambda: "c.zip" in names())
+win.selecteer(DOWN / "h.txt")
+QTest.qWait(30)
+before = places()
 win.selecteer(DOWN / "c.zip")
 QTest.qWait(30)
-moved = {key: (x, cmd[key].x()) for key, x in places_before.items() if cmd[key].x() != x}
+moved = {key: (x, places()[key]) for key, x in before.items() if abs(places()[key] - x) > 2}
 check("extract" in can() and not moved, f"a zip: also Extract all, and no other button moves ({moved})")
 extracted = []
 win.extract = lambda files: extracted.append([p.name for p in files])
@@ -241,18 +248,20 @@ cmd["paste"].click()
 check(wait(lambda: (DOCS / "c.zip").exists()), "and Paste does it")
 wait(lambda: not (win.klus and win.klus.isRunning()))
 
+QApplication.clipboard().clear()
 win.selecteer(DOCS / "letter.txt")
+QTest.qWait(30)
 stops = [key for key, b in cmd.items() if b.focusPolicy() & Qt.FocusPolicy.TabFocus]
-cmd["new"].setFocus(Qt.FocusReason.TabFocusReason)
+cmd["rename"].setFocus(Qt.FocusReason.TabFocusReason)
 walk = []
 for key in (Key.Key_Right, Key.Key_Right, Key.Key_End, Key.Key_Right, Key.Key_Left, Key.Key_Home):
     QTest.keyClick(QApplication.focusWidget(), key)
     walk.append(next((k for k, b in cmd.items() if b is QApplication.focusWidget()), "?"))
-check(len(stops) == 1 and walk == ["cut", "copy", "preview", "new", "preview", "new"], f"Tab stops once at the bar, the arrows go through it ({stops}, {walk})")
+check(len(stops) == 1 and walk == ["cut", "copy", "more", "rename", "more", "rename"], f"Tab stops once at the bar, the arrows go through it ({stops}, {walk})")
 cmd["cut"].setFocus(Qt.FocusReason.TabFocusReason)
 win.lijst.clearSelection()
 QTest.qWait(30)
-check(QApplication.focusWidget() is win.lijst, "a button that turns grey gives the keyboard back to the files")
+check(QApplication.focusWidget() is win.lijst, "a button that goes away gives the keyboard back to the files")
 new = win.new_file_menu()
 check([a.text() for a in new.actions()] == ["Folder", "Text file"], f"New: a folder or a text file ({[a.text() for a in new.actions()]})")
 
@@ -266,7 +275,7 @@ for width in (1500, 1100, 900, 700, 560):
     left = win.commands.left_out()
     listed = [a.text() for a in win.more_menu().actions()]
     named = all(b.accessibleName() and b.toolTip() for b in here)
-    check(fits and named and all(any(cmd[key].words in words or key in ("view", "preview") for words in listed) for key in left),
+    check(fits and named and all(cmd[key].words in listed for key in left),
           f"{width} wide: every button fits and has a name, the others are in More (not in the bar: {left})")
 win.resize(1000, 640)
 
@@ -290,10 +299,16 @@ keep_extensions(False)
 
 # -------------------------------------------------------------------------------------------------------------- the preview
 pane = win.preview
-check(pane.isHidden() and not cmd["preview"].isChecked(), "no preview pane until you ask for it")
-cmd["preview"].click()
+
+
+def pane_entry():
+    return entry(win.view_menu(), "Preview pane") or next(a for a in win.view_menu().actions() if a.text().startswith("Preview pane"))
+
+
+check(pane.isHidden() and not pane_entry().isChecked(), "no preview pane until you ask for it")
+pane_entry().trigger()
 QTest.qWait(80)
-check(pane.isVisible() and cmd["preview"].isChecked() and "Select a file" in pane.info.text() and preview.read_pane(), "Preview: there it is, and it is kept")
+check(pane.isVisible() and pane_entry().isChecked() and "Select a file" in pane.info.text() and preview.read_pane(), "Preview: there it is, and it is kept")
 win.selecteer(DOCS / "letter.txt")
 check(wait(lambda: pane.contents.isVisible() and pane.contents.text() == "Dear reader") and pane.naam.text() == "letter.txt"
       and pane.info.text().startswith("Text file"), f"a text file: its words, type, size and date ({pane.info.text()!r})")
@@ -314,13 +329,12 @@ win.lijst.selectAll()
 check(wait(lambda: pane.info.text() == "4 items selected") and pane.beeld.isHidden(), f"more than one: how many ({pane.info.text()!r})")
 win.zet_weergave("kolommen")
 QTest.qWait(80)
-why = next(a for a in win.view_menu().actions() if a.text().startswith("Preview pane"))
-check(pane.isHidden() and not cmd["preview"].isEnabled() and "Columns" in cmd["preview"].toolTip() and not why.isEnabled() and "Columns" in why.text(),
-      f"Columns has its own preview: the button is grey and says why ({why.text()!r})")
+why = pane_entry()
+check(pane.isHidden() and not why.isEnabled() and "Columns" in why.text(), f"Columns has its own preview: the menu entry is grey and says why ({why.text()!r})")
 win.zet_weergave("tegels")
 win.resize(700, 640)
 QTest.qWait(80)
-narrow = pane.isHidden() and "narrow" in cmd["preview"].toolTip()
+narrow = pane.isHidden() and "narrow" in pane_entry().text()
 win.resize(1000, 640)
 QTest.qWait(80)
 check(narrow and pane.isVisible(), "a narrow window: the files keep the room, and the pane comes back")

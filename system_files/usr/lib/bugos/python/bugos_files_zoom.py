@@ -1,5 +1,5 @@
 """Zoom in Files, like the Windows Explorer: Ctrl + mouse wheel, Ctrl+Plus, Ctrl+Minus and Ctrl+0 (back to normal),
-and a small slider at the bottom right of the window, make the tiles bigger or smaller (from small to extra large),
+and the slider under View > Icon size, make the tiles bigger or smaller (from small to extra large),
 or the rows of the list and the columns (with bigger icons and thumbnails).
 
 Every view keeps its own size, like Windows does per view: the tiles can be big while the list stays compact. The
@@ -19,7 +19,7 @@ from pathlib import Path
 from bugos_ui import K, platte_tip, px, ronde_knop, t
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QHBoxLayout, QSlider, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QSlider, QWidget, QWidgetAction
 
 # The sizes each view can have, as a factor of the normal size (1.0). Small steps, so zooming feels smooth.
 ZOOM_STEPS: dict[str, tuple[float, ...]] = {
@@ -138,7 +138,7 @@ class ResizeWatch(QObject):
 
 
 class ZoomControl(QWidget):
-    """At the bottom right of the window (where Windows has its view buttons): a smaller button, a slider and a
+    """Under View > Icon size: a smaller button, a slider and a
     bigger button. changed(value) fires with the new size when you use it; set_view() shows a view's size without
     firing."""
 
@@ -149,7 +149,7 @@ class ZoomControl(QWidget):
         self.setObjectName("zoombalk")
         self.view = "tegels"
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setContentsMargins(px(8), px(4), px(8), px(4))
         lay.setSpacing(2)
         self.kleiner = ronde_knop("uitzoomen", t("Kleiner (Ctrl+min)", "Smaller (Ctrl+Minus)"), klein=True)
         self.groter = ronde_knop("inzoomen", t("Groter (Ctrl+plus)", "Bigger (Ctrl+Plus)"), klein=True)
@@ -174,7 +174,7 @@ class ZoomControl(QWidget):
 
     @staticmethod
     def stijl() -> str:
-        """A small, quiet slider and small buttons for the thin status line (those of every app are made for a settings page)."""
+        """A small, quiet slider and small buttons for a menu (those of every app are made for a settings page)."""
         return f"""
 QPushButton#rond_klein {{ min-width: {px(28)}px; max-width: {px(28)}px; min-height: {px(28)}px; max-height: {px(28)}px;
   border-radius: {px(28) // 2}px; }}
@@ -230,13 +230,16 @@ def zoom_shortcuts(venster: QWidget, bigger, smaller, reset) -> list[QShortcut]:
 class Zoom:
     """Zooming: a part of the Files window (Bestanden in bugos_files_venster inherits it, like Navigeren and
     Bewerken). The window has self.lijst (tiles), self.details (list), self.kolommen (columns), self.voorbeelden and
-    self.status_lay; zoom_setup() is called once they are made."""
+    the View menu; zoom_setup() is called once they are made."""
 
     def zoom_setup(self) -> None:
         self.zoom_levels = read_zoom()
         self.zoom_balk = ZoomControl()
         self.zoom_balk.changed.connect(lambda v: self.set_zoom(v))
-        self.status_lay.addWidget(self.zoom_balk)
+        self.size_menu = QMenu(t("Pictogramgrootte", "Icon size"), self)    # a part of the View menu (bugos_files_bar)
+        slider = QWidgetAction(self.size_menu)
+        slider.setDefaultWidget(self.zoom_balk)
+        self.size_menu.addAction(slider)
         self.zoom_wiel = WheelZoom(self.zoom_step, self)
         for vp in (self.lijst.viewport(), self.details.viewport(), self.kolommen.viewport()):
             vp.installEventFilter(self.zoom_wiel)
@@ -330,9 +333,8 @@ class Zoom:
         self.voorbeelden.zet_maat(thumbnail_bucket(nodig))
 
     def zoom_follow_view(self) -> None:
-        """Another view (or the trash, or Storage): the slider shows that view's size; on Storage it is hidden."""
+        """Another view (or the trash): the slider shows that view's size."""
         if not hasattr(self, "zoom_balk"):
             return
-        self.zoom_balk.setVisible(not getattr(self, "in_computer", False))
         view = self.zoom_view()
         self.zoom_balk.set_view(view, self.zoom_levels[view])

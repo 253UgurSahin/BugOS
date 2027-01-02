@@ -13,18 +13,18 @@ import sys
 import time
 from pathlib import Path
 
-from bugos_ui import (K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, px, start, t)
+from bugos_ui import (K, Knop, Melding, Venster, Zijbalk, label, lijn_pixmap, platte_tip, px, start, t)
 from bugos_titlebar import BarButton, TitleLabel, TitleSearch
 from bugos_files_bar import Commands
 from bugos_files_groups import GroupedTiles
 from bugos_files_preview import Previews
 from bugos_files_navigeren import TitleCrumb
-from bugos_drives import Schijf, mooie_maat, schijven
+from bugos_drives import Schijf, schijven
 from bugos_file_kinds import kind_of
 from bugos_files_find import Finding
 from bugos_files_find import style as find_style
-from bugos_files_plekken import PAD_ROL, bijzondere_mappen, eigen_ruimte, schijf_van, thuis, vrije_ruimte, zit_in
-from bugos_files_drive import DRIVE, drive_icons, is_drive_level
+from bugos_files_plekken import PAD_ROL, bijzondere_mappen, thuis, zit_in
+from bugos_files_drive import DRIVE, beta_chip, drive_icons, is_drive_level
 from bugos_files_links import nowhere_text, why_nowhere
 from bugos_files_rows import waiting_text
 from bugos_files_silent import allowed, drive_of, is_folder
@@ -104,6 +104,48 @@ class PadVak(QFrame):
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(px(60), px(26))
+
+
+class Kop(QWidget):
+    """Over the files: the name of the place, big, with how many items it has; the buttons at the right."""
+
+    NAME = 240   # the widest the name gets; a longer one ends in "..."
+
+    def __init__(self, commands: QWidget):
+        super().__init__()
+        self.setObjectName("kop")
+        self._name = ""
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(px(4), px(2), 0, px(4))
+        lay.setSpacing(px(10))
+        self.title = label("", "titel", wrap=False)
+        self.title.setObjectName("kop_titel")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.status = label("", "klein", wrap=False)
+        self.beta = beta_chip()    # (the header, tabs, groups by date and the preview pane are new)
+        self.beta.setToolTip(t("Nieuw in Bestanden: de balk bovenaan, tabbladen, groepen op datum en het voorbeeldvenster",
+                               "New in Files: the top bar, tabs, groups by date and the preview pane"))
+        for w in (self.title, self.status, self.beta):
+            lay.addWidget(w, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(commands, 1)
+        lay.addStretch(0)   # (Storage has no buttons: the words stay at the left)
+        self.setMinimumHeight(px(40))
+
+    def name(self, words: str) -> None:
+        self._name = words
+        self._fit_name()
+
+    def _fit_name(self) -> None:
+        self.title.ensurePolished()
+        room = min(px(self.NAME), max(px(80), self.width() // 3))
+        short = self.title.fontMetrics().elidedText(self._name, Qt.TextElideMode.ElideMiddle, room)
+        self.title.setText(short)
+        self.title.setToolTip(platte_tip(self._name) if short != self._name else "")
+        self.title.setAccessibleName(self._name)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        self._fit_name()
 
 
 def leeg_plaatje(icoon: str, map_: bool, dpr: float = 1.0) -> QPixmap:
@@ -194,7 +236,7 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         # --- The title bar of the window (canvas step 3): Back, Forward and the path on the left, the search field
         # in the middle, the buttons that matter here and the view on the right, the window buttons. No ≡: what it
         # had is in the menu of the empty area (right-click) and has its shortcut. Under it the sidebar and the
-        # tiles; at the bottom a thin status line ("6 items · 1 selected", the free space).
+        # tiles. Over the tiles the name of the folder with "6 items · 1 selected" and the buttons (Kop).
         HOOGTE = px(26)   # the controls in the bar
         around = QVBoxLayout(rechts_w)     # the tabs, over the full width, and the folder under them
         around.setContentsMargins(0, 0, 0, 0)
@@ -255,16 +297,15 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         self.weergave_keuze = WeergaveKeuze(knoppen)
         self.weergave_keuze.zet(WEERGAVE_KNOPPEN.index(self.modus))
 
-        # The status line at the bottom: "8 items · 1 selected" on the left, the free space on the right.
-        self.status = label("", "", wrap=False)
-        self.status_lay.addWidget(self.status, 1)
-        self.vrij = label("", "", wrap=False)
-        self.status_lay.addWidget(self.vrij)
+        # No line at the bottom: "8 items · 1 selected" stands beside the folder's name (Kop).
+        self.statusregel.hide()
 
         self.melding = Melding()
         around.addWidget(self.tabs_setup())   # (bugos_files_tabs)
         around.addLayout(rechts, 1)
-        rechts.addWidget(self.commands_setup())       # New, Cut, Copy, ... (bugos_files_bar)
+        self.kop = Kop(self.commands_setup())         # the folder's name and New, Sort, ... (bugos_files_bar)
+        self.status = self.kop.status
+        rechts.addWidget(self.kop)
         rechts.addWidget(self.melding)
         rechts.addWidget(self.make_damaged_line())   # "2 items here have a damaged name and are not shown" (bugos_files_names)
         self.damaged.changed.connect(self.ververs_staat)
@@ -335,7 +376,7 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         self.details.sorteer_gevraagd.connect(self.sorteer_kolom)
         self.rechts_klik.volg(self.details.viewport())
         self.details.viewport().installEventFilter(self)   # dropping files on it (see eventFilter)
-        # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider at the bottom right): bugos_files_zoom.
+        # Zoom (Ctrl + mouse wheel, Ctrl+Plus/Minus/0 and the slider under View > Icon size): bugos_files_zoom.
         self.zoom_setup()
         self.model.directoryLoaded.connect(lambda _p: (self.look_names(soon=True), self.ververs_staat()))
         self.model.directoryLoaded.connect(self.look_if_there, Qt.ConnectionType.QueuedConnection)
@@ -396,8 +437,7 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         self.stapel.addWidget(self.leeg)
         self.stapel.addWidget(self.computer)
         rechts.addWidget(self.preview_setup(), 1)     # (bugos_files_preview)
-        # With Tab: from the command bar and the filter buttons to the files, and only then the size at the bottom.
-        QWidget.setTabOrder(self.computer, self.zoom_balk.schuif)
+        # With Tab: from the buttons at the top and the filter buttons to the files.
 
         QApplication.clipboard().dataChanged.connect(self.ververs_plak)
 
@@ -463,6 +503,8 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         if not self.in_folder:
             self.kinds.hide()
         self.zoom_follow_view()
+        self.kop.name(self.venster_titel())
+        self.kop.beta.setVisible(not self.in_computer)   # (Storage is not new)
         if self.in_computer:
             # Vroeger stond hier 'Niets aangesloten' direct onder de titel: dat las als 'deze computer heeft niets'
             # (C-09a). Of er een USB-stick in zit, zegt nu alleen het kopje 'USB-sticks en schijven' onderaan; hier
@@ -472,7 +514,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
                                   f"{n} USB-sticks of schijven aangesloten",
                                   f"{n} USB stick or drive connected" if n == 1 else
                                   f"{n} USB sticks or drives connected") if n else "")
-            self.vrij.setText("")
             self.stapel.setCurrentWidget(self.computer)
             self.show_damaged(False)
             self.update_preview()
@@ -532,15 +573,6 @@ class Bestanden(Navigeren, Tabs, Commands, Previews, Finding, Bewerken, MoveCopy
         delen = [] if loading else [t("1 item", "1 item") if items == 1 else t("{n} items", "{n} items").format(n=items)]
         if gekozen:
             delen.append(t(f"{gekozen} gekozen", f"{gekozen} selected"))
-        self.vrij.setText("")
-        if self.in_drive:
-            vrij = mooie_maat(eigen_ruimte()[1])   # the same number as the sidebar's tip on System drive
-            self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
-        elif not self.in_prullenbak:
-            hier = schijf_van(self.here, self.lijst_schijven)
-            vrij = mooie_maat(hier.vrij) if hier and hier.vrij is not None else vrije_ruimte(self.here)
-            if vrij:
-                self.vrij.setText(t(f"Nog {vrij} vrij", f"{vrij} free"))
         self.status.setText("  ·  ".join(delen))
         self.update_preview()
         self.update_commands()
