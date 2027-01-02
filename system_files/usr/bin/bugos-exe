@@ -1272,7 +1272,7 @@ if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ] && [ "$installatie" = 1 ] && { [ "$CO
     exit 1
 fi
 # Stopte het programma meteen met een fout? Dan vriendelijk uitleggen. Vaak ontbreekt een onderdeel van Microsoft
-# (Visual C++, .NET, een .dll): dat kun je toevoegen in Windows-programma's (bugos-windows), en dan opnieuw proberen.
+# (Visual C++, .NET, een .dll): dat kun je toevoegen in Windows apps (bugos-windows components), en dan opnieuw proberen.
 # In the install window: one short line (the details are in exe.log and the journal), also for an installer that
 # stopped with an error after a while.
 if [ "$CODE" -ne 0 ] && [ -n "$IW_PID" ]; then
@@ -1288,8 +1288,8 @@ if [ "$CODE" -ne 0 ] && [ -n "$IW_PID" ]; then
         exit 1
     fi
     iw_ask error "$(t "\"$TOON\" is niet geïnstalleerd" "\"$TOON\" was not installed")" \
-        "$(t "Mogelijk mist er een onderdeel van Microsoft. Voeg het toe in Windows-programma's." \
-            "A Microsoft component may be missing. Add it in Windows programs.")" >/dev/null
+        "$(t "Mogelijk mist er een onderdeel van Microsoft. Voeg het toe in Windows-apps > Geavanceerd." \
+            "A Microsoft component may be missing. Add it in Windows apps > Advanced.")" >/dev/null
     exit 1
 fi
 if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
@@ -1311,9 +1311,9 @@ if [ "$CODE" -ne 0 ] && [ "$DUUR" -lt 10 ]; then
         exit 1
     fi
     if vraag "$(t \
-        "Helaas, \"$TOON\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-programma's en het daarna opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer is niet kapot, er is niks veranderd." \
-        "Sorry, \"$TOON\" does not work on BugOS (yet).\n\nOften a component from Microsoft is missing, like Visual C++ or .NET. Do you want to add it in Windows programs and then try again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing has changed.")"; then
-        replace_run bugos-windows
+        "Helaas, \"$TOON\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-apps > Geavanceerd en het daarna opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer is niet kapot, er is niks veranderd." \
+        "Sorry, \"$TOON\" does not work on BugOS (yet).\n\nOften a component from Microsoft is missing, like Visual C++ or .NET. Do you want to add it in Windows apps > Advanced and then try again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing has changed.")"; then
+        replace_run bugos-windows components
     fi
     exit 1
 fi
@@ -1364,8 +1364,8 @@ if [ "$CODE" -eq 0 ] && { [ -n "$STARTERS_MERK" ] || [ -n "$IW_PID" ]; }; then
         else
             wine_settle
             iw_ask "done" "$(t "\"$TOON\" is klaar" "\"$TOON\" is done")" \
-                "$(t "Zoek het programma in Start of bij Windows-programma's." \
-                    "Look for the program in Start or in Windows programs.")" >/dev/null
+                "$(t "Zoek het programma in Start of bij Windows-apps." \
+                    "Look for the program in Start or in Windows apps.")" >/dev/null
         fi
     elif [ -n "$HOOFD" ]; then
         PROG="$(als_tekst "$(starter_naam "$HOOFD")")"
@@ -1385,7 +1385,7 @@ if [ "$CODE" -eq 0 ] && { [ -n "$STARTERS_MERK" ] || [ -n "$IW_PID" ]; }; then
     elif [[ "${NAAM,,}" == *.msi ]]; then
         # (Also a repair or removal from the installer's own menu: so "done", not "installed".)
         melding "$(t "\"$TOON\" is klaar" "\"$TOON\" is done")" \
-            "$(t "Zoek het programma in het startmenu of bij je Windows-programma's." \
-                "Look for the program in the start menu or in your Windows programs.")"
+            "$(t "Zoek het programma in het startmenu of bij je Windows-apps." \
+                "Look for the program in the start menu or in your Windows apps.")"
     fi
 fi

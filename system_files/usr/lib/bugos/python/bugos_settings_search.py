@@ -167,6 +167,19 @@ def rank(query: str, candidates: list[Candidate], limit: int = MAX_RESULTS) -> l
     return out[:limit]
 
 
+# The settings of Windows apps that are only there on a computer that can run a virtual machine (anchors of
+# settings-index.json). Search leaves them out elsewhere (Settings and Start; tools/test_settings_search.py).
+WINDOWS_VM_ANCHORS = frozenset({
+    "section-virtual-machine", "windows-virtual-machine", "memory", "processors", "disk", "share-home-folder",
+    "windows-desktop", "section-apps-in-the-virtual-machine", "find-apps", "add-app", "remove-virtual-machine",
+})
+
+
+def without_virtual_machine(entries: list[dict]) -> list[dict]:
+    """The index without the virtual machine settings of Windows apps."""
+    return [e for e in entries if not (e["page"] == "windows-apps" and e["anchor"] in WINDOWS_VM_ANCHORS)]
+
+
 def candidates(pages: list[PageInfo], entries: list[dict], modules=(), advanced: str = "") -> list[Candidate]:
     """Everything the search can find: the pages, the settings of the index on those pages, and the KDE modules
     (bugos_kde_modules.KdeModule). A module that a BugOS page covers adds its words to that page instead of showing

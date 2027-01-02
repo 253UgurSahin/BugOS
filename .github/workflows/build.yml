@@ -54,7 +54,7 @@ jobs:
       - name: Shell-scripts nakijken (shellcheck)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -x build_files/updates.sh build_files/wine-drop-fix.sh build_files/build.sh \
+          shellcheck -x build_files/updates.sh build_files/wine-fixes.sh build_files/build.sh \
             build_files/bugssh/build.sh \
             system_files/usr/share/bugos/lib.sh tools/screenshots/*.sh \
             $(grep -l '^#!/usr/bin/bash' system_files/usr/bin/bugos-*)
@@ -349,6 +349,8 @@ jobs:
           QT_QPA_PLATFORM=offscreen python3 tools/test_programmas.py
       - name: Test downloaded apps (a known app's download installs from the Store, program archives in Start, the downloads watcher)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_download_apps.py
+      - name: Test the BugOS file window for Windows programs (the helper of Wine's dialogs, the change to Wine's source)
+        run: QT_QPA_PLATFORM=offscreen python3 tools/test_wine_chooser.py
       - name: Test Windows installs (installer type, unattended switches, Proton or Wine, silent uninstall, clean-up)
         run: python3 tools/test_wine_install.py
       - name: Test the install window (driven like bugos-exe, and the uninstall window of bugos-windows)

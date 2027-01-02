@@ -216,7 +216,7 @@
     "en": "Windows apps",
     "nl": "Windows-apps"
    },
-   "keywords": "windows apps virtual machine virtuele machine vm kvm qemu libvirt winapps winboat remoteapp rdp remote desktop office microsoft 365 word excel adobe photoshop autocad iso schijfkopie disc image windows 11 windows 10 parallels hyper-v"
+   "keywords": "windows apps programma's programs wine exe msi install installeren uninstall verwijderen visual c++ .net dotnet directx fonts lettertypen c: drive schijf virtual machine virtuele machine vm kvm qemu libvirt winapps winboat remoteapp rdp remote desktop office microsoft 365 word excel adobe photoshop autocad iso schijfkopie disc image windows 11 windows 10 parallels hyper-v"
   },
   "spelen": {
    "title": {
@@ -3402,15 +3402,6 @@
    }
   },
   {
-   "page": "mijnapps",
-   "anchor": "windows-programs",
-   "kind": "action",
-   "title": {
-    "en": "Windows programs",
-    "nl": "Windows-programma's"
-   }
-  },
-  {
    "page": "programmas",
    "anchor": "section-links-and-files",
    "kind": "section",
@@ -3564,11 +3555,74 @@
   },
   {
    "page": "windows-apps",
+   "anchor": "install-a-windows-app",
+   "kind": "row",
+   "title": {
+    "en": "Install a Windows app",
+    "nl": "Een Windows-app installeren"
+   },
+   "description": {
+    "en": "Or double-click an .exe or .msi file",
+    "nl": "Of dubbelklik op een .exe- of .msi-bestand"
+   },
+   "keywords": "exe msi setup installer programma bestand"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "section-installed",
+   "kind": "section",
+   "title": {
+    "en": "Installed",
+    "nl": "Geïnstalleerd"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "section-office",
+   "kind": "section",
+   "title": {
+    "en": "Office",
+    "nl": "Office"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "microsoft-365-in-start",
+   "kind": "row",
+   "title": {
+    "en": "Microsoft 365 in Start",
+    "nl": "Microsoft 365 in Start"
+   },
+   "description": {
+    "en": "Word, Excel, PowerPoint, Outlook, OneDrive and Teams as web apps",
+    "nl": "Word, Excel, PowerPoint, Outlook, OneDrive en Teams als web-apps"
+   },
+   "section": {
+    "en": "Office",
+    "nl": "Office"
+   },
+   "keywords": "office word excel powerpoint outlook onedrive teams"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "section-virtual-machine",
+   "kind": "section",
+   "title": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
+   }
+  },
+  {
+   "page": "windows-apps",
    "anchor": "windows-virtual-machine",
    "kind": "row",
    "title": {
     "en": "Windows virtual machine",
     "nl": "Windows virtuele machine"
+   },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
    },
    "keywords": "set up start stop instellen starten stoppen iso"
   },
@@ -3579,6 +3633,10 @@
    "title": {
     "en": "Memory",
     "nl": "Geheugen"
+   },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
    }
   },
   {
@@ -3588,6 +3646,10 @@
    "title": {
     "en": "Processors",
     "nl": "Processors"
+   },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
    }
   },
   {
@@ -3597,6 +3659,10 @@
    "title": {
     "en": "Disk",
     "nl": "Schijf"
+   },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
    }
   },
   {
@@ -3611,6 +3677,10 @@
     "en": "Windows apps see your Home folder",
     "nl": "Windows-apps zien je Thuismap"
    },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
+   },
    "keywords": "files bestanden tsclient drive"
   },
   {
@@ -3624,15 +3694,19 @@
    "description": {
     "en": "All of Windows in a window",
     "nl": "Heel Windows in een venster"
+   },
+   "section": {
+    "en": "Virtual machine",
+    "nl": "Virtuele machine"
    }
   },
   {
    "page": "windows-apps",
-   "anchor": "section-apps",
+   "anchor": "section-apps-in-the-virtual-machine",
    "kind": "section",
    "title": {
-    "en": "Apps",
-    "nl": "Apps"
+    "en": "Apps in the virtual machine",
+    "nl": "Apps in de virtuele machine"
    }
   },
   {
@@ -3667,8 +3741,171 @@
     "nl": "Verwijdert Windows, de schijf en de apps uit Start"
    },
    "section": {
-    "en": "Apps",
-    "nl": "Apps"
+    "en": "Apps in the virtual machine",
+    "nl": "Apps in de virtuele machine"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "section-compatibility",
+   "kind": "section",
+   "title": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "advanced",
+   "kind": "row",
+   "title": {
+    "en": "Advanced",
+    "nl": "Geavanceerd"
+   },
+   "description": {
+    "en": "Microsoft components, drive C:, start over",
+    "nl": "Onderdelen van Microsoft, C:-schijf, opnieuw beginnen"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   },
+   "keywords": "components onderdelen visual c++ .net directx winetricks"
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "microsoft-visual-c-2015-2022",
+   "kind": "row",
+   "title": {
+    "en": "Microsoft Visual C++ 2015-2022",
+    "nl": "Microsoft Visual C++ 2015-2022"
+   },
+   "description": {
+    "en": "Fixes 'MSVCP140.dll is missing'",
+    "nl": "Lost 'MSVCP140.dll ontbreekt' op"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "net-framework-4-8",
+   "kind": "row",
+   "title": {
+    "en": ".NET Framework 4.8",
+    "nl": ".NET Framework 4.8"
+   },
+   "description": {
+    "en": "Takes about 15 minutes",
+    "nl": "Duurt ongeveer een kwartier"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "net-desktop-runtime-8",
+   "kind": "row",
+   "title": {
+    "en": ".NET Desktop Runtime 8",
+    "nl": ".NET Desktop Runtime 8"
+   },
+   "description": {
+    "en": "Fixes '.NET 8 is required'",
+    "nl": "Lost '.NET 8 is vereist' op"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "microsoft-fonts",
+   "kind": "row",
+   "title": {
+    "en": "Microsoft fonts",
+    "nl": "Microsoft-lettertypen"
+   },
+   "description": {
+    "en": "Arial, Times New Roman, Verdana and more",
+    "nl": "Arial, Times New Roman, Verdana en meer"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "directx-9",
+   "kind": "row",
+   "title": {
+    "en": "DirectX 9",
+    "nl": "DirectX 9"
+   },
+   "description": {
+    "en": "Fixes 'd3dx9_43.dll is missing'",
+    "nl": "Lost 'd3dx9_43.dll ontbreekt' op"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "visual-basic-6",
+   "kind": "row",
+   "title": {
+    "en": "Visual Basic 6",
+    "nl": "Visual Basic 6"
+   },
+   "description": {
+    "en": "Fixes 'MSVBVM60.DLL is missing'",
+    "nl": "Lost 'MSVBVM60.DLL ontbreekt' op"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "drive-c",
+   "kind": "row",
+   "title": {
+    "en": "Drive C:",
+    "nl": "C:-schijf"
+   },
+   "description": {
+    "en": "The files of your Windows apps",
+    "nl": "De bestanden van je Windows-apps"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
+   }
+  },
+  {
+   "page": "windows-apps",
+   "anchor": "reset-windows-apps",
+   "kind": "row",
+   "title": {
+    "en": "Reset Windows apps",
+    "nl": "Windows-apps opnieuw instellen"
+   },
+   "description": {
+    "en": "Starts with an empty Windows folder and keeps the old one",
+    "nl": "Begint met een lege Windows-map en bewaart de oude"
+   },
+   "section": {
+    "en": "Compatibility",
+    "nl": "Compatibiliteit"
    }
   },
   {

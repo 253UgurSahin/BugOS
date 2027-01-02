@@ -123,6 +123,9 @@ Then restart the computer. Want to go back? Use Settings > Updates and info, or 
       (and `exe.log.1`)
 - [ ] **Drag into a Windows program**: in MobaXterm, connect to a server and drag a file from Files onto the file
       list on the left: it is uploaded to the folder that is shown there
+- [ ] **BugOS file window in Windows programs**: in MobaXterm, download a file from a server and upload one: the
+      BugOS file window opens (not Wine's grey one) and the file arrives where you chose. "Open folder" on the download
+      opens BugOS Files. In Notepad++: Open, Save as (an existing name asks Replace) and Settings that ask for a folder
 - [ ] Search for "Game mode" in the start menu and turn it on and off again
 - [ ] **"Keep this display?" with a second monitor** (Settings > Display):
   - [ ] Choose another resolution for that monitor and pull its cable while the question is open. Wait until the question
@@ -378,8 +381,10 @@ Write down what you see; a photo of the screen helps when something is wrong.
 - [ ] A PC with a Windows drive that uses **BitLocker**: BugOS warns you before installing, and Enter means "Stop"
 
 **Windows apps in a virtual machine** (Beta; virtualization on in the firmware, your own Windows 11 **Pro** .iso)
-- [ ] Settings > Apps and gaming > **Windows apps** is there, with Beta. With SVM/VT-x off in the firmware the page is
-      gone and `journalctl -t bugos-settings` says why
+- [ ] Settings > Apps and gaming > **Windows apps** is there, with Beta. With SVM/VT-x off in the firmware the
+      **Virtual machine** part is gone and `journalctl -t bugos-settings` says why
+- [ ] On that page: **Choose file…** installs a Windows program, which then shows under **Installed** with **Open** and
+      **Uninstall**. Under **Advanced** one component can be added
 - [ ] **Set up** with your .iso (note its language): no password asked, a percentage while the disc image is copied,
       then "Installing Windows". **Show screen** shows Windows booting from the disc without "Press any key" stopping
       it, and the install asks nothing. Note how long it took until the page said **Stopped**, and whether a

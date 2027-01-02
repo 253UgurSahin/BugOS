@@ -242,7 +242,8 @@ _over = [str(p.relative_to(ROOT)) for p in _bronnen if _qt_dialoog.search(p.read
 klopt(len(_bronnen) > 50 and not _over, f"nergens meer de bestandsdialoog van Qt/KDE in BugOS ({_over})")
 _plekken = {
     "usr/bin/bugos-android": "kiezer.kies_bestand(", "usr/bin/bugos-knip": "kiezer.bewaar_als(",
-    "usr/bin/bugos-quarantaine": "bugos_kiezer.kies_bestand(", "usr/bin/bugos-windows": "kiezer.kies_bestand(",
+    "usr/bin/bugos-quarantaine": "bugos_kiezer.kies_bestand(",
+    "usr/lib/bugos/python/bugos_settings_wine.py": "kiezer.kies_bestand(",
     "usr/lib/bugos/python/bugos_settings_account.py": "kiezer.kies_bestand(",
     "usr/lib/bugos/python/bugos_settings_meldingen.py": "kiezer.kies_bestand(",
     "usr/lib/bugos/python/bugos_settings_netwerk.py": "kiezer.kies_bestand(",
