@@ -717,7 +717,6 @@ def hidden_pages() -> set[str]:
     tools/test_settings_search.py compares the two."""
     there = {
         "console-mode": steam_installed(),
-        "windows-apps": os.path.exists(os.environ.get("BUGOS_KVM_DEVICE", "/dev/kvm")),
         "battery-usage": bool(system_batteries(Path(os.environ.get("BUGOS_SYS", "/sys")))),
         # Also for a mouse with a battery on its own receiver.
         "bluetooth": bool(_in_sys("class/bluetooth")) or bluetooth_switched_off()
@@ -727,6 +726,14 @@ def hidden_pages() -> set[str]:
             os.environ.get("BUGOS_OPENRGB_RULES", "/usr/lib/udev/rules.d/60-openrgb.rules")),
     }
     return {page for page, is_there in there.items() if not is_there}
+
+
+# The settings of Windows apps that are only there with hardware virtualization; the same set as WINDOWS_VM_ANCHORS of
+# bugos_settings_search (this script does not load the Settings modules; tools/test_settings_search.py compares them).
+WINDOWS_VM_ANCHORS = frozenset({
+    "section-virtual-machine", "windows-virtual-machine", "memory", "processors", "disk", "share-home-folder",
+    "windows-desktop", "section-apps-in-the-virtual-machine", "find-apps", "add-app", "remove-virtual-machine",
+})
 
 
 def settings_index_path() -> Path:
@@ -756,8 +763,12 @@ def instellingen_los() -> list[dict]:
     iconen = {pagina: icoon for pagina, _nl, _en, icoon, _zoek in INSTELLINGEN}
     uit = []
     verborgen = hidden_pages()
+    has_vm = os.path.exists(os.environ.get("BUGOS_KVM_DEVICE", "/dev/kvm"))
     for e in entries:
         if isinstance(e, dict) and e.get("page") in verborgen:
+            continue
+        if not has_vm and isinstance(e, dict) and e.get("page") == "windows-apps" \
+                and e.get("anchor") in WINDOWS_VM_ANCHORS:
             continue
         try:
             pagina, anker, titel = e["page"], e["anchor"], e["title"]

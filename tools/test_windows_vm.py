@@ -679,12 +679,25 @@ check("windows-apps" in so.BETA_PAGES, "page: Beta (BETA_PAGES)")
 bi.VOORBEELD = False
 os.environ["BUGOS_KVM_DEVICE"] = str(TMP / "nokvm")
 page_mod.vm.KVM_DEVICE = str(TMP / "nokvm")
-check(not page_mod.WindowsAppsPage.shown(), "page: hidden without /dev/kvm")
+check(not page_mod.WindowsAppsPage.vm_supported(), "page: no virtual machine without /dev/kvm")
 journal = (TMP / "settings-journal").read_text()
-check("Apps and gaming > Windows apps hidden: no " in journal and "hardware virtualization" in journal,
+check("Apps and gaming > Windows apps > Virtual machine hidden: no " in journal and "hardware virtualization" in journal,
       "page: why it is hidden goes to the journal")
 page_mod.vm.KVM_DEVICE = str(TMP / "kvm")
-check(page_mod.WindowsAppsPage.shown(), "page: shown with KVM and the programs")
+class NoWindow:
+    pass
+
+
+page_mod.vm.KVM_DEVICE = str(TMP / "nokvm")
+plain = page_mod.WindowsAppsPage(NoWindow())
+plain.show()
+app.processEvents()
+check(plain.install.isVisibleTo(plain) and plain.advanced_row.isVisibleTo(plain)
+      and not plain.card.isVisibleTo(plain) and not plain.apps_card.isVisibleTo(plain),
+      "page: without /dev/kvm the Windows programs are there, the virtual machine is not")
+plain.close()
+page_mod.vm.KVM_DEVICE = str(TMP / "kvm")
+check(page_mod.WindowsAppsPage.vm_supported(), "page: virtual machine with KVM and the programs")
 bi.VOORBEELD = True
 
 

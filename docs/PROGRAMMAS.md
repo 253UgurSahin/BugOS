@@ -65,12 +65,14 @@ website. Dit is wat BugOS dan doet (gebouwd 2026-11-24).
   and not the ones that another run that is still going more likely made (an installer, or a run that started later).
   Closing a program that was open while you installed something else therefore asks nothing (review 2026-12-15).
 - **Welkom** > "Wat ga je doen?" heeft de schakelaar **Ik gebruik Microsoft Office**: dan staat Microsoft 365 meteen in het startmenu.
-- **Windows-programma's** (in het startmenu, en in Instellingen > Mijn apps) = `bugos-windows`:
-  - je Windows-programma's, met **Verwijderen** (hun eigen verwijderprogramma, zoals in Windows);
-  - **Onderdelen van Microsoft**: Visual C++ 2015-2022, .NET Framework 4.8, .NET Desktop Runtime 8,
-    Microsoft-lettertypen, DirectX 9, Visual Basic 6 (via `winetricks -q`, dat ze bij Microsoft haalt);
-  - de schakelaar **Microsoft 365 in je startmenu**;
-  - **C:-schijf openen** en **Opnieuw beginnen** (een lege Windows-map; de oude blijft bewaard).
+- **One page** (2026-12): **Settings > Apps and gaming > Windows apps** (Beta) is the one place for Windows apps, on
+  every PC (`bugos_settings_wine.py` for the Wine part). `bugos-windows` without arguments opens it; the separate
+  *Windows programs* window is gone.
+  - **Install a Windows app** (choose an .exe or .msi); the installed programs with **Open** and **Uninstall**;
+  - the switch **Microsoft 365 in Start**;
+  - under **Advanced**: Microsoft components (Visual C++ 2015-2022, .NET Framework 4.8, .NET Desktop Runtime 8,
+    Microsoft fonts, DirectX 9, Visual Basic 6, through `winetricks -q`, which downloads them from Microsoft),
+    **Drive C:** and **Reset Windows apps** (an empty Windows folder; the old one is kept).
 - **Which Wine** (2026-12-14): the image has the stable Wine of Fedora's release repo (11.0 for Fedora 44, with the
   wine-mono that belongs to it), not the development snapshots from `updates` (`build.sh`). Wine 11.22 deadlocked
   MobaXterm 26.7 before its window appeared (Task Manager showed it, the screen did not): an exiting thread holds the
@@ -122,10 +124,10 @@ and show its apps as normal windows, the way WinApps and winboat do. **Settings 
 (`bugos_settings_windows_vm.py`, Beta); the backend is `bugos_windows_vm.py` (no Qt), the command
 `/usr/bin/bugos-windows-vm`; diagnostics go to `journalctl -t bugos-windows-vm`.
 
-- **Where it shows:** only when the processor has hardware virtualization (`/dev/kvm`: AMD-V/SVM or Intel VT-x, on in
-  the firmware) and the image has libvirt, virt-install and FreeRDP. Otherwise the page is not in Settings, search or
-  My apps, and `journalctl -t bugos-settings` says why (`Apps and gaming > Windows apps hidden: ...`);
-  `bugos-settings windows-apps` then opens My apps.
+- **Where it shows:** the *Virtual machine* part of that page only when the processor has hardware virtualization (`/dev/kvm`: AMD-V/SVM or Intel VT-x, on in
+  the firmware) and the image has libvirt, virt-install and FreeRDP. Otherwise the page has no virtual machine rows,
+  search does not find them, and `journalctl -t bugos-settings` says why
+  (`Apps and gaming > Windows apps > Virtual machine hidden: ...`).
 - **Your own Windows:** BugOS never downloads or ships Windows. **Set up** asks for a Windows 10 or 11 disc image
   (`.iso`) you own, the Windows account (name and password), memory, processors and disk (defaults: a quarter of the
   RAM, 4 processors, 80 GB that only grows as Windows writes), and an optional

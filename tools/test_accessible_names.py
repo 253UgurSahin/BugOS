@@ -60,7 +60,7 @@ APPS = [
     ("pdf", "bugos-pdf", []), ("archives", "bugos-uitpakken", []), ("terminal", "bugos-terminal", []),
     ("calculator", "bugos-rekenmachine", []), ("characters", "bugos-tekens", []), ("backup", "bugos-backup", []),
     ("cloud-backup", "bugos-cloud-backup", []), ("disks", "bugos-disks", []), ("welcome", "bugos-welcome", []),
-    ("switch", "bugos-switch", []), ("quarantine", "bugos-quarantaine", []), ("windows", "bugos-windows", []),
+    ("switch", "bugos-switch", []), ("quarantine", "bugos-quarantaine", []),
     ("quarantine-app", "bugos-quarantaine", ["--venster", "true"]), ("password", "password", []),
     ("android", "bugos-android", []), ("print", "bugos-print", ["--preview"]),
     ("app-stopped", "bugos-app-stopped", ["--preview"]),

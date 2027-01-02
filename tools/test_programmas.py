@@ -330,7 +330,6 @@ klopt(not ai.verwijder("../../etc") and not ai.verwijder("bestaat-niet"), "verwi
 
 # ------------------------------------------------------------------------------------------- het venster
 import bugos_ui  # noqa: E402
-from PySide6.QtCore import QProcess  # noqa: E402
 
 app = bugos_ui.maak_app("bugos-programmas-test", "bugos-programmas-test", ["test"])
 stap = {}
@@ -688,9 +687,13 @@ klopt(w.is_office_installatie("OfficeSetup.exe") and w.is_office_installatie("Se
       and not w.is_office_installatie("LibreOffice_25.2.0_Win_x86-64.msi") and not w.is_office_installatie("spel.exe"),
       "het installatieprogramma van Office herkennen (niet LibreOffice)")
 
-# Het venster
+# Settings > Apps and gaming > Windows apps: the one page for Windows programs ('bugos-windows' opens it).
 nep("bugos-exe", 'echo "exe $*" >>"$NEP_LOG"\n')
 venster_w, kopie_w = laad("bugos_windows_app", BIN / "bugos-windows")
+import bugos_settings_wine as sw  # noqa: E402
+import bugos_settings_windows_vm as sp  # noqa: E402
+
+sw.BUGOS_WINDOWS = kopie_w   # the copy that finds the modules in this repository
 
 
 def wait_for(condition, seconds: float = 10) -> bool:
@@ -702,8 +705,8 @@ def wait_for(condition, seconds: float = 10) -> bool:
 
 
 def rows(v) -> list:
-    """The rows under 'Your Windows programs', as the window shows them now."""
-    items = [v.programmas.lay.itemAt(i).widget() for i in range(v.programmas.lay.count())]
+    """The rows under 'Installed', as the page shows them now."""
+    items = [v.programs_card.lay.itemAt(i).widget() for i in range(v.programs_card.lay.count())]
     return [r for r in items if isinstance(r, bugos_ui.Rij)]
 
 
@@ -711,45 +714,56 @@ def titles(v) -> list[str]:
     return [r.titel.text() for r in rows(v)]
 
 
-def stap_windows(v):
-    balk(v, "Windows programs", ("Windows-programma's", "Windows programs"))
-    wait_for(lambda: len(rows(v)) > 1)
-    namen = titles(v)
-    klopt(any("Notepad++" in n for n in namen) and any("Zoom" in n for n in namen),
-          f"venster: je Windows-programma's ({namen})")
-    knoppen = [k for k in v.onderdelen.findChildren(bugos_ui.Knop) if k.text() in ("Toevoegen", "Add")]
-    chips = v.onderdelen.findChildren(bugos_ui.Chip)
-    klopt(len(chips) == 1 and len(knoppen) == len(w.ONDERDELEN) - 1,
-          f"venster: Visual C++ staat erop, de rest kun je toevoegen ({len(chips)}, {len(knoppen)})")
-    v.onderdeel("corefonts", "Microsoft-lettertypen")
-    eind = time.monotonic() + 20
-    while v.proces is not None and time.monotonic() < eind:
-        app.processEvents()
-        time.sleep(0.02)
-    klopt(v.melding.soort == "goed" and "corefonts" in w.onderdelen_erop(),
-          f"venster: een onderdeel toevoegen lukt ({v.melding.tekst.text()!r})")
-    v.office.schuif.setChecked(True)
+def open_page():
+    page = sp.WindowsAppsPage(None)
+    page.resize(900, 900)
+    page.show()
+    page.ververs()
+    return page
+
+
+def messages(page) -> list[str]:
+    said: list[str] = []
+    page.melding.toon = lambda text, kind="info", **_k: said.append(f"{kind}: {text}")
+    return said
+
+
+v = open_page()
+said = messages(v)
+wait_for(lambda: len(rows(v)) > 1)
+namen = titles(v)
+klopt(any("Notepad++" in n for n in namen) and any("Zoom" in n for n in namen),
+      f"page: your Windows programs ({namen})")
+shown = {name: (not add.isHidden(), not there.isHidden()) for name, (_row, add, there) in v.component_rows.items()}
+klopt(shown.pop("vcrun2022") == (False, True) and set(shown.values()) == {(True, False)},
+      "page: Visual C++ is installed, the rest can be added")
+klopt(not any(row.isVisibleTo(v) for row, _a, _t in v.component_rows.values()) and not v.drive_row.isVisibleTo(v),
+      "page: components, drive C: and reset are closed under Advanced")
+v.advanced_row.geklikt.emit()
+klopt(all(row.isVisibleTo(v) for row, _a, _t in v.component_rows.values()) and v.drive_row.isVisibleTo(v)
+      and v.reset_row.isVisibleTo(v), "page: Advanced opens them")
+v.component_rows["corefonts"][1].click()
+klopt(wait_for(lambda: not v.adding, 20) and said[-1].startswith("goed") and "corefonts" in w.onderdelen_erop(),
+      f"page: adding a component works ({said})")
+v.office.click()
+app.processEvents()
+klopt(w.office_staat(), "page: the switch puts Microsoft 365 in Start")
+v.office.click()
+app.processEvents()
+klopt(not w.office_staat(), "page: and takes it out again")
+# A full disk (B056): no file can get any content now. The switch goes back off, and the page says why.
+limit, most = resource.getrlimit(resource.RLIMIT_FSIZE)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, most))
+try:
+    v.office.click()
     app.processEvents()
-    klopt(w.office_staat(), "venster: de schakelaar zet Microsoft 365 in het startmenu")
-    v.office.schuif.setChecked(False)
-    app.processEvents()
-    klopt(not w.office_staat(), "venster: en weer eruit")
-    # A full disk (B056): no file can get any content now. The switch goes back off, and the window says why.
-    limit, most = resource.getrlimit(resource.RLIMIT_FSIZE)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, most))
-    try:
-        v.office.schuif.setChecked(True)
-        app.processEvents()
-    finally:
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, most))
-    klopt(v.melding.soort == "fout" and not v.office.schuif.isChecked() and not w.office_app_staat("word"),
-          f"window: Microsoft 365 on a full disk: the switch is off again, with a message ({v.melding.tekst.text()!r})")
+finally:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, most))
+klopt(said[-1].startswith("fout") and not v.office.isChecked() and not w.office_app_staat("word"),
+      f"page: Microsoft 365 on a full disk: the switch is off again, with a message ({said[-1]!r})")
+v.close()
 
-
-stap["f"] = stap_windows
-venster_w.venster()
-
-# B066: Wine needs seconds to answer, longer when it has to start. The window does not wait for it: it opens at once, with
+# B066: Wine needs seconds to answer, longer when it has to start. The page does not wait for it: it shows at once, with
 # the programs in Wine's registry files or "Loading…", and takes Wine's own list when that comes. This Wine answers when
 # the file ANSWER is there.
 ANSWER, WINE_LIST = TMP / "wine-answers", TMP / "wine-list"
@@ -766,69 +780,67 @@ def registry(*names: str) -> None:
         for n in names))
 
 
-def step_loading(v):
-    klopt(titles(v) in (["Laden…"], ["Loading…"]),
-          f"B066: window: open before Wine has answered, with 'Loading…' and not 'No Windows programs yet' ({titles(v)})")
-    ANSWER.touch()
-    klopt(wait_for(lambda: titles(v) in (["Nog geen Windows-programma's"], ["No Windows programs yet"])),
-          f"B066: window: 'No Windows programs yet' only when Wine says so ({titles(v)})")
-
-
 registry()
 WINE_LIST.write_text("")
-stap["f"] = step_loading
-venster_w.venster()
-
-
-def step_quick_list(v):
-    klopt(titles(v) == ["Alpha"], f"B066: window: the programs in the registry files are there at once ({titles(v)})")
-    ANSWER.touch()
-    klopt(wait_for(lambda: titles(v) == ["Alpha", "Beta"]),
-          f"B066: window: then Wine's own list, with a program that is not in the registry files yet ({titles(v)})")
-    v.ververs()
-    before = rows(v)
-    klopt(wait_for(lambda: not v.poll.isActive()) and rows(v) == before,
-          "B066: window: the same list from Wine changes nothing on screen (the button you are on keeps the focus)")
-    ANSWER.unlink()
-    v.proces, v.removing = QProcess(v), {"sleutel": "Alpha", "naam": "Alpha"}
-    v.verwijderd(0, None)
-    klopt(titles(v) == ["Beta"], f"B066: window: a removed program leaves the list at once ({titles(v)})")
-    ANSWER.touch()
-
+v = open_page()
+klopt(titles(v) in (["Laden…"], ["Loading…"]),
+      f"B066: page: shown before Wine has answered, with 'Loading…' and not 'No Windows apps yet' ({titles(v)})")
+ANSWER.touch()
+klopt(wait_for(lambda: titles(v) in (["Nog geen Windows-apps"], ["No Windows apps yet"])),
+      f"B066: page: 'No Windows apps yet' only when Wine says so ({titles(v)})")
+v.close()
 
 ANSWER.unlink(missing_ok=True)
 registry("Alpha")
 WINE_LIST.write_text("Alpha|||Alpha\nBeta|||Beta\n")
-stap["f"] = step_quick_list
-venster_w.venster()
+v = open_page()
+klopt(titles(v) == ["Alpha"], f"B066: page: the programs in the registry files are there at once ({titles(v)})")
+ANSWER.touch()
+klopt(wait_for(lambda: titles(v) == ["Alpha", "Beta"]),
+      f"B066: page: then Wine's own list, with a program that is not in the registry files yet ({titles(v)})")
+# Uninstall runs the one uninstall window of bugos-windows and drops the program when that says it is gone.
+fake_uninstall = TMP / "fake-uninstall.py"
+fake_uninstall.write_text(f"import sys\nopen({str(WINE_LIST)!r}, 'w').write('Beta|||Beta\\n')\n"
+                          f"open({str(TMP / 'uninstall-args')!r}, 'w').write(' '.join(sys.argv[1:]))\n")
+sw.BUGOS_WINDOWS = fake_uninstall
+said = messages(v)
+registry("Beta")
+buttons = [b for b in rows(v)[0].findChildren(bugos_ui.Knop) if b.text() in ("Verwijderen", "Uninstall")]
+buttons[0].click()
+klopt(wait_for(lambda: titles(v) == ["Beta"]) and (TMP / "uninstall-args").read_text() == "uninstall Alpha"
+      and said[-1].startswith("goed"), f"page: Uninstall removes the program from the list ({titles(v)}, {said})")
+sw.BUGOS_WINDOWS = kopie_w
+v.close()
 
-# B254: "Install a Windows program…" in the window itself opens the file you choose with bugos-exe. When that is done,
-# the list is read again. This bugos-exe installs a program when the file of its name is there.
+# B254: "Choose file…" opens the file you choose with bugos-exe. When that is done, the list is read again. This
+# bugos-exe installs a program when the file of its name is there.
 nep("bugos-exe", f'''for _ in $(seq 200); do [ -e "{TMP}/go-$(basename "$1")" ] && break; sleep 0.05; done
 n="$(basename "$1" .exe)"; echo "$n|||$n" >>"{WINE_LIST}"''')
 chosen = []
 choose = bugos_kiezer.kies_bestand
 bugos_kiezer.kies_bestand = lambda *_a, **_k: chosen.pop(0)
-
-
-def step_install(v):
-    chosen.extend([str(TMP / "Gamma.exe"), str(TMP / "Delta.exe"), None])
-    wait_for(lambda: not v.poll.isActive())
-    for _ in range(3):   # the last time you choose nothing
-        v.kies_exe()
-    (TMP / "go-Gamma.exe").touch()
-    klopt(titles(v) == ["Alpha"] and wait_for(lambda: titles(v) == ["Alpha", "Gamma"]),
-          f"B254: window: a program that you installed from the window is in the list when that is done ({titles(v)})")
-
-
 WINE_LIST.write_text("Alpha|||Alpha\n")
-stap["f"] = step_install
-venster_w.venster()
+v = open_page()
+chosen.extend([str(TMP / "Gamma.exe"), str(TMP / "Delta.exe"), None])
+wait_for(lambda: titles(v) == ["Alpha"])
+for _ in range(3):   # the last time you choose nothing
+    v.install.click()
+(TMP / "go-Gamma.exe").touch()
+klopt(wait_for(lambda: titles(v) == ["Alpha", "Gamma"]),
+      f"B254: page: a program that you installed from the page is in the list when that is done ({titles(v)})")
+v.close()
 bugos_kiezer.kies_bestand = choose
 (TMP / "go-Delta.exe").touch()
-klopt(wait_for(lambda: "Delta" in WINE_LIST.read_text()), "B254: window: an install goes on when you close the window")
+klopt(wait_for(lambda: "Delta" in WINE_LIST.read_text()), "B254: page: an install goes on when you leave the page")
 nep("bugos-exe", 'echo "exe $*" >>"$NEP_LOG"\n')
 nep("wine", WINE_WITH_LIST)
+# 'bugos-windows' itself opens that page (components: at the Microsoft components).
+nep("bugos-settings", 'echo "settings $*" >>"$NEP_LOG"\n')
+for extra, want in (([], "settings windows-apps"),
+                    (["components"], "settings windows-apps --setting microsoft-visual-c-2015-2022")):
+    LOG.unlink(missing_ok=True)
+    r = subprocess.run([sys.executable, str(kopie_w), *extra], capture_output=True, text=True)
+    klopt(r.returncode == 0 and log().strip() == want, f"bugos-windows {' '.join(extra)}: {want} ({log().strip()!r})")
 oud = w.opnieuw_beginnen()
 klopt(oud is not None and oud.exists() and (oud / "system.reg").exists() and not w.prefix().exists(),
       "opnieuw beginnen: de oude Windows-map blijft bewaard, er komt een nieuwe")

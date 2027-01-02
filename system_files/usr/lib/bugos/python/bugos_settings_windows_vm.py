@@ -1,18 +1,20 @@
 """BugOS Settings: Apps and gaming > Windows apps (WindowsAppsPage, key 'windows-apps'). Beta.
 
-Windows programs that do not work with Wine or Proton run in a real Windows virtual machine; each of its apps opens as
-its own window (RemoteApp) from Start. Like Windows' own optional features and Parallels' Coherence, it lives where a
-real OS keeps it: a sub-page of Apps, next to My apps, not a separate wizard.
+The one place for Windows apps, like Installed apps in Windows. It has two parts:
 
-  - Not set up: one row with Set up. The dialog asks for a Windows disc image the user owns (.iso; BugOS never
-    downloads Windows), the Windows account, and the memory, processors and disk for the VM.
-  - Setting up: copying the disc, then Windows installs itself (20 to 40 minutes), with a progress bar and Cancel.
-  - Ready: Start or Stop, memory, processors and disk, the Windows desktop, Share Home folder, the apps with a Start
-    menu entry (Find apps, Add app), and Remove virtual machine.
+  - The Windows programs that run with Wine (bugos_settings_wine): install an .exe or .msi, open or uninstall what is
+    installed, Microsoft 365 in Start, and under Advanced the Microsoft components, drive C: and starting over.
+  - A Windows virtual machine for programs that do not work with Wine or Proton (Office with activation, Adobe, ...),
+    whose apps open as their own windows (RemoteApp) from Start:
+      - Not set up: one row with Set up. The dialog asks for a Windows disc image the user owns (.iso; BugOS never
+        downloads Windows), the Windows account, and the memory, processors and disk for the VM.
+      - Setting up: copying the disc, then Windows installs itself (20 to 40 minutes), with a progress bar and Cancel.
+      - Ready: Start or Stop, memory, processors and disk, the Windows desktop, Share Home folder, the apps with a
+        Start menu entry (Find apps, Add app), and Remove virtual machine.
 
-Shown only when the processor has hardware virtualization (/dev/kvm) and the image has libvirt and FreeRDP; why it is
-hidden goes to the journal (log_hidden). The backend is bugos_windows_vm (no Qt); its own diagnostics go to
-journalctl -t bugos-windows-vm.
+The virtual machine part is only shown when the processor has hardware virtualization (/dev/kvm) and the image has
+libvirt and FreeRDP; why it is hidden goes to the journal (log_hidden). Its backend is bugos_windows_vm (no Qt); its
+own diagnostics go to journalctl -t bugos-windows-vm.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import bugos_pictures
 import bugos_windows_vm as vm
 from bugos_settings_onderdelen import Blad, Keuzes, KiesDialoog, log_hidden, meer_knop, op_achtergrond, schuifje
 from bugos_settings_onderdelen import run_dialog
+from bugos_settings_wine import WineSection
 from bugos_ui import LIJN, Knop, Rij, button_text, label, leeg_groep, platte_tip, px, start, t, vraag_ja
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
@@ -36,7 +39,7 @@ VM_ICON = "virtueel"
 LIJN.setdefault(VM_ICON, '<rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4"/>'
                          '<rect x="6.5" y="6.5" width="11" height="7" rx="1"/><path d="M6.5 9h11"/>')
 
-HIDDEN_WHAT = "Apps and gaming > Windows apps"
+HIDDEN_WHAT = "Apps and gaming > Windows apps > Virtual machine"
 
 
 def gb(n_bytes: int) -> str:
@@ -274,27 +277,29 @@ class AddAppDialog(QDialog):
 
 # --------------------------------------------------------------------------------------------- the page ---
 
-class WindowsAppsPage(Blad):
+class WindowsAppsPage(WineSection, Blad):
     sleutel, icoon = "windows-apps", VM_ICON
     titel_nl, titel_en = "Windows-apps", "Windows apps"
-    uitleg_nl = "Windows-programma's in een virtuele machine, elk in een eigen venster."
-    uitleg_en = "Windows programs in a virtual machine, each in its own window."
-    zoekwoorden = ("windows apps virtual machine virtuele machine vm kvm qemu libvirt winapps winboat remoteapp rdp "
+    uitleg_nl = "Windows-apps installeren en beheren."
+    uitleg_en = "Install and manage Windows apps."
+    zoekwoorden = ("windows apps programma's programs wine exe msi install installeren uninstall verwijderen "
+                   "visual c++ .net dotnet directx fonts lettertypen c: drive schijf virtual machine virtuele machine vm kvm qemu libvirt winapps winboat remoteapp rdp "
                    "remote desktop office microsoft 365 word excel adobe photoshop autocad iso schijfkopie disc image "
                    "windows 11 windows 10 parallels hyper-v")
     setting_keywords = {
+        "install-a-windows-app": "exe msi setup installer programma bestand",
+        "microsoft-365-in-start": "office word excel powerpoint outlook onedrive teams",
+        "advanced": "components onderdelen visual c++ .net directx winetricks",
         "windows-virtual-machine": "set up start stop instellen starten stoppen iso",
         "share-home-folder": "files bestanden tsclient drive",
         "find-apps": "start menu startmenu scan zoeken",
     }
-    # Hidden without hardware virtualization: 'bugos-settings windows-apps' opens My apps instead.
-    instead = "mijnapps"
-
     POLL_MS = 3000
     STOP_GIVE_UP_S = 120
 
     @staticmethod
-    def shown() -> bool:
+    def vm_supported() -> bool:
+        """Can this computer run the virtual machine? Why not goes to the journal."""
         if bi.VOORBEELD:
             return True
         why = vm.unsupported_reason()
@@ -310,9 +315,11 @@ class WindowsAppsPage(Blad):
         self.timer = QTimer(self)
         self.timer.setInterval(self.POLL_MS)
         self.timer.timeout.connect(self.read)
+        self.build_wine()
 
         # The VM: its state with one main action, and (when set up) its size and options.
-        self.card = self.kaart()
+        self.vm_start = self.lay.count()
+        self.card = self.kaart(t("Virtuele machine", "Virtual machine"))
         self.action = Knop(t("Instellen", "Set up"), "hoofd", "lijn:handig")
         self.action.clicked.connect(self.do_action)
         self.more = meer_knop(self.more_items)
@@ -356,7 +363,7 @@ class WindowsAppsPage(Blad):
 
         # The apps with a Start menu entry.
         self.apps_heading = self.lay.count()
-        self.apps_card = self.kaart(t("Apps", "Apps"))
+        self.apps_card = self.kaart(t("Apps in de virtuele machine", "Apps in the virtual machine"))
         self.apps_label = self.lay.itemAt(self.apps_heading).widget()
         self.find = Knop(t("Apps zoeken", "Find apps"), "rand", "lijn:zoek")
         self.find.clicked.connect(lambda _c=False: self.find_apps())
@@ -381,12 +388,21 @@ class WindowsAppsPage(Blad):
         self.ready_parts = [self.apps_label, self.apps_card, self.apps_buttons, self.remove_card]
         for w in self.ready_parts:
             w.hide()
+        vm_end = self.lay.count()
+        self.has_vm = self.vm_supported()
+        if not self.has_vm:
+            for i in range(self.vm_start, vm_end):
+                if widget := self.lay.itemAt(i).widget():
+                    widget.hide()
+        self.build_wine_advanced()
 
     # ---------------------------------------------------------------------------------------------- reading ---
 
     def ververs(self) -> None:
-        self.read()
-        self.timer.start()
+        self.read_wine()
+        if self.has_vm:
+            self.read()
+            self.timer.start()
 
     def hideEvent(self, e) -> None:  # noqa: N802
         self.timer.stop()

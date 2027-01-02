@@ -669,6 +669,20 @@ for computer, (pages, in_start, with_settings) in found.items():
           f"another name: {sorted(k for k in pages if in_start.get(k, pages[k]) != pages[k])})")
     check(with_settings and with_settings <= set(pages),
           f"start: and there no settings of a page it does not have ({sorted(with_settings - set(pages))})")
+# The virtual machine settings of Windows apps: the page is on every PC, these only with hardware virtualization. Start
+# and Settings leave out the same ones, and every one of them is a setting of the index.
+start_loader = importlib.machinery.SourceFileLoader("start_data", str(start_data))
+start_mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("start_data", start_loader))
+sys.modules["start_data"] = start_mod
+start_loader.exec_module(start_mod)
+indexed = {e["anchor"] for e in ss.load_index() if e["page"] == "windows-apps"}
+check(start_mod.WINDOWS_VM_ANCHORS == ss.WINDOWS_VM_ANCHORS and ss.WINDOWS_VM_ANCHORS <= indexed,
+      f"windows apps: the same virtual machine settings for Start and Settings, all in the index "
+      f"({sorted(ss.WINDOWS_VM_ANCHORS - indexed)})")
+left = {e["anchor"] for e in ss.without_virtual_machine(ss.load_index()) if e["page"] == "windows-apps"}
+check({"install-a-windows-app", "microsoft-365-in-start", "advanced", "drive-c"} <= left
+      and not left & ss.WINDOWS_VM_ANCHORS, f"windows apps: without virtualization the programs stay ({sorted(left)})")
+
 check(len(found["everything"][0]) > len(found["nothing extra"][0]) + 4, "start: the two computers of this test differ")
 by_words = {word: [a["pad"] for a in apps if a.get("soort") == "instelling" and "#" not in a["pad"] and word in a["zoek"]]
             for word in ("ouderlijk", "undervolt", "airdrop")}

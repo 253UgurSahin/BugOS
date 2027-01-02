@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Windows programs
-Name[nl]=Windows-programma's
+Name=Windows apps
+Name[nl]=Windows-apps
 GenericName=Programs and features
 GenericName[nl]=Programma's en onderdelen
 Comment=Your Windows programs, components from Microsoft and Microsoft 365
@@ -12,3 +12,5 @@ Categories=System;
 Keywords=windows;wine;exe;msi;office;microsoft;365;word;excel;dotnet;.net;visual c++;directx;winetricks;programs;
 Keywords[nl]=windows;wine;exe;msi;office;microsoft;365;word;excel;dotnet;.net;visual c++;directx;winetricks;programma's;onderdelen;
 Terminal=false
+# Only for old pins and for the window of the installer and uninstaller: Settings search finds Windows apps.
+NoDisplay=true

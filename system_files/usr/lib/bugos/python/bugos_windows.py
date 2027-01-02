@@ -35,23 +35,17 @@ WINETRICKS = os.environ.get("BUGOS_WINETRICKS", "winetricks")
 # (winetricks-naam, naam nl, naam en, uitleg nl, uitleg en). Alleen deze namen gaan naar winetricks.
 ONDERDELEN = [
     ("vcrun2022", "Microsoft Visual C++ 2015-2022", "Microsoft Visual C++ 2015-2022",
-     "Veel programma's en spellen hebben dit nodig ('MSVCP140.dll ontbreekt').",
-     "Many programs and games need this ('MSVCP140.dll is missing')."),
+     "Lost 'MSVCP140.dll ontbreekt' op", "Fixes 'MSVCP140.dll is missing'"),
     ("dotnet48", ".NET Framework 4.8", ".NET Framework 4.8",
-     "Voor programma's die met .NET gemaakt zijn. Downloaden en installeren duurt een kwartier.",
-     "For programs made with .NET. Downloading and installing takes 15 minutes."),
+     "Duurt ongeveer een kwartier", "Takes about 15 minutes"),
     ("dotnetdesktop8", ".NET Desktop Runtime 8", ".NET Desktop Runtime 8",
-     "Voor nieuwere .NET-programma's ('.NET 8 is vereist').",
-     "For newer .NET programs ('.NET 8 is required')."),
+     "Lost '.NET 8 is vereist' op", "Fixes '.NET 8 is required'"),
     ("corefonts", "Microsoft-lettertypen", "Microsoft fonts",
-     "Arial, Times New Roman, Verdana en meer: documenten en programma's zien er dan uit zoals op Windows.",
-     "Arial, Times New Roman, Verdana and more: documents and programs then look like on Windows."),
+     "Arial, Times New Roman, Verdana en meer", "Arial, Times New Roman, Verdana and more"),
     ("d3dx9", "DirectX 9", "DirectX 9",
-     "Voor oudere spellen ('d3dx9_43.dll ontbreekt').",
-     "For older games ('d3dx9_43.dll is missing')."),
+     "Lost 'd3dx9_43.dll ontbreekt' op", "Fixes 'd3dx9_43.dll is missing'"),
     ("vb6run", "Visual Basic 6", "Visual Basic 6",
-     "Voor oude programma's ('MSVBVM60.DLL ontbreekt').",
-     "For old programs ('MSVBVM60.DLL is missing')."),
+     "Lost 'MSVBVM60.DLL ontbreekt' op", "Fixes 'MSVBVM60.DLL is missing'"),
 ]
 ONDERDEEL_NAMEN = {o[0] for o in ONDERDELEN}
 

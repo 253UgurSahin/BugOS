@@ -1,9 +1,9 @@
 #!/usr/bin/python3
 """BugOS: Windows-programma's, zoals 'Programma's en onderdelen' in Windows.
 
-    bugos-windows                   het venster: je Windows-programma's (verwijderen), een .exe installeren,
-                                    onderdelen van Microsoft (Visual C++, .NET, lettertypen, DirectX), Microsoft 365
-                                    in je startmenu, de C:-schijf, opnieuw beginnen
+    bugos-windows                   open Settings > Apps and gaming > Windows apps (install, open and uninstall
+                                    Windows programs, Microsoft 365, components, drive C:, start over)
+    bugos-windows components        the same page, opened at the Microsoft components
     bugos-windows onderdeel <naam>  een onderdeel installeren (winetricks), zonder venster
     bugos-windows office aan|uit    Microsoft 365 (web-apps) in of uit je startmenu: aan zet Word, Excel, PowerPoint,
                                     Outlook, OneDrive en Teams neer; uit haalt alle apps van Microsoft 365 weg
@@ -20,7 +20,6 @@ De logica staat in /usr/lib/bugos/python/bugos_windows.py.
 """
 
 import os
-import subprocess
 import sys
 
 sys.path.insert(0, "/usr/lib/bugos/python")
@@ -168,279 +167,13 @@ def uninstall(args: list[str]) -> int:
     return code
 
 
-def venster() -> int:
-    import queue
-    import threading
-
-    from bugos_base import start_process
-    from bugos_ui import (Banner, Chip, Groep, Knop, Rij, SchakelRij, TitleBar, label, leeg_groep, maak_app, schuifbaar,
-                          sectie, start, t, uitvoeren, vraag_ja)
-    from PySide6.QtCore import QProcess, QTimer
-    from PySide6.QtWidgets import QApplication, QHBoxLayout, QVBoxLayout, QWidget
-    import bugos_kiezer as kiezer   # de BugOS-bestandskiezer (in de stijl van Bestanden), niet die van KDE
-
-    class Venster(QWidget):
-        def __init__(self):
-            super().__init__()
-            self.setWindowTitle(t("Windows-programma's", "Windows programs"))
-            self.resize(720, 640)
-            buiten = QVBoxLayout(self)
-            buiten.setContentsMargins(0, 0, 0, 0)
-            buiten.setSpacing(0)
-            # The window's own title bar (the small-app pattern): the name at 14 px, minimize and close, no hairline.
-            # It replaces the big page title.
-            self.titlebar = TitleBar(line=False, buttons=("min", "close"), title_only=True)
-            self.titlebar.set_title(t("Windows-programma's", "Windows programs"))
-            buiten.addWidget(self.titlebar)
-            binnen = QWidget()
-            buiten.addWidget(schuifbaar(binnen))
-            lay = QVBoxLayout(binnen)
-            lay.setContentsMargins(32, 12, 32, 24)
-            lay.setSpacing(12)
-            lay.addWidget(label(t("Windows-programma's (.exe en .msi) met Wine. Niet elk programma werkt.",
-                                  "Windows programs (.exe and .msi) with Wine. Not every program works."), "sub"))
-            self.melding = Banner("", "info")
-            lay.addWidget(self.melding)
-
-            # Je programma's
-            lay.addWidget(sectie(t("Je Windows-programma's", "Your Windows programs")))
-            self.programmas = Groep()
-            lay.addWidget(self.programmas)
-            rij = QHBoxLayout()
-            self.installeer = Knop(t("Een Windows-programma installeren…", "Install a Windows program…"), "hoofd",
-                                   "lijn:download")
-            self.installeer.clicked.connect(self.kies_exe)
-            self.c_knop = Knop(t("C:-schijf openen", "Open drive C:"), "rand", "lijn:schijf")
-            self.c_knop.clicked.connect(lambda: start("bugos-files", str(w.prefix() / "drive_c")))
-            rij.addWidget(self.installeer)
-            rij.addWidget(self.c_knop)
-            rij.addStretch(1)
-            lay.addLayout(rij)
-
-            # Onderdelen van Microsoft
-            lay.addWidget(sectie(t("Onderdelen van Microsoft", "Components from Microsoft"), wrap=True))
-            lay.addWidget(label(t("Voor programma's die een .dll, .NET of Visual C++ nodig hebben. Wordt bij "
-                                  "Microsoft gedownload.",
-                                  "For programs that need a .dll, .NET or Visual C++. Downloaded from "
-                                  "Microsoft."), "klein"))
-            self.onderdelen = Groep()
-            lay.addWidget(self.onderdelen)
-
-            # Microsoft 365: één schakelaar voor de vaste apps (aan: office_aan, uit: office_uit haalt alles weg). Elke
-            # app los (ook OneNote, To Do, Teams voor werk of school ...) staat in de Winkel; dat zegt de tekst.
-            lay.addWidget(sectie(t("Microsoft Office", "Microsoft Office")))
-            self.office = SchakelRij(
-                t("Microsoft 365 in je startmenu", "Microsoft 365 in your start menu"),
-                t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams op het web, elk in een eigen venster.",
-                  "Word, Excel, PowerPoint, Outlook, OneDrive and Teams on the web, each in its own window."),
-                w.office_staat(), "lijn:document")
-            self.office.setProperty("kaart", "true")
-            self.office.omgezet.connect(self.zet_office)
-            lay.addWidget(self.office)
-
-            # Opnieuw beginnen
-            lay.addWidget(sectie(t("Werkt het niet meer?", "Not working anymore?")))
-            opnieuw = Groep()
-            self.opnieuw = Knop(t("Opnieuw beginnen…", "Start over…"), "rand", "lijn:verversen")
-            self.opnieuw.clicked.connect(self.opnieuw_beginnen)
-            opnieuw.voeg(Rij("verversen", t("Opnieuw beginnen met Windows-programma's",
-                                            "Start over with Windows programs"),
-                             t("Een lege Windows-map. De oude blijft bewaard.",
-                               "An empty Windows folder. The old one is kept."), self.opnieuw))
-            lay.addWidget(opnieuw)
-            lay.addStretch(1)
-
-            self.proces: QProcess | None = None
-            self.bezig_met = ""
-            # The programs in the window, None as long as they are not known. Wine is asked in the background: it needs
-            # a second or more, longer when it has to start.
-            self.listed: list[dict] | None = None
-            self.question = 0   # counts the questions: only the answer to the last one is used
-            self.answers: queue.Queue = queue.Queue()
-            self.poll = QTimer(self)
-            self.poll.setInterval(100)
-            self.poll.timeout.connect(self.read_answer)
-            # What you opened with "Install a Windows program…": when that is done, the list is read again.
-            self.opened: list[subprocess.Popen] = []
-            self.watch = QTimer(self)
-            self.watch.setInterval(500)
-            self.watch.timeout.connect(self.look_at_opened)
-            self.ververs()
-
-        # ------------------------------------------------------------------ vullen
-        def ververs(self) -> None:
-            """Ask Wine for the programs again. Until it answers: the ones already shown, or at first the ones in its
-            registry files."""
-            self.question += 1
-            self.poll.stop()
-            if not w.is_klaar():
-                self.listed = []
-            else:
-                if self.listed is None:
-                    self.listed = w.programmas(ask_wine=False) or None
-
-                def ask(answers=self.answers, question=self.question) -> None:   # (its own thread: no widgets here)
-                    answers.put((question, w.programmas()))
-                threading.Thread(target=ask, daemon=True).start()
-                self.poll.start()
-            self.show_all()
-
-        def read_answer(self) -> None:
-            while not self.answers.empty():
-                question, programs = self.answers.get_nowait()
-                if question == self.question:
-                    self.poll.stop()
-                    if programs != self.listed:
-                        self.listed = programs
-                        self.show_programs()
-
-        def show_programs(self) -> None:
-            leeg_groep(self.programmas)
-            if self.listed is None:
-                self.programmas.voeg(Rij("apps", t("Laden…", "Loading…")))
-            elif not self.listed:
-                self.programmas.voeg(Rij("apps", t("Nog geen Windows-programma's", "No Windows programs yet"),
-                                         t("Dubbelklik op een .exe of .msi, of gebruik de knop hieronder.",
-                                           "Double-click an .exe or .msi, or use the button below.")))
-            for p in self.listed or []:
-                weg = Knop(t("Verwijderen", "Remove"), "stil", "lijn:prullenbak")
-                weg.setAccessibleDescription(p["naam"])
-                weg.setEnabled(self.proces is None)
-                weg.clicked.connect(lambda _c=False, p=p: self.verwijder(p))
-                self.programmas.voeg(Rij("computer", p["naam"], "", weg))
-
-        def show_all(self) -> None:
-            klaar = w.is_klaar()
-            bezig = self.proces is not None
-            self.show_programs()
-            self.c_knop.setEnabled(klaar)
-            leeg_groep(self.onderdelen)
-            erop = w.onderdelen_erop() if klaar else set()
-            for naam, nl, en, uitleg_nl, uitleg_en in w.ONDERDELEN:
-                if naam in erop:
-                    rechts = Chip(t("Staat erop", "Installed"), "goed")
-                else:
-                    rechts = Knop(t("Bezig…", "Working…") if self.bezig_met == naam else t("Toevoegen", "Add"), "rand")
-                    rechts.setAccessibleDescription(t(nl, en))
-                    rechts.setEnabled(not bezig)
-                    rechts.clicked.connect(lambda _c=False, n=naam, x=t(nl, en): self.onderdeel(n, x))
-                self.onderdelen.voeg(Rij("doos", t(nl, en), t(uitleg_nl, uitleg_en), rechts))
-            self.opnieuw.setEnabled(klaar and not bezig)
-
-        # ------------------------------------------------------------------ doen
-        def kies_exe(self) -> None:
-            from pathlib import Path
-            # (Hoofdletters tellen in de BugOS-kiezer niet: *.exe vindt ook SETUP.EXE.)
-            pad = kiezer.kies_bestand(self, t("Een Windows-programma kiezen", "Choose a Windows program"),
-                                      str(Path.home() / "Downloads"),
-                                      t("Windows-programma's (*.exe *.msi)", "Windows programs (*.exe *.msi)"))
-            if pad and (opened := start_process("bugos-exe", pad)):
-                self.opened.append(opened)
-                self.watch.start()
-
-        def look_at_opened(self) -> None:
-            busy = [p for p in self.opened if p.poll() is None]
-            if len(busy) == len(self.opened):
-                return
-            self.opened = busy
-            if not busy:
-                self.watch.stop()
-            self.ververs()
-
-        def onderdeel(self, naam: str, mooi: str) -> None:
-            if self.proces is not None:
-                return
-            if not w.is_klaar():
-                self.melding.zet(t("Open eerst één Windows-programma: dan zet BugOS alles klaar.",
-                                   "Open one Windows program first: then BugOS prepares everything."), "let_op")
-                return
-            self.bezig_met = naam
-            self.mooi = mooi
-            self.melding.zet(t(f"{mooi} wordt toegevoegd. Dit kan even duren…", f"Adding {mooi}. This can take a "
-                               "while…"), "bezig")
-            self.proces = QProcess(self)
-            self.proces.finished.connect(self.onderdeel_klaar)
-            self.show_all()
-            self.proces.start(sys.executable, [__file__, "onderdeel", naam])
-
-        def onderdeel_klaar(self, code: int, _status) -> None:
-            self.proces.deleteLater()
-            self.proces = None
-            self.bezig_met = ""
-            if code == 0:
-                self.melding.zet(t(f"{self.mooi} is toegevoegd. Probeer je programma opnieuw.",
-                                   f"{self.mooi} has been added. Try your program again."), "goed")
-            else:
-                self.melding.zet(t(f"{self.mooi} toevoegen lukte niet. Heb je internet? Probeer het nog eens.",
-                                   f"Adding {self.mooi} did not work. Are you online? Try again."), "fout")
-            self.ververs()
-
-        def verwijder(self, p: dict) -> None:
-            if not w.SLEUTEL.match(p["sleutel"]) or self.proces is not None:
-                return
-            # Like Windows: the one uninstall window ('bugos-windows uninstall') asks once, runs the program's own
-            # uninstaller (without questions when it can) and tidies Start; this list waits and then reads again.
-            self.removing = p
-            self.proces = QProcess(self)
-            self.proces.setProcessEnvironment(self._omgeving())
-            self.proces.finished.connect(self.verwijderd)
-            self.show_all()
-            self.proces.start(sys.executable, ["-I", os.path.abspath(__file__), "uninstall", p["sleutel"]])
-
-        def verwijderd(self, code: int, _status) -> None:
-            self.proces.deleteLater()
-            self.proces = None
-            naam = self.removing["naam"]
-            if code == 0:
-                self.listed = [p for p in self.listed or [] if p["sleutel"] != self.removing["sleutel"]]
-                self.melding.zet(t(f"{naam} is verwijderd.", f"{naam} has been uninstalled."), "goed")
-            elif code == 1:
-                self.melding.zet(t(f"{naam} staat er nog.", f"{naam} is still installed."), "info")
-            self.ververs()
-
-        def _omgeving(self):
-            from PySide6.QtCore import QProcessEnvironment
-            omg = QProcessEnvironment.systemEnvironment()
-            for k, v in w.omgeving().items():
-                if k in ("WINEPREFIX", "WINEDEBUG"):
-                    omg.insert(k, v)
-            return omg
-
-        def zet_office(self, aan: bool) -> None:
-            """De schakelaar 'Microsoft 365 in je startmenu': aan zet de vaste apps neer, uit haalt alle apps van
-            Microsoft 365 weg (ook die je los in de Winkel installeerde)."""
-            if aan:
-                try:
-                    w.office_aan()
-                except OSError:   # a full disk
-                    self.office.schuif.zet_stil(False)
-                    self.melding.zet(t("{} in je startmenu zetten lukte niet. Probeer het nog eens.",
-                                       "Adding {} to your start menu did not work. Try again.")
-                                     .format("Microsoft 365"), "fout")
-                    return
-                self.melding.zet(t("Word, Excel, PowerPoint, Outlook, OneDrive en Teams staan in je startmenu. Log in "
-                                   "met je Microsoft-account.", "Word, Excel, PowerPoint, Outlook, OneDrive and Teams "
-                                   "are in your start menu. Sign in with your Microsoft account."), "goed")
-            else:
-                w.office_uit()
-                self.melding.zet(t("Microsoft 365 is uit je startmenu.", "Microsoft 365 is out of your start menu."),
-                                 "info")
-
-        def opnieuw_beginnen(self) -> None:
-            if not vraag_ja(self, t("Opnieuw beginnen?", "Start over?"),
-                            t("Je Windows-programma's verdwijnen uit je startmenu. De oude Windows-map blijft bewaard "
-                              "(in ~/.local/share/bugos), dus bestanden die erin staan raak je niet kwijt.",
-                              "Your Windows programs disappear from your start menu. The old Windows folder is kept "
-                              "(in ~/.local/share/bugos), so you do not lose files in it."),
-                            t("Opnieuw beginnen", "Start over"), enter_is_nee=True):
-                return
-            oud = w.opnieuw_beginnen()
-            self.melding.zet(t(f"Klaar. De oude map heet nu {oud.name}." if oud else "Klaar.",
-                               f"Done. The old folder is now called {oud.name}." if oud else "Done."), "goed")
-            self.ververs()
-
-    app = QApplication.instance() or maak_app("bugos-windows", "bugos-windows", sys.argv)
-    return uitvoeren(app, Venster())
+def venster(*args: str) -> int:
+    """The Windows programs are on one page: Settings > Apps and gaming > Windows apps."""
+    try:
+        os.execvp("bugos-settings", ["bugos-settings", "windows-apps", *args])
+    except OSError as e:
+        w.log(f"could not open Settings: {e}")
+        return 1
 
 
 def main(args: list[str]) -> int:
@@ -451,6 +184,8 @@ def main(args: list[str]) -> int:
         return cli(args)
     if args and args[0] == "uninstall":
         return uninstall(args[1:])
+    if args == ["components"]:
+        return venster("--setting", "microsoft-visual-c-2015-2022")
     if args:
         print(GEBRUIK, file=sys.stderr)
         return 2

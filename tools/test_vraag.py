@@ -97,11 +97,11 @@ TEKSTEN = {
                 "Otherwise it may not work on BugOS: check the BugOS Store for a BugOS version."),
     "werkt_niet": ("vraag",
                    "Helaas, \"spel.exe\" werkt niet op BugOS (nog niet).\n\nVaak mist er een onderdeel van "
-                   "Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-programma's en het daarna "
+                   "Microsoft, zoals Visual C++ of .NET. Wil je dat toevoegen in Windows-apps > Geavanceerd en het daarna "
                    "opnieuw proberen?\n\nTip: kijk ook in de BugOS Winkel of er een versie voor BugOS is. Je computer "
                    "is niet kapot, er is niks veranderd.",
                    "Sorry, \"spel.exe\" does not work on BugOS (yet).\n\nOften a component from Microsoft is "
-                   "missing, like Visual C++ or .NET. Do you want to add it in Windows programs and then try "
+                   "missing, like Visual C++ or .NET. Do you want to add it in Windows apps > Advanced and then try "
                    "again?\n\nTip: also check the BugOS Store for a BugOS version. Your computer is fine, nothing "
                    "has changed."),
     "niet_gevonden": ("fout", "Bestand niet gevonden.", "File not found."),

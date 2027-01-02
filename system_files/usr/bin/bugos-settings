@@ -764,7 +764,7 @@ class Instellingen(Venster):
 
     # Pagina's waar je een KDE-venster voor opent (koppelen, printer toevoegen) of een app voor installeert:
     # kom je terug in Instellingen, dan opnieuw kijken (U227).
-    VERVERS_BIJ_TERUGKOMEN = ("bluetooth", "printers", "programmas", "mijnapps")
+    VERVERS_BIJ_TERUGKOMEN = ("bluetooth", "printers", "programmas", "mijnapps", "windows-apps")
 
     def changeEvent(self, e) -> None:  # noqa: N802
         super().changeEvent(e)
@@ -835,7 +835,11 @@ class Instellingen(Venster):
                     klasse.sleutel, {"nl": klasse.titel_nl, "en": klasse.titel_en},
                     {"nl": klasse.uitleg_nl, "en": klasse.uitleg_en}, klasse.zoekwoorden, klasse.icoon,
                     self.page_trail(klasse.sleutel), zoeksleutel(f"{klasse.titel_nl} {klasse.titel_en} {group}")))
-            self._candidates = search.candidates(pages, search.load_index(), self._kde_modules or [],
+            entries = search.load_index()
+            windows = self.paginas.get("windows-apps")
+            if windows is not None and not windows.vm_supported():
+                entries = search.without_virtual_machine(entries)
+            self._candidates = search.candidates(pages, entries, self._kde_modules or [],
                                                  t("Geavanceerd", "Advanced"))
         return self._candidates
 

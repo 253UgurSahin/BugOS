@@ -248,10 +248,6 @@ class AppsPagina(Blad):
         self.android = Knop(t("Android-apps", "Android apps"), "rand", "lijn:telefoon")
         self.android.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-android"))
         self.lay.addWidget(self.android, 0, Qt.AlignmentFlag.AlignLeft)
-        # Windows-programma's: onderdelen van Microsoft, Microsoft 365, de C:-schijf (bugos-windows).
-        self.windows = Knop(t("Windows-programma's", "Windows programs"), "rand", "lijn:computer")
-        self.windows.clicked.connect(lambda _c=False: None if bi.VOORBEELD else start("bugos-windows"))
-        self.lay.addWidget(self.windows, 0, Qt.AlignmentFlag.AlignLeft)
 
     def ververs(self) -> None:
         # Tijdens het verwijderen niet opnieuw lezen: dan zou de knop 'Bezig…' verdwijnen.
