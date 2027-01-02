@@ -214,16 +214,22 @@ pixels for older programs. Settings > Easier to see > Bigger pointer keeps worki
 - **File types** (December 2026): you see what a file is without reading its name, by shape and by colour (never by colour
   alone): an archive is an amber folder with a zipper, a program or package a purple tile, a disc image a disc, a document,
   photo, song or video a sheet full of its own colour with a white sign, and plain text a white sheet. The extension is on it
-  and the type stands in words below the name. One place decides it all: `bugos_file_kinds.py`, for Files, the Open window,
+  and in the list (and under a document's first page) the type stands in words. One place decides it all: `bugos_file_kinds.py`, for Files, the Open window,
   Extract, Start and the icon theme of the desktop (`tools/icons/places_paper.py`).
 - **Files: finding things** (Beta): buttons above the files show one type (Archives, Programs, Documents, ...), in Downloads
   always and elsewhere from 12 files on. Downloads has the newest on top, "Today" and "Yesterday" as the date, and folders among
   the files; how you sort a folder is remembered for that folder. The search field knows types too ("zip", "photo").
-- **Files: tabs** (December 2026, Beta): a row of tabs above the files from the second one on, each with its own place, Back, search and
-  choice. The + in the title bar and Ctrl+T open one; the open tab is on `knop`, the others have an outline (`rand`).
-- **Files: command bar** (December 2026, Beta): 32 px high above the files, no surface of its own. What cannot be done now is grey
-  and stays in its place; only Extract all comes and goes, after the others. In a narrow window the words go first, then the
-  buttons at the end, which are in "..." then. For the keyboard it is one stop with arrows. Files has no floating bar.
+- **Files: calm** (January 2027, Beta): one line over the files and nothing at the bottom. The name of the folder big (`titel`),
+  how many items next to it, the buttons at the right. The free space stands there only on a drive; the icon size is under
+  View > Icon size (and Ctrl + mouse wheel). A tile has the name at 14 px; the type in words stands under it only for a
+  document with its first page as its picture.
+- **Files: tabs** (Beta): a row of pills above the folder's name, only from the second tab on, each with its own place, Back,
+  search and choice. Ctrl+T, a middle click or "..." > New tab open one; the + stands after the tabs. The open tab is on
+  `knop`, the others have an outline (`rand_sterk`).
+- **Files: buttons** (Beta): only what you can use now, never grey ones. Nothing chosen: New, Sort, "..." (and Paste when
+  there is something to paste). Something chosen: Rename, Cut, Copy, Delete, "...". Buttons that come and go stand at the
+  left, so the others do not move. In a narrow window the words go first, then the buttons at the end, which are in "..."
+  then. For the keyboard it is one stop with arrows. Files has no floating bar.
 - **Files: groups by date** (December 2026, Beta): a heading of 34 px (13 px semibold, `tekst2`) with a thin line (`rand`) after it.
 - **Files: preview pane** (December 2026, Beta): 260 px at the right with a line before it, off until you ask for it. The files keep
   at least 300 px, else the button is grey and says why; so it does in the columns, which have their own preview.
@@ -277,7 +283,7 @@ All BugOS apps (Files, Settings, Task Manager, Store) sit in the same shell, fro
 - **Rows** (`Rij`): icon, name, one line of explanation, and on the right a switch, a button or an arrow.
   A row should preferably be clickable itself (click the network to connect); separate buttons only where they are
   really needed, the rest behind "…".
-- **Choosing** happens with a floating bar at the bottom (`ActieBalk`): "Firefox · Close · Force close". (Files has a command bar at the top.)
+- **Choosing** happens with a floating bar at the bottom (`ActieBalk`): "Firefox · Close · Force close". (Files has its buttons beside the folder's name.)
 - **Headings** above cards are normal sentences ("Networks nearby"), not all capitals.
 - **Red** is only an accent: the main button, a switch that is on, the selected section on the left. Meters,
   small charts and selected tiles are gray; folders have a soft BugOS tint.

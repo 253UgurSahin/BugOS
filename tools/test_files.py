@@ -2670,15 +2670,20 @@ _g2 = venster.lijst.gridSize()
 klopt(_g2.width() > _g1.width() and _g2.height() > _g1.height() and venster.zoom_levels["tegels"] == 1.125,
       f"zoom: Ctrl+Plus makes the tiles bigger ({_g1.width()}x{_g1.height()} -> {_g2.width()}x{_g2.height()})")
 klopt(_json_z.loads(_zpad.read_text()).get("tegels") == 1.125, "zoom: the size is kept in ~/.config/bugos/bestanden-zoom")
-klopt(venster.zoom_balk.isVisibleTo(venster) and venster.zoom_balk.value() == 1.125
+_view = [a.menu() for a in venster.view_menu().actions()]
+venster.size_menu.popup(venster.mapToGlobal(venster.rect().center()))
+for _ in range(10):
+    app.processEvents()
+klopt(venster.size_menu in _view and venster.zoom_balk.isVisible() and venster.zoom_balk.value() == 1.125
       and venster.zoom_balk.schuif.maximum() == len(_zm.ZOOM_STEPS["tegels"]) - 1,
-      "zoom: the slider at the bottom right shows the size of the tiles")
-# B666: the app-wide style made these two buttons 32 px high in a bar of 25, so their icons were 3 px lower than the slider.
+      "zoom: the slider under View > Icon size shows the size of the tiles")
+# B666: the app-wide style made these two buttons 32 px high beside a slider of 25, so their icons were 3 px lower than the slider.
 _bar = venster.zoom_balk
 klopt(all(_bar.rect().contains(_k.geometry()) and abs(_k.geometry().center().y() - _bar.schuif.geometry().center().y()) <= 1
           and _k.width() == _k.height() == _zm.px(28) for _k in (_bar.kleiner, _bar.groter)),
-      f"zoom: the two buttons fit in the bar, at the height of the slider ({_bar.height()}, "
+      f"zoom: the two buttons fit beside the slider, at its height ({_bar.height()}, "
       f"{[(_k.geometry().y(), _k.height()) for _k in (_bar.kleiner, _bar.schuif, _bar.groter)]})")
+venster.size_menu.close()
 
 
 def _wiel(dy: int, ctrl: bool = True) -> None:
@@ -2962,10 +2967,10 @@ venster.set_zoom(1.0, "kolommen")
 venster.hide()
 _sh.rmtree(_kz)
 venster.open_computer()
-klopt(venster.zoom_balk.isHidden(), "zoom: no slider on Storage (nothing to zoom there)")
+klopt(venster.commands.isHidden(), "zoom: no View menu, so no slider, on Storage (nothing to zoom there)")
 venster.zet_weergave("tegels")
 venster.ga_naar(_c)
-klopt(not venster.zoom_balk.isHidden() and venster.zoom_balk.value() == 1.0, "zoom: back in a folder, the slider is back")
+klopt(not venster.commands.isHidden() and venster.zoom_balk.value() == 1.0, "zoom: back in a folder, the slider shows its size again")
 # Kept for the next window, per view.
 venster.set_zoom(2.0, "tegels")
 _w2 = b.Bestanden(_c)
@@ -5210,7 +5215,7 @@ def _keys702(mode: str, *steps: str, start: str | Path = "") -> list:
 _list702, _same702 = (_keys702(mode, "in", "Down", "Down", "Up", "End", "Home", "Tab", "Backtab") for mode in ("details", "kolommen"))
 klopt([(*s[:3], s[4]) for s in _same702] == [(*s[:3], s[4]) for s in _list702] and [s[0] for s in _same702] ==
       ["Travel", "Trips", "b.txt", "Trips", "c.txt", "Travel", "Travel", "Travel"]
-      and _same702[1] == ("Trips", ["Trips"], ["Trips"], "B702/Trips", "files", "B702") and _same702[6][4] == "QSlider",
+      and _same702[1] == ("Trips", ["Trips"], ["Trips"], "B702/Trips", "files", "B702") and _same702[6][4] == "TitleCrumb",
       f"B702: in the columns the keys do the same as in the list, from Tab on ({_same702}, the list: {_list702})")
 klopt(_same702[0] == ("Travel", [], ["Travel"], "B702", "files", "B702"),
       f"B702: with Tab you come in on the first row, and nothing is chosen yet: the path at the top stays ({_same702[0]})")
@@ -5236,7 +5241,7 @@ klopt([(s[0], s[1], s[3], s[4]) for s in _empty702] == [("Hotel", [], "B702/Trav
       ("-", [], "B702/Travel/Rome", "files"), ("Hotel", ["Hotel"], "B702/Travel/Rome/Hotel", "files")],
       f"B702: and after an empty folder the columns get the keys back ({_empty702})")
 _out702, _outlist702 = (_keys702(mode, steps, "Tab", "Backtab", "Backtab") for mode, steps in (("kolommen", "in Right"), ("details", "in Down")))
-klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in _out702] == ["files", "QSlider", "files", "bar"] and _out702[2][0] == "Rome",
+klopt([s[4] for s in _out702] == [s[4] for s in _outlist702] and [s[4] for s in _out702] == ["files", "TitleCrumb", "files", "bar"] and _out702[2][0] == "Rome",
       f"B702: for Tab the columns are one place, also deeper down ({_out702}, the list: {_outlist702})")
 
 

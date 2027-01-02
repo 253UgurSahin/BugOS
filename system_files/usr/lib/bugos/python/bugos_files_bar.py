@@ -1,8 +1,9 @@
-"""Files: the command bar above the files, like the Explorer of Windows 11: New, Cut, Copy, Paste, Rename, Delete, Sort, View, more and Preview.
+"""Files: the buttons at the right of the folder's name: New, Sort and more. Only what you can use now is there.
 
-  - CommandBar is the bar. It is always there in a folder, so what you can do with a file is always in the same place; what is not possible now is
-    grey. In a window that is too narrow the words go, then the buttons at the end: those are in the "more" menu then.
-  - Commands is the part of the window with the menus behind New, Sort, View and more, and what is possible now.
+  - Nothing chosen: New, Sort and "...", with Paste before them when there is something to paste.
+  - Something chosen: Rename, Cut, Copy, Delete and "...". What does not belong is not shown, instead of grey.
+  - The buttons stand at the right, so "..." never moves. In a window that is too narrow the words go, then the buttons at the end: those are in
+    the "more" menu then.
 
 Every action is the same one as in the menu under the right mouse button (bugos_files_bewerken)."""
 
@@ -10,14 +11,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from bugos_files_drive import beta_chip
 from bugos_files_plekken import extensions_shown, keep_extensions, read_extensions
 from bugos_files_silent import is_file
 from bugos_uitpakken import is_archief
-from bugos_ui import K, chosen_css, for_once, lijn_icoon, platte_tip, px, ring_around, schaal_css, t
+from bugos_ui import K, for_once, lijn_icoon, platte_tip, px, ring_around, schaal_css, t
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QSizePolicy, QWidget
 
 ICON = 18
 ARROW = 14
@@ -31,7 +31,6 @@ QPushButton#command[opens="true"] {{ padding-right: 25px; }}
 QPushButton#command:hover {{ background: {K['knop']}; }}
 QPushButton#command:pressed {{ background: {K['knop_hover']}; }}
 QPushButton#command:disabled {{ color: {K['text_off']}; background: transparent; }}
-QPushButton#command:checked {{ {chosen_css('knop_hover')} }}
 """)
 
 
@@ -78,18 +77,21 @@ class CommandBar(QWidget):
 
     # When there is no room: these are only an icon first; in the end the last ones go (then they are in "more").
     PLAIN = ("cut", "copy", "paste", "rename", "delete")
-    LAST = ("preview", "extract", "view", "sort", "delete", "rename", "paste", "copy", "cut")
+    LAST = ("extract", "sort", "delete", "rename", "paste", "copy", "cut")
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("commands")
         self.setAccessibleName(t("Opdrachten", "Commands"))
+        # Its width is what the name of the folder leaves, whatever is in it (else showing a button changes the room, while fit() is busy).
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.buttons: dict[str, CommandButton] = {}
-        self._lines: list[tuple[QFrame, set[str]]] = []
         self._fitted: tuple = ()
+        self._busy = False
         self._lay = QHBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self._lay.setSpacing(px(2))
+        self._lay.addStretch(1)     # (the buttons stand at the right)
         self.setStyleSheet(style())
 
     def add(self, key: str, icon: str, words: str, do: Callable[[], None], keys: str = "", opens: bool = False) -> CommandButton:
@@ -101,24 +103,6 @@ class CommandBar(QWidget):
         self.buttons[key] = b
         return b
 
-    def add_line(self, *keys: str) -> None:
-        """A line before these buttons: only there when one of them is."""
-        line = QFrame()
-        line.setObjectName("streep")
-        line.setFixedHeight(px(20))
-        self._lay.addSpacing(px(4))
-        self._lay.addWidget(line)
-        self._lay.addSpacing(px(4))
-        self._lines.append((line, set(keys)))
-
-    def add_end(self) -> None:
-        self._lay.addStretch(1)
-        self.beta = beta_chip()
-        self.beta.setToolTip(t("Nieuw in Bestanden: de opdrachtbalk, tabbladen, groepen op datum en het voorbeeldvenster",
-                               "New in Files: the command bar, tabs, groups by date and the preview pane"))
-        self._lay.addWidget(self.beta)
-        self._lay.addSpacing(px(4))
-
     def show_for(self, there: set[str], possible: set[str]) -> None:
         """there: the buttons that belong here; possible: those that can do something now."""
         for key, b in self.buttons.items():
@@ -129,15 +113,20 @@ class CommandBar(QWidget):
 
     # ------------------------------------------------------------------------------------------------------- the room
     def fit(self) -> None:
-        wanted = tuple(key for key, b in self.buttons.items() if b.wanted)
-        now = self.width(), wanted, px(100)
-        if now == self._fitted:
-            return
-        self._fitted = now
-        beta = self.beta.sizeHint().width() + px(4)
-        most = {*wanted, "extract"} if "sort" in wanted else set(wanted)    # (Extract all comes and goes: the others stay as they are then)
+        if self._busy:
+            return      # (showing a button can bring the new width of the bar in the middle of it: the loop below looks again)
+        self._busy = True
+        try:
+            while (now := (self.width(), tuple(key for key, b in self.buttons.items() if b.wanted), px(100))) != self._fitted:
+                self._fitted = now
+                self._lay_out(now[1])
+        finally:
+            self._busy = False
+
+    def _lay_out(self, wanted: tuple) -> None:
+        most = {*wanted, "extract"} if "cut" in wanted else set(wanted)    # (Extract all comes and goes: the others stay as they are then)
         words = set(most)
-        for less in ((), self.PLAIN, ("preview",), ("extract",), wanted):
+        for less in ((), self.PLAIN, ("extract",), wanted):
             words -= set(less)
             if self._needs(most, words) <= self.width():
                 break
@@ -150,9 +139,6 @@ class CommandBar(QWidget):
         for key, b in self.buttons.items():
             b.show_words(key in words)
             b.setVisible(key in shown)
-        for line, keys in self._lines:
-            line.setVisible(bool(keys & set(shown)))
-        self.beta.setVisible(self._needs(shown, words) + beta <= self.width())
 
     def _needs(self, shown, words: set[str]) -> int:
         width = 0
@@ -160,7 +146,7 @@ class CommandBar(QWidget):
             b = self.buttons[key]
             b.show_words(key in words)
             width += b.sizeHint().width() + self._lay.spacing()
-        return width + len(self._lines) * (px(8) + 1 + 3 * self._lay.spacing())
+        return width
 
     def left_out(self) -> list[str]:
         """The buttons that belong here and have no room."""
@@ -210,25 +196,20 @@ class Commands:
 
     def commands_setup(self) -> CommandBar:
         bar = self.commands = CommandBar()
-        bar.add("new", "plus", t("Nieuw", "New"), lambda: self._drop_down("new", self.new_file_menu()), opens=True)
-        bar.add("restore", "terug", t("Zet terug", "Restore"), self.zet_terug)
-        self.leeg_knop = bar.add("empty", "prullenbak", t("Prullenbak leegmaken", "Empty trash"), self.leegmaken)
-        bar.add_line(*CommandBar.PLAIN)
+        # The buttons that come and go stand at the left, so that the ones beside them stay where they are.
+        bar.add("paste", "plak", t("Plakken", "Paste"), self.plak, "Ctrl+V")
+        bar.add("extract", "map_open", t("Alles uitpakken", "Extract all"), lambda: self.extract(self._archives()))
         for key, icon, words, do, keys in (
-                ("cut", "schaar", t("Knippen", "Cut"), self.knip, "Ctrl+X"), ("copy", "kopieer", t("Kopiëren", "Copy"), self.kopieer, "Ctrl+C"),
-                ("paste", "plak", t("Plakken", "Paste"), self.plak, "Ctrl+V"),
                 ("rename", "potlood", t("Naam wijzigen", "Rename"), self.hernoem, "F2"),
+                ("cut", "schaar", t("Knippen", "Cut"), self.knip, "Ctrl+X"), ("copy", "kopieer", t("Kopiëren", "Copy"), self.kopieer, "Ctrl+C"),
                 ("delete", "prullenbak", t("Weggooien", "Delete"), self.weggooien, "Delete")):
             bar.add(key, icon, words, do, keys)
-        bar.add_line("sort", "view")
+        bar.add("restore", "terug", t("Zet terug", "Restore"), self.zet_terug)
+        self.leeg_knop = bar.add("empty", "prullenbak", t("Prullenbak leegmaken", "Empty trash"), self.leegmaken)
+        bar.add("new", "plus", t("Nieuw", "New"), lambda: self._drop_down("new", self.new_file_menu()), opens=True)
         bar.add("sort", "sorteren", t("Sorteren", "Sort"), lambda: self._drop_down("sort", self.sort_menu()), opens=True)
-        bar.add("view", "oog", t("Weergave", "View"), lambda: self._drop_down("view", self.view_menu()), opens=True)
         more = bar.add("more", "meer", t("Meer", "More"), lambda: self._drop_down("more", self.more_menu()))
         more.words = ""     # (three dots say it)
-        bar.add("extract", "map_open", t("Alles uitpakken", "Extract all"), lambda: self.extract(self._archives()))
-        bar.add_end()
-        preview = bar.add("preview", "voorbeeldvenster", t("Voorbeeld", "Preview"), lambda: self.show_preview(not self.preview_on))
-        preview.setCheckable(True)
         return bar
 
     def _drop_down(self, key: str, menu: QMenu) -> None:
@@ -250,22 +231,18 @@ class Commands:
         if self.in_prullenbak:
             there = {"restore", "empty"}
             possible = ({"restore"} if chosen else set()) | ({"empty"} if self.bak_model.rowCount() else set())
+        elif not self.in_folder:     # (the levels of the System drive are a view: nothing changes there)
+            there, possible = set(), set()
         else:
-            there = {"new", *CommandBar.PLAIN, "sort", "view", "more", "preview"}
-            possible = {"new", "sort", "view", "more"} if self.in_folder else set()    # (the levels of the System drive are a view: nothing changes there)
-            if self.in_folder and chosen:
-                possible |= {"cut", "copy", "delete"} | ({"rename"} if chosen == 1 else set())
-            if self.in_folder and self.klembord_heeft_bestanden():
-                possible.add("paste")
+            if chosen:
+                there = {"cut", "copy", "delete", "more"} | ({"rename"} if chosen == 1 else set())
+            else:
+                there = {"new", "sort", "more"}
+            if self.klembord_heeft_bestanden():
+                there.add("paste")
             if self._archives():
                 there.add("extract")
-                possible.add("extract")
-        why_not = self.no_preview()
-        if not why_not:
-            possible.add("preview")
-        preview = bar.buttons["preview"]
-        preview.setChecked(self.preview_on and not why_not)
-        preview.setToolTip(platte_tip(f"{preview.words}: {why_not}" if why_not else preview.tip()))
+            possible = set(there)
         focus = self.focusWidget()
         gone = next((key for key, b in bar.buttons.items() if b is focus and key not in there & possible), "")
         bar.show_for(there, possible)
@@ -294,7 +271,9 @@ class Commands:
             group.addAction(self._entry(menu, words, lambda k=key: choose(k), on=key == now))
 
     def new_file_menu(self) -> QMenu:
-        m = for_once(QMenu(self))
+        return self.new_file_menu_in(for_once(QMenu(self)))
+
+    def new_file_menu_in(self, m: QMenu) -> QMenu:
         self._entry(m, t("Map", "Folder"), self.nieuwe_map, "map-plus", "Ctrl+Shift+N")
         self._entry(m, t("Tekstbestand", "Text file"), self.nieuw_tekstbestand, "document")
         return m
@@ -313,11 +292,13 @@ class Commands:
         self._entry(m, t("Groeperen op datum", "Group by date"), lambda: self.show_groups(not self.grouped()), on=self.grouped())
         return m
 
-    def view_menu(self) -> QMenu:
-        m = for_once(QMenu(self))
+    def view_menu(self, menu: QMenu | None = None) -> QMenu:
+        """'View' under "...": how the files are shown (menu: that one)."""
+        m = menu or for_once(QMenu(self))
         self._one_of(m, (("tegels", t("Tegels", "Tiles")), ("details", t("Lijst", "List")), ("kolommen", t("Kolommen", "Columns"))), self.modus,
                      self.zet_weergave)
         m.addSeparator()
+        m.addMenu(self.size_menu)     # (bugos_files_zoom)
         self._preview_entry(m)
         self._entry(m, t("Bestandsextensies", "File name extensions"), lambda: self.show_extensions(not extensions_shown()), on=extensions_shown())
         self._entry(m, t("Verborgen bestanden", "Hidden files"), self.wissel_verborgen, keys="Ctrl+H", on=self.verborgen)
@@ -331,23 +312,24 @@ class Commands:
             a.setText(f"{a.text()} ({why_not})")
 
     def more_menu(self) -> QMenu:
-        """First the buttons that have no room in the bar."""
+        """First the buttons that have no room in the bar, then what is not a button of its own."""
         m, buttons = for_once(QMenu(self)), self.commands.buttons
         for key in self.commands.left_out():
             b = buttons[key]
             if key == "sort":
                 self.sort_menu(m.addMenu(b.icon(), b.words))
-            elif key == "preview":
-                self._preview_entry(m)
-            elif key == "view":
-                self._one_of(m, (("tegels", t("Tegels", "Tiles")), ("details", t("Lijst", "List")), ("kolommen", t("Kolommen", "Columns"))),
-                             self.modus, self.zet_weergave)
             else:
                 a = self._entry(m, b.words, b.click, keys=b.keys, possible=b.isEnabled())
                 a.setIcon(b.icon())
         if m.actions():
             m.addSeparator()
         chosen = self.gekozen()
+        if chosen:      # (New and Sort are not in the bar then)
+            self.new_file_menu_in(m.addMenu(lijn_icoon("plus", "tekst", 18, gekozen=None), t("Nieuw", "New")))
+            self.sort_menu(m.addMenu(lijn_icoon("sorteren", "tekst", 18, gekozen=None), t("Sorteren", "Sort")))
+        self.view_menu(m.addMenu(lijn_icoon("oog", "tekst", 18, gekozen=None), t("Weergave", "View")))
+        self._entry(m, t("Nieuw tabblad", "New tab"), self.new_tab, "plus", "Ctrl+T")
+        m.addSeparator()
         self._entry(m, t("Ongedaan maken", "Undo"), self.ongedaan, "ongedaan", "Ctrl+Z", possible=bool(self.laatst_weg or self.last_job))
         self._entry(m, t("Alles selecteren", "Select all"), lambda: self.weergave().selectAll(), "vink", "Ctrl+A")
         self._entry(m, t("Pad kopiëren", "Copy as path"), lambda: self.kopieer_pad(chosen or [self.here]), "kopieer")

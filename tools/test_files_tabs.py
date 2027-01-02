@@ -96,10 +96,9 @@ def spot(widget) -> QPoint:
     return widget.mapTo(win, QPoint(0, 0))
 
 
-check(names() == ["Downloads"] and win.tab_row.isVisible() and closers() == [False], f"one folder: one tab, without an x ({names()}, {closers()})")
+check(names() == ["Downloads"] and win.tab_row.isHidden() and closers() == [False], f"one folder: one tab, and no row of tabs ({names()}, {closers()})")
 _plus = win.new_tab_button
-check(_plus.isVisible() and "New tab" in _plus.toolTip() and 0 <= spot(_plus).x() - (spot(bar).x() + bar.width()) <= 12,
-      "the + is there, right after the last tab")
+check("New tab" in [entry.text() for entry in win.more_menu().actions()], "with one tab, New tab is under More")
 check(bar.icons == ["download"], f"the tab has the icon of the folder in the sidebar ({bar.icons})")
 rows = [win.sorteer.mapFromSource(win.model.index(str(DOWN / f"file {n}.txt"))) for n in ("40", "41")]
 check(wait(lambda: all(r.isValid() for r in rows)), "the folder is read")
@@ -110,6 +109,9 @@ place = win.weergave().verticalScrollBar().value()
 keys(Qt.Key.Key_T)
 check(names() == ["Downloads", "Home"] and win.huidig == HOME and win.tab_row.isVisible() and bar.currentIndex() == 1,
       f"Ctrl+T: a second tab, with Home ({names()}, {win.huidig})")
+QTest.qWait(50)
+check(_plus.isVisible() and "New tab" in _plus.toolTip() and 0 <= spot(_plus).x() - (spot(bar).x() + bar.width()) <= 12,
+      "the + is there, right after the last tab")
 check(closers() == [True, True] and bar.icons == ["download", "huis"], f"two tabs: each has its own x and icon ({closers()}, {bar.icons})")
 _picture = win.grab().toImage()
 _scale = _picture.devicePixelRatio()
@@ -119,13 +121,12 @@ def colour(x: float, y: float):
     return _picture.pixelColor(round(x * _scale), round(y * _scale)).name().upper()
 
 
-_open, _other, _end = (bar.tabRect(i).translated(spot(bar)) for i in (1, 0, 1))
-_page, _bottom = bugos_ui.K["achter"], _open.bottom()
-check(colour(_open.center().x(), _bottom - 2) == colour(_open.center().x(), _bottom) == colour(_open.center().x(), _bottom + 4) == _page,
-      f"the open tab goes on into the folder under it ({colour(_open.center().x(), _bottom)})")
-check(colour(_open.center().x(), _open.top() + 1) == bugos_ui.K["accent"], f"the open tab has an accent line on top ({colour(_open.center().x(), _open.top() + 1)})")
-check(colour(_other.center().x(), _other.top() + 3) != _page and colour(_other.center().x(), _bottom) == bugos_ui.K["rand_sterk"],
-      "the other tab lies on the strip, with a line under it")
+_open, _other = (bar.tabRect(i).translated(spot(bar)) for i in (1, 0))
+_page = bugos_ui.K["achter"]
+_chosen = bugos_ui.row_colors(True)["knop"].upper()
+check(colour(_open.center().x(), _open.top() + 4) == _chosen.upper() != _page.upper(), f"the open tab is a filled pill ({colour(_open.center().x(), _open.top() + 4)})")
+check(colour(_other.center().x(), _other.top() + 4) == _page.upper(), f"the other tab has no fill ({colour(_other.center().x(), _other.top() + 4)})")
+check(colour(_open.left() + 2, _open.top() + 2) == _page.upper(), "round ends: the corner of a tab is the page")
 check(win.windowTitle() == "Home" and not win.terug_knop.isEnabled(), "the window has its name, and it has no Back yet")
 win.ga_naar(DOCS)
 win.ga_naar(DOCS / "work")
