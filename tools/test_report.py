@@ -22,6 +22,7 @@ import builtins
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import pwd
 import shutil
@@ -185,6 +186,37 @@ _ik = report.Redactor.for_this_computer()
 pwd.getpwuid, pwd.getpwall = _pw_uid, _pw_all
 klopt(_ik.user == "jan" and _ik.others == (("anna", "Anna de Vries"),),
       f"B285: the accounts of the other people on this computer, not of the system ({_ik.others})")
+
+# Seen on a real computer: screen modes taken for e-mail addresses, Steam's version for an IPv4 address.
+for _in, _uit in (("Modes:  1:3440x1440@164.90*!  2:3440x1440@143.97", "Modes:  1:3440x1440@164.90*!  2:3440x1440@143.97"),
+                  ("mail a.b@example.co.uk now", "mail <email> now"),
+                  ("login token=abc123 Authorization: Bearer zz.9 password: hunter2", "login token=<removed> "
+                   "Authorization: Bearer <removed> password: <removed>"),
+                  ("GET https://host.example/cb?code=1&x=2 done", "GET https://host.example/cb?<removed> done"),
+                  ("Failed password for jo", "Failed password for jo")):
+    _echt = report.redact(_in, _R2)
+    klopt(_echt == _uit, f"redaction: {_in!r} -> {_uit!r} ({_echt!r})")
+klopt(report.redact("com.valvesoftware.Steam\t1.0.0.85", R, ipv4=False).endswith("1.0.0.85"),
+      "redaction: an app version of four parts stays in the app list")
+
+# BugOS's own lines at every level and script errors; not what other programs say.
+_kept_journalctl = (BIN / "journalctl").read_text()
+
+
+def _entry(message: str, **fields) -> str:
+    return json.dumps({"MESSAGE": message, "__REALTIME_TIMESTAMP": "1798800000000000", "_PID": "7", **fields})
+
+
+_lines = [_entry("game started", SYSLOG_IDENTIFIER="bugos-game-watch", PRIORITY="6"),
+          _entry("ValueError: x", SYSLOG_IDENTIFIER="python3", _CMDLINE="python3 /usr/bin/bugos-settings"),
+          _entry("file:///usr/share/x/Main.qml:3: TypeError", SYSLOG_IDENTIFIER="plasmashell"),
+          _entry("a line of another program", SYSLOG_IDENTIFIER="firefox", _CMDLINE="firefox /home/x/bugos-notes"),
+          _entry("unit line", SYSLOG_IDENTIFIER="systemd", _SYSTEMD_USER_UNIT="bugos-captures.service"), "not json"]
+(BIN / "journalctl").write_text("#!/bin/sh\ncat <<'EOF'\n" + "\n".join(_lines) + "\nEOF\n")
+_own = report.bugos_journal()
+klopt(all(x in _own for x in ("game started", "ValueError: x", "Main.qml:3", "unit line"))
+      and "another program" not in _own, f"collect: BugOS's own messages and script errors only ({_own!r})")
+(BIN / "journalctl").write_text(_kept_journalctl)
 
 # ================================================================================================ collecting ===
 # Sleep: the state from /sys/power/mem_sleep and the history of the system-sleep hook (bugos_sleep).

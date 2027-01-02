@@ -31,6 +31,10 @@ QUIET_EXES = {"plasmashell", "kwin_wayland", "kwin_x11", "kded6", "kded5", "ksms
               "xdg-desktop-portal", "xdg-desktop-portal-kde", "pipewire", "wireplumber", "Xwayland", "drkonqi",
               "bugos-app-stopped", "bugos-crash-launcher"}
 REPEAT_SECONDS = 60          # the same app again within this time: no second window (a crash loop)
+# Touched by udev (62-bugos-gpu-reset.rules) each time the kernel says that it reset a graphics card.
+GPU_RESET_STAMP = "/run/bugos-gpu-reset"
+GPU_RESET_BEFORE = 15        # a program can crash while the reset is still going on
+GPU_RESET_AFTER = 60         # or some seconds later, when it first notices
 
 
 @dataclass
@@ -55,6 +59,7 @@ class App:
     name: str
     icon: str = ""
     exec_line: str = ""
+    uri: str = ""            # what Reopen hands to the app: steam://rungameid/<id> for a Steam game
 
 
 def _text(v) -> str:
@@ -244,6 +249,48 @@ def app_still_running(c: Crash, sys_fs: str = "/sys/fs/cgroup") -> bool:
     return any(p != c.pid for p in alive)
 
 
+# Folders in steamapps/common that hold Steam's own tools, not a game you started.
+STEAM_TOOLS = ("Proton", "SteamLinuxRuntime", "Steamworks")
+_COMMON = "/steamapps/common/"
+
+
+def steam_game(c: Crash) -> App | None:
+    """The Steam game whose program crashed: Steam runs it in its own unit, but Steam itself did not stop.
+    None for anything that is not in a game's folder."""
+    before, found, after = c.exe.partition(_COMMON)
+    folder, inside, _ = after.partition("/")
+    if not found or not inside or folder.startswith(STEAM_TOOLS):
+        return None
+    name, appid = _manifest(Path(before) / "steamapps", folder)
+    if not appid:                       # a path of Steam's sandbox that the host does not have
+        import bugos_game_profiles
+        for lib in bugos_game_profiles.steam_libraries():
+            name, appid = _manifest(lib, folder)
+            if appid:
+                break
+    steam = find_desktop("com.valvesoftware.Steam") or find_desktop("steam")
+    return App(desktop_id=f"steam-game-{appid or folder}", name=name or folder,
+               path=steam.path if steam and appid else "", icon=steam.icon if steam else "",
+               uri=f"steam://rungameid/{appid}" if appid else "")
+
+
+def _manifest(steamapps: Path, folder: str) -> tuple[str, str]:
+    """(name, app id) of the game installed in steamapps/common/<folder>, from its appmanifest ('' when none)."""
+    try:
+        manifests = sorted(steamapps.glob("appmanifest_*.acf"))
+    except OSError:
+        return "", ""
+    for path in manifests:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        values = dict(re.findall(r'^\s*"(appid|name|installdir)"\s+"([^"]*)"', text, re.M))
+        if values.get("installdir") == folder and values.get("appid", "").isdigit():
+            return values.get("name", "").strip(), values["appid"]
+    return "", ""
+
+
 @dataclass
 class Decision:
     show: bool
@@ -263,16 +310,20 @@ def decide(c: Crash | None, uid: int, seen: dict[str, float] | None = None, now:
     exe = os.path.basename(c.exe) or c.comm
     if exe in QUIET_EXES or c.comm in QUIET_EXES:
         return Decision(False, f"part of the desktop ({exe})")
-    app = None
-    unit_id = desktop_id_from_unit(c.unit or c.cgroup)
-    if unit_id:
-        app = find_desktop(unit_id)
-    if app is None:
-        app = find_app_by_exe(c)
-    if app is None:
-        return Decision(False, f"not an app ({exe})")
-    if app_still_running(c, sys_fs):
-        return Decision(False, f"{app.name} is still running (a helper or tab crashed)", app)
+    app = steam_game(c)
+    if app is not None:
+        if "crash" in exe.lower():          # a game's own crash reporter: the game itself says what happened
+            return Decision(False, f"{app.name}: its crash reporter ({exe})", app)
+    else:
+        unit_id = desktop_id_from_unit(c.unit or c.cgroup)
+        if unit_id:
+            app = find_desktop(unit_id)
+        if app is None:
+            app = find_app_by_exe(c)
+        if app is None:
+            return Decision(False, f"not an app ({exe})")
+        if app_still_running(c, sys_fs):
+            return Decision(False, f"{app.name} is still running (a helper or tab crashed)", app)
     now = time.time() if now is None else now
     if seen is not None:
         last = seen.get(app.desktop_id)
@@ -306,10 +357,31 @@ def save_seen(path: Path, seen: dict[str, float], now: float | None = None) -> N
         pass
 
 
+def gpu_was_reset(when: float) -> bool:
+    """Was the graphics card reset around this moment? Then that is what closed the program."""
+    try:
+        reset = os.stat(os.environ.get("BUGOS_GPU_RESET_STAMP") or GPU_RESET_STAMP).st_mtime
+    except OSError:
+        return False
+    return -GPU_RESET_BEFORE <= when - reset <= GPU_RESET_AFTER
+
+
+def gpu_tuned() -> bool:
+    """Custom clocks, voltage or power on a graphics card (a fan curve alone does not hang a card)."""
+    import bugos_gpu
+    return any(not key.startswith(("fan", "zero")) for values in bugos_gpu.tuned().values() for key in values)
+
+
 def window_request(c: Crash, app: App) -> dict:
     """What the window needs (one line of JSON on its command line)."""
-    return {"name": app.name, "icon": app.icon, "desktop": app.path, "id": app.desktop_id, "exe": c.exe,
-            "signal": c.signal, "pid": c.pid, "time": c.timestamp or time.time()}
+    request = {"name": app.name, "icon": app.icon, "desktop": app.path, "id": app.desktop_id, "exe": c.exe,
+               "signal": c.signal, "pid": c.pid, "time": c.timestamp or time.time()}
+    if app.uri:
+        request["uri"] = app.uri
+    if gpu_was_reset(request["time"]):
+        request["gpu_reset"] = True
+        request["gpu_tuned"] = gpu_tuned()
+    return request
 
 
 def kde_wanted() -> bool:

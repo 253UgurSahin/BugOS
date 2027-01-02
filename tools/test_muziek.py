@@ -371,6 +371,18 @@ klopt(len(st) == 1 and st[0].name == "Radio Een" and st[0].url == "https://a/str
       and st[0].detail == "Netherlands · pop, news, talk · 128 kbit/s",
       f"stations from radio-browser: broken, double and unusable left out ({st})")
 klopt(ml.station_from_dict(st[0].to_dict()) == st[0], "a station back from the settings")
+# The country in your language; in English, or without the list of countries, what radio-browser.info says.
+_iso, _translation = ml.ISO_COUNTRIES, ml.gettext.translation
+ml.ISO_COUNTRIES = TMP / "iso_3166-1.json"
+ml.ISO_COUNTRIES.write_text('{"3166-1": [{"alpha_2": "NL", "name": "Netherlands"}]}', encoding="utf-8")
+ml._iso_countries.cache_clear()
+ml.gettext.translation = lambda *_a, **_kw: type("Dutch", (), {"gettext": lambda self, x: "Nederland"})()
+klopt(ml.country_name("nl", "The Netherlands", "nl") == "Nederland"
+      and ml.country_name("nl", "The Netherlands", "en") == "The Netherlands"
+      and ml.country_name("XX", "Nowhere", "nl") == "Nowhere" and ml.country_name("", "Somewhere", "nl") == "Somewhere",
+      "a radio station's country in your language")
+ml.ISO_COUNTRIES, ml.gettext.translation = _iso, _translation
+ml._iso_countries.cache_clear()
 gevraagd: list[str] = []
 
 

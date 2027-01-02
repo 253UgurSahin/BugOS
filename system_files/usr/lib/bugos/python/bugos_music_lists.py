@@ -12,6 +12,8 @@ Radio
 """
 from __future__ import annotations
 
+import functools
+import gettext
 import json
 import os
 import re
@@ -22,6 +24,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import bugos_base
 from bugos_base import in_place_of
 
 PLAYLIST_EXT = (".m3u", ".m3u8", ".pls")
@@ -282,13 +285,19 @@ class Station:
     bitrate: int = 0
     homepage: str = ""
     uuid: str = ""
+    countrycode: str = ""
+
+    @property
+    def country_label(self) -> str:
+        """The country in your language ('country' is what radio-browser.info says, in English)."""
+        return country_name(self.countrycode, self.country)
 
     @property
     def detail(self) -> str:
         """'Netherlands · pop, news · 128 kbit/s'"""
         parts = []
         if self.country:
-            parts.append(self.country)
+            parts.append(self.country_label)
         tags = [x.strip() for x in self.tags.split(",") if x.strip()][:3]
         if tags:
             parts.append(", ".join(tags))
@@ -316,7 +325,33 @@ def station_from_dict(d: dict) -> Station | None:
     return Station(name=name[:MAX_NAME], url=url, country=str(d.get("country") or "").strip(),
                    tags=str(d.get("tags") or "").strip(), codec=str(d.get("codec") or "").strip(), bitrate=bitrate,
                    homepage=homepage if is_stream(homepage) else "",
-                   uuid=str(d.get("stationuuid") or d.get("uuid") or "").strip())
+                   uuid=str(d.get("stationuuid") or d.get("uuid") or "").strip(),
+                   countrycode=str(d.get("countrycode") or "").strip().upper()[:2])
+
+
+# The country names and their translations that KDE uses too (package iso-codes).
+ISO_COUNTRIES = Path("/usr/share/iso-codes/json/iso_3166-1.json")
+
+
+@functools.lru_cache(maxsize=1)
+def _iso_countries() -> dict[str, str]:
+    """{'NL': 'Netherlands'}; empty when the list is not there."""
+    try:
+        data = json.loads(ISO_COUNTRIES.read_text(encoding="utf-8"))
+        return {c["alpha_2"]: c["name"] for c in data["3166-1"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def country_name(code: str, given: str, language: str = "") -> str:
+    """The country's name in the language of BugOS; 'given' for English and when it cannot be looked up."""
+    language = language or bugos_base.TAAL
+    name = _iso_countries().get(code.upper()) if code else None
+    if language == "en" or not name:
+        return given
+    translation = gettext.translation("iso_3166-1", languages=[language], fallback=True)
+    translated = translation.gettext(name)
+    return translated if translated != name else given
 
 
 def stations_from_list(data) -> list[Station]:

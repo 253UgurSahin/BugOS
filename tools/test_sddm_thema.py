@@ -439,6 +439,18 @@ if uitleg:
           f"de uitleg blijft binnen het scherm (ook bij de knop in de hoek) ({links:.0f})")
 if FOTO:
     view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-uitleg.png")
+# The name of a person stays clear of the password field above the photos.
+_photo = kind("gebruiker-0")
+QTest.mouseMove(view, _photo.mapToScene(_photo.boundingRect().center()).toPoint())
+wacht(200)
+_name = [k for k in _photo.childItems() if k.property("tekst") is not None and k.property("visible")]
+_field = kind("wachtwoord")
+_bottom = _field.mapToItem(root, 0, _field.property("height")).y()
+klopt(bool(_name) and _name[0].mapToItem(root, 0, 0).y() >= _bottom
+      and _name[0].mapToItem(root, 0, _name[0].property("height")).y() <= root.property("height"),
+      "mouse on the photo of a person: the name is below the password field and on the screen")
+if FOTO:
+    view.grabWindow().scaled(960, 600).save(f"{FOTO}/inlogscherm-naam.png")
 QTest.mouseMove(view, QPoint(5, 5))
 wacht()
 for naam in ("knop-slaap", "knop-herstart", "knop-uit"):

@@ -623,6 +623,14 @@ Rectangle {
         else if (what === "calendar") openCalendar()
         else if (what.indexOf("power:") === 0) aanUit(what.slice(6))
     }
+    // For a tile or row of the lists: opening an app can rebuild the list it is in (it becomes a recent app), and a
+    // handler of a tile that is gone can no longer call 'menu.sluiten()' itself.
+    function openAndClose(app) {
+        const stays = app.soort === "groep"
+        openApp(app)
+        if (!stays)
+            sluiten()
+    }
     // Opened from search: next time it comes first for what you typed.
     function openFound(app) {
         if (["web", "winkelzoek", "som"].indexOf(app.soort) < 0)
@@ -1048,8 +1056,7 @@ Rectangle {
                                      menu.gridRows ? (menu.gridColumn + 0.5) * (breed + 4) : 24, currentItem.height / 2, true)
                     event.accepted = true
                 } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && menu.currentBelowApp()) {
-                    menu.openApp(menu.currentBelowApp())
-                    menu.sluiten()
+                    menu.openAndClose(menu.currentBelowApp())
                     event.accepted = true
                 } else if (event.key === Qt.Key_Up && currentIndex <= 0) {
                     menu.leaveListUp()
@@ -1429,11 +1436,7 @@ Rectangle {
         implicitHeight: Math.round(84 * menu.schaal)
         hoverEnabled: true
         Accessible.name: app.naam
-        onClicked: {
-            menu.openApp(app)
-            if (app.soort !== "groep")
-                menu.sluiten()
-        }
+        onClicked: menu.openAndClose(app)
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         // Het menu van deze app: Menu-toets / Shift+F10 (met het toetsenbord op de tegel), of lang ingedrukt houden
@@ -1565,8 +1568,7 @@ Rectangle {
             if (!regel.inBegin) {
                 menu.openFound(app)
             } else {
-                menu.openApp(app)
-                menu.sluiten()
+                menu.openAndClose(app)
             }
         }
         Keys.onReturnPressed: clicked()
@@ -1626,7 +1628,7 @@ Rectangle {
         implicitHeight: Math.round(48 * menu.schaal)
         hoverEnabled: true
         Accessible.name: bestand.naam
-        onClicked: { menu.openApp(bestand.app); menu.sluiten() }
+        onClicked: menu.openAndClose(bestand.app)
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onPressed: event => {

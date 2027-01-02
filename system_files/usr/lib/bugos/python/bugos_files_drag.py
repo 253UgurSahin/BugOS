@@ -2,7 +2,7 @@
 
 Qt's own drag image is a picture of every selected row or tile, so dragging forty files showed a long stack of
 rows under the pointer. Here the drag shows one icon (the item you grabbed), at most two cards behind it when more
-are selected, and a badge with the number of items. The data that is dragged is the same as before (the model's
+are selected, and a badge with the number of items. A photo shows its own thumbnail and an app its own icon, as in the view. The data that is dragged is the same as before (the model's
 mimeData), only the picture changes.
 
 Every view of Files uses it: the tiles (DragList), the list (Details.startDrag) and the columns (DragList in
@@ -14,11 +14,12 @@ from __future__ import annotations
 import os
 
 from bugos_files_plekken import PAD_ROL
-from bugos_files_links import folder_look, item_kind
+from bugos_files_links import FILE, folder_look, item_kind
+from bugos_files_programs import APP_ICON_ROL
 from bugos_files_tegels import FileList, paint_mark, teken_map, teken_papier
 from bugos_ui import K
 from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDrag, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QAbstractItemView, QListView
 
 ICON = 56          # the icon in front, in device-independent pixels
@@ -46,9 +47,20 @@ def badge_text(count: int) -> str:
     return "99+" if count > 99 else str(count)
 
 
-def _paint_item(p: QPainter, r: QRectF, index) -> None:
+def _paint_item(p: QPainter, r: QRectF, index, previews=None) -> None:
+    app_icon = index.data(APP_ICON_ROL)
+    if isinstance(app_icon, QIcon):
+        app_icon.paint(p, r.toRect())
+        return
     pad = index.data(PAD_ROL) or ""
     kind = item_kind(index)
+    preview = previews.pixmap(pad) if previews is not None and kind == FILE else None
+    if preview is not None and not preview.isNull():
+        size = preview.size().scaled(r.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+        target = QRectF(0, 0, size.width(), size.height())
+        target.moveCenter(r.center())
+        p.drawPixmap(target, preview, QRectF(preview.rect()))
+        return
     if folder_look(kind):
         teken_map(p, r)
     else:
@@ -56,7 +68,7 @@ def _paint_item(p: QPainter, r: QRectF, index) -> None:
     paint_mark(p, r, kind)
 
 
-def drag_pixmap(rows: list, dpr: float = 1.0) -> tuple[QPixmap, QPoint]:
+def drag_pixmap(rows: list, dpr: float = 1.0, previews=None) -> tuple[QPixmap, QPoint]:
     """The picture for a drag of these rows, and where the pointer holds it (nothing to drag: an empty picture)."""
     count = len(rows)
     if not count:
@@ -74,10 +86,10 @@ def drag_pixmap(rows: list, dpr: float = 1.0) -> tuple[QPixmap, QPoint]:
     # The cards behind first (the next selected items), a little up and to the right, a little fainter.
     for n in range(behind, 0, -1):
         p.setOpacity(1 - 0.25 * n)
-        _paint_item(p, QRectF(n * STEP, top + (behind - n) * STEP, ICON, ICON), rows[n])
+        _paint_item(p, QRectF(n * STEP, top + (behind - n) * STEP, ICON, ICON), rows[n], previews)
     p.setOpacity(1)
     front = QRectF(0, top + behind * STEP, ICON, ICON)
-    _paint_item(p, front, rows[0])
+    _paint_item(p, front, rows[0], previews)
     if count > 1:
         text = badge_text(count)
         font = QFont(p.font())
@@ -106,7 +118,8 @@ def start_drag(view: QAbstractItemView, supported) -> None:
         return
     drag = QDrag(view)
     drag.setMimeData(data)
-    pm, hot = drag_pixmap(rows, view.devicePixelRatioF())
+    previews = getattr(view.itemDelegate(), "voorbeelden", None)   # the thumbnails the view itself draws
+    pm, hot = drag_pixmap(rows, view.devicePixelRatioF(), previews)
     drag.setPixmap(pm)
     drag.setHotSpot(hot)
     default = view.defaultDropAction()

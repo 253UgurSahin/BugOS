@@ -799,7 +799,7 @@ def instellingen_kort(ins: dict) -> list[str]:
         wat.append(t("muis", "mouse"))
     waarde = schaal_waarde(ins.get("schaal"))
     if waarde:
-        wat.append(t("grootte {p}", "size {p}").format(p=f"{round(waarde * 100)} %"))
+        wat.append(t("grootte {p} %", "size {p}%").format(p=round(waarde * 100)))
     return wat
 
 
@@ -1021,9 +1021,10 @@ def _schaal(ins: dict) -> list[Uitslag]:
         return []
     waarde = schaal_waarde(procent)
     if waarde is None:
-        return [Uitslag("instellingen", NIET, t("Grootte {p} %: die kent BugOS niet.", "Size {p} %: BugOS does not know it.")
+        return [Uitslag("instellingen", NIET, t("Grootte {p} %: die kent BugOS niet.", "Size {p}%: BugOS does not know it.")
                         .format(p=_tekst(str(procent), 8)))]
-    p = f"{round(waarde * 100)} %"
+    percent = round(waarde * 100)
+    p = t(f"{percent} %", f"{percent}%")
     schermen = [s for s in (bi.beeldschermen() or []) if s.aan]
     if not schermen:
         return [Uitslag("instellingen", ZELF, t("Grootte {p}: geen scherm gevonden. Kies hem in Instellingen > Scherm.",
@@ -1034,7 +1035,7 @@ def _schaal(ins: dict) -> list[Uitslag]:
         return [Uitslag("instellingen", NIET,
                         t("Grootte {p}: past niet op dit scherm (hooguit {g}). Het blijft zoals het is.",
                           "Size {p}: does not fit this screen (at most {g}). It stays as it is.").format(
-                            p=p, g=f"{round(grens * 100)} %"))]
+                            p=p, g=t(f"{round(grens * 100)} %", f"{round(grens * 100)}%")))]
     if abs(hoofd.schaal - waarde) < 0.01:
         return [Uitslag("instellingen", GOED, t("Grootte: {p} (stond al zo).", "Size: {p} (already set).").format(p=p))]
     # Eén scherm: zoals Instellingen (alle schermen). Meer schermen: alleen het hoofdscherm (daar gold het in Windows).

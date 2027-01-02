@@ -308,6 +308,7 @@ Rectangle {
         id: tip
         property Item bij
         property string tekst
+        property bool below: false   // under what it names, where something you type in is above it
         visible: tekst !== "" && bij !== null && bij.zweeft
         width: tipTekst.implicitWidth + 22
         height: tipTekst.implicitHeight + 12
@@ -316,7 +317,7 @@ Rectangle {
         border.width: 1
         border.color: root.contrast ? root.outline : Qt.rgba(1, 1, 1, 0.12)
         z: 10
-        y: -height - 10
+        y: below && bij ? bij.height + 8 : -height - 10
         x: {
             visible   // opnieuw uitrekenen als hij verschijnt
             const p = bij ? bij.mapToItem(stage, 0, 0) : Qt.point(0, 0)
@@ -711,7 +712,7 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.kiesGebruiker(persoon.index)
                         }
-                        Uitleg { bij: persoon; tekst: persoon.realName || persoon.name }
+                        Uitleg { bij: persoon; tekst: persoon.realName || persoon.name; below: true }
                     }
                 }
             }

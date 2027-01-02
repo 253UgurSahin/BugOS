@@ -1,0 +1,4 @@
+# A graphics card that hung was reset by its driver, and the kernel says so with a WEDGED uevent (kernel docs,
+# drm-uapi, "Device wedging"). The time of this file is how "X stopped working" (bugos_crash.py) knows that the reset
+# is what closed the program.
+ACTION=="change", SUBSYSTEM=="drm", ENV{WEDGED}=="?*", RUN+="/usr/bin/touch /run/bugos-gpu-reset"
