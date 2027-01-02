@@ -40,7 +40,11 @@ def starter_icon(starter: Path | None) -> QIcon | str:
     except OSError:
         return fallback
     name = next((line[5:].strip() for line in lines if line.startswith("Icon=")), "")
-    return QIcon.fromTheme(name, fallback) if name else fallback
+    if not name:
+        return fallback
+    import bugos_pictures   # Icon= of a starter Wine wrote: a name or a file from outside
+    icon = bugos_pictures.icon(name)
+    return fallback if icon.isNull() else icon
 
 
 def side_by_side(*widgets: QWidget) -> QWidget:

@@ -77,7 +77,7 @@ ZELFDE_MAG = {
     "Lenovo ThinkPad T14", "Iris Xe Graphics", "Samsung SSD 980",
     # Sample devices of Lighting, Phone Link and Nearby sharing: product and device names.
     "Corsair K95 RGB PLATINUM XT", "Razer Basilisk V3 X HyperSpeed", "Studio PC", "Pixel 8",
-    "Adobe Photoshop 2025",   # a sample program in Windows apps
+    "Adobe Photoshop 2025", "Notepad++ (64-bit x64)", "7-Zip 24.08 (x64)",   # sample programs in Windows apps
     # Sample controllers and games (Devices > Controllers, Gaming > Recent games): product and game names.
     "Xbox Wireless Controller", "Baldur's Gate 3", "Cyberpunk 2077", "Hearts of Iron IV",
     "Home (WireGuard)",   # a sample VPN: the name that somebody gave it
