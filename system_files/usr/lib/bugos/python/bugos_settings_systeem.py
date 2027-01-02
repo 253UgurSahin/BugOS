@@ -18,6 +18,7 @@ import bugos_display_hdr as hdr
 import bugos_game_profiles as gp
 import bugos_game_settings as gs
 import bugos_hdr_games as hg
+import bugos_reset
 import bugos_settings_dependencies as deps
 import bugos_update_details as ud
 import bugos_update_progress as up
@@ -247,7 +248,7 @@ def update_fout(uit: str, internet: bool | None = None) -> str:
              "Something went wrong. Check your internet connection and try again.")
 
 
-def toon_details(ouder: QWidget, uit: str) -> None:
+def toon_details(ouder: QWidget, uit: str, heading: str = "") -> None:
     """What the update program said, to read or copy (for help on the forum, or for the developers)."""
     from PySide6.QtWidgets import QDialog, QPlainTextEdit
     regels = [r for r in uit.splitlines() if r.strip() and not r.startswith("bugos-")]
@@ -255,7 +256,7 @@ def toon_details(ouder: QWidget, uit: str) -> None:
     venster.setWindowTitle(t("Details", "Details"))
     venster.resize(640, 360)
     lay = QVBoxLayout(venster)
-    lay.addWidget(label(t("Wat het updateprogramma zei:", "What the update program said:"), "sub"))
+    lay.addWidget(label(heading or t("Wat het updateprogramma zei:", "What the update program said:"), "sub"))
     vak = QPlainTextEdit("\n".join(regels[-60:]) or t("(niets)", "(nothing)"))
     vak.setReadOnly(True)
     lay.addWidget(vak, 1)
@@ -381,7 +382,9 @@ class UpdatesPagina(Schakelaars, Blad):
     uitleg_en = "Updates and previous versions of BugOS."
     zoekwoorden = ("update bijwerken versie terug vorige versie taakbeheer back-up hulp opstartmenu opstarten "
                    "updates update upgrade version roll back rollback previous version task manager backup help "
-                   "start-up menu startup menu boot menu grub dual boot windows")
+                   "start-up menu startup menu boot menu grub dual boot windows "
+                   "herstel opnieuw instellen herinstalleren schone installatie alles wissen fabrieksinstellingen "
+                   "recovery reset this pc reinstall clean install factory reset remove everything")
 
     bezig = False   # loopt "Nu updaten" of "Terug" nog?
 
@@ -512,6 +515,7 @@ class UpdatesPagina(Schakelaars, Blad):
         self.volg_timer.timeout.connect(self.volg)
         self.zet_held()
         self.bouw_rest()
+        self.build_recovery()
         # For advanced users, out of the way: the versions on this computer, when BugOS last checked and updated,
         # every package and app (Update details, a page under Updates).
         g = self.kaart(t("Geavanceerd", "Advanced"))
@@ -832,6 +836,63 @@ class UpdatesPagina(Schakelaars, Blad):
                 continue
             rij.geklikt.connect(lambda p=programma: None if bi.VOORBEELD else start(p))
             g.voeg(rij)
+
+    # ------------------------------------------------------------ recovery ---
+    def build_recovery(self) -> None:
+        """Reset this PC (bugos_reset): a clean BugOS without an installation USB, like Windows' Recovery."""
+        why = "" if bi.VOORBEELD else bugos_reset.cannot_reset()
+        if why:
+            log_hidden("Updates > Reset this PC", why)
+            return
+        g = self.kaart(t("Herstel", "Recovery"))
+        self.reset_button = Knop(t("Opnieuw instellen", "Reset PC"), "rand")
+        self.reset_button.setAccessibleName(t("Deze pc opnieuw instellen", "Reset this PC"))
+        self.reset_button.clicked.connect(lambda _c=False: None if bi.VOORBEELD else self.ask_reset())
+        row = Rij("ongedaan", t("Deze pc opnieuw instellen", "Reset this PC"),
+                  t("Alles wissen en met een schone BugOS beginnen.", "Remove everything and start with a clean BugOS."),
+                  rechts=self.reset_button)
+        g.voeg(beta_row(row, "updates", "reset-this-pc"))
+
+    def ask_reset(self) -> None:
+        if self.bezig or self.extern:
+            self.melding.toon(t("Er loopt al een update. Probeer het over een paar minuten nog eens.",
+                                "An update is already running. Try again in a few minutes."), "let_op")
+            return
+        if vraag_ja(self, t("Deze pc opnieuw instellen?", "Reset this PC?"),
+                    t("Alle accounts, bestanden, apps en instellingen van BugOS worden verwijderd. Dit kun je niet "
+                      "ongedaan maken. Windows en andere schijven blijven zoals ze zijn.\n\nDe computer start meteen "
+                      "opnieuw op. Daarna maak je een nieuw account. Bewaar eerst wat je wilt houden.",
+                      "All accounts, files, apps and settings of BugOS are removed. This cannot be undone. Windows and "
+                      "other drives stay as they are.\n\nThe computer restarts right away. Then you create a new "
+                      "account. Back up what you want to keep first."),
+                    t("Alles verwijderen", "Remove everything"), enter_is_nee=True):
+            self.start_reset()
+
+    def start_reset(self) -> None:
+        self.reset_button.setEnabled(False)
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
+        def done(code: int = 1, status=QProcess.ExitStatus.CrashExit) -> None:
+            self.after_reset(code if status == QProcess.ExitStatus.NormalExit else 1,
+                             bytes(process.readAll()).decode(errors="ignore"))
+            process.deleteLater()
+        process.finished.connect(done)
+        process.errorOccurred.connect(lambda e: done() if e == QProcess.ProcessError.FailedToStart else None)
+        process.start("pkexec", ["/usr/libexec/bugos-reset", "schedule"])
+
+    def after_reset(self, code: int, output: str) -> None:
+        """bugos-reset schedule restarts by itself when it works (exit 0)."""
+        if code == 0:
+            self.melding.toon(t("De computer start opnieuw op…", "The computer is restarting…"), seconden=0)
+            return
+        self.reset_button.setEnabled(True)
+        if code in (126, 127):
+            self.melding.toon(t("Niets gedaan: er was geen toestemming.", "Nothing done: permission was not given."))
+            return
+        self.melding.toon(t("Opnieuw instellen lukte niet. Er is niets verwijderd.",
+                            "The reset did not work. Nothing was removed."), "fout",
+                          t("Details", "Details"), lambda: toon_details(self, output, t("Details", "Details")), seconden=0)
 
     def updates(self, wat: str) -> None:
         """bugos-updates nu/terug/auto/hand als beheerder, zonder dat het venster vastloopt; daarna zeggen hoe

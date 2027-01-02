@@ -157,6 +157,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq dbus >/dev/null
           QT_QPA_PLATFORM=offscreen python3 tools/test_filemanager1.py
+      - name: Test Reset this PC (what it removes and keeps, other drives stay; with real mounts)
+        run: sudo python3 tools/test_reset.py
       - name: Instellingen testen (wifi, bluetooth, geluid, scherm lezen; elke pagina opent)
         run: QT_QPA_PLATFORM=offscreen python3 tools/test_settings.py
       - name: Instellingen testen (toetsenbord, opstart-apps, privacy en firewall)

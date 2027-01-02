@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>BugOS</vendor>
+  <!-- Settings > Updates > Recovery > Reset this PC (/usr/libexec/bugos-reset). Always asks, never remembered. -->
+  <action id="org.bugos.reset">
+    <description>Reset this PC</description>
+    <description xml:lang="nl">Deze pc opnieuw instellen</description>
+    <message>Enter an administrator's password to remove everything and reset this PC</message>
+    <message xml:lang="nl">Typ het wachtwoord van een beheerder om alles te verwijderen en deze pc opnieuw in te stellen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/bugos-reset</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">schedule</annotate>
+  </action>
+</policyconfig>

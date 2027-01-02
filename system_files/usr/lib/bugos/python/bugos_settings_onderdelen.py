@@ -690,6 +690,7 @@ BETA_ROWS = frozenset({
     "muis/profile",
     "muis/buttons",
     "muis/dpi-stages",
+    "updates/reset-this-pc",         # Recovery: Reset this PC (bugos_reset)
     "spelen/performance-overlay",
     "spelen/let-calls-through",      # game mode 2.0
     "spelen/while-you-play",         # game mode 2.0

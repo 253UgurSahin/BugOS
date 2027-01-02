@@ -295,6 +295,12 @@ for actie in set-policy remove-child set-dns; do
     klopt 'grep -q "<action id=\"org.bugos.family.$actie\">" /usr/share/polkit-1/actions/org.bugos.family.policy' \
         "family: polkit action org.bugos.family.$actie"
 done
+# Reset this PC (Settings > Updates > Recovery): enabled from /usr (the reset puts /etc back), and it only starts when
+# a reset was asked.
+klopt '[ -L /usr/lib/systemd/system/sysinit.target.wants/bugos-reset.service ] && [ -x /usr/libexec/bugos-reset ] && [ ! -e /var/lib/bugos-reset ]' \
+    "reset: bugos-reset.service is enabled from /usr and nothing is asked"
+uit="$(systemd-analyze verify /usr/lib/systemd/system/bugos-reset.service 2>&1 | grep -v -E 'Failed to (connect|open)|Cannot|not running|IPv6' || true)"
+klopt '[ -z "$uit" ]' "reset: systemd-analyze verify finds no errors in bugos-reset.service ${uit:+($uit)}"
 # Removed accounts: what is kept under their login name goes when /etc/passwd changes, and once at every start.
 klopt '[ "$(systemctl is-enabled bugos-account-cleanup.path 2>/dev/null)" = enabled ] && [ "$(systemctl is-enabled bugos-account-cleanup.service 2>/dev/null)" = enabled ]' \
     "accounts: bugos-account-cleanup.path and .service are enabled"

@@ -1,0 +1,226 @@
+# BugOS reset test: does "Reset this PC" really give a clean BugOS, and does it leave other drives alone?
+# Runs on a pull request that changes the reset, and by hand (Actions > BugOS reset test > Run workflow).
+#
+# In a virtual PC (QEMU with KVM on the GitHub runner): the published BugOS with the reset files of this branch on top is
+# installed on a disk. It gets a home partition of its own (as the installer makes), a second drive with a file, an
+# account with files, a saved Wi-Fi network and a second version of BugOS. Then `bugos-reset schedule`, as Settings
+# does it. Nothing is published: the image only exists on the runner.
+name: BugOS reset test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/reset-test.yml
+      - system_files/usr/lib/bugos/python/bugos_reset.py
+      - system_files/usr/libexec/bugos-reset
+      - system_files/usr/lib/systemd/system/bugos-reset.service
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Make room on the runner
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+        with:
+          remove-codeql: true
+
+      - name: KVM and QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils jq >/dev/null
+          ls -l /dev/kvm
+
+      - name: The published BugOS with this branch's reset on top
+        run: |
+          REPO="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bugos"
+          cat > "$RUNNER_TEMP/Containerfile" <<EOF
+          FROM ${REPO}:latest
+          COPY system_files/usr/lib/bugos/python/bugos_reset.py /usr/lib/bugos/python/
+          COPY system_files/usr/libexec/bugos-reset /usr/libexec/
+          COPY system_files/usr/lib/systemd/system/bugos-reset.service /usr/lib/systemd/system/
+          COPY system_files/usr/share/polkit-1/actions/org.bugos.reset.policy /usr/share/polkit-1/actions/
+          RUN chmod 0755 /usr/libexec/bugos-reset && install -d /usr/lib/systemd/system/sysinit.target.wants && \\
+              ln -sf ../bugos-reset.service /usr/lib/systemd/system/sysinit.target.wants/bugos-reset.service
+          # Only in this test: no update may replace the version under test (it would not have this branch's files).
+          RUN ln -sf /dev/null /etc/systemd/system/bugos-ondertekend.service && \\
+              ln -sf /dev/null /etc/systemd/system/rpm-ostreed-automatic.timer
+          EOF
+          sudo podman build -t localhost/bugos-reset-test -f "$RUNNER_TEMP/Containerfile" .
+          mkdir -p "$RUNNER_TEMP/vm"
+          truncate -s 40G "$RUNNER_TEMP/vm/disk.raw"
+          truncate -s 2G "$RUNNER_TEMP/vm/home.raw"
+          truncate -s 1G "$RUNNER_TEMP/vm/data.raw"
+          # enforcing=0 (only in this test VM): SELinux confines the QEMU guest agent (see update-test.yml).
+          sudo podman run --rm --privileged --pid=host --security-opt label=type:unconfined_t \
+            -v /var/lib/containers:/var/lib/containers -v /dev:/dev -v "$RUNNER_TEMP/vm":/output \
+            localhost/bugos-reset-test bootc install to-disk --via-loopback --generic-image --filesystem btrfs \
+              --karg enforcing=0 --karg console=tty0 --karg console=ttyS0,115200 \
+              --target-transport registry --target-imgref "${REPO}:latest" /output/disk.raw
+          sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/vm/disk.raw"
+          df -h /
+
+      - name: Use it, reset it, look what is left
+        run: |
+          set +e -uo pipefail
+          VM="$RUNNER_TEMP/vm"
+          LOGS="$RUNNER_TEMP/logs"; mkdir -p "$LOGS"
+          SOCK="$RUNNER_TEMP/qga.sock"
+          MONITOR="$RUNNER_TEMP/monitor.sock"
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 8192 \
+            -drive "file=$VM/disk.raw,if=virtio,format=raw" \
+            -drive "file=$VM/home.raw,if=virtio,format=raw" \
+            -drive "file=$VM/data.raw,if=virtio,format=raw" \
+            -nic user,model=virtio-net-pci \
+            -chardev "socket,path=$SOCK,server=on,wait=off,id=qga0" \
+            -device virtio-serial -device virtserialport,chardev=qga0,name=org.qemu.guest_agent.0 \
+            -device virtio-vga,xres=1280,yres=800 -device virtio-keyboard-pci -device virtio-tablet-pci \
+            -monitor "unix:$MONITOR,server,nowait" -display none -serial "file:$LOGS/serial.log" \
+            -daemonize -pidfile "$RUNNER_TEMP/qemu.pid"
+
+          FAILS=0
+          ok()   { echo "OK   $*"; }
+          fail() { echo "FAIL $*"; echo "::error::$*"; FAILS=$((FAILS + 1)); }
+          check() { local what="$1"; shift; if "$@"; then ok "$what"; else fail "$what"; fi; }
+          vm() {
+            local t=600
+            if [ "$1" = --timeout ]; then t="$2"; shift 2; fi
+            python3 tools/vm_agent.py "$SOCK" --timeout "$t" -- "$@"
+          }
+          give_up() { fail "$1"; tail -150 "$LOGS/serial.log"; exit 1; }
+          wait_agent() {
+            python3 tools/vm_agent.py "$SOCK" --ping --timeout 900 || give_up "the VM does not answer"
+            vm --timeout 900 systemctl is-system-running --wait || true
+          }
+          boot_id() { python3 tools/vm_agent.py "$SOCK" --timeout 20 -- cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
+          # new_boot BEFORE: wait for a start other than BEFORE in which the guest agent answers.
+          new_boot() {
+            local now
+            sleep 30
+            for _ in $(seq 120); do
+              now="$(boot_id)"
+              if [ -n "$now" ] && [ "$now" != "$1" ]; then wait_agent; return 0; fi
+              sleep 10
+            done
+            give_up "the VM did not come back after a restart"
+          }
+          restart_vm() {
+            local before
+            before="$(boot_id)"
+            vm systemd-run --on-active=3 systemctl reboot >/dev/null
+            new_boot "$before"
+          }
+          picture() {
+            python3 - "$MONITOR" "screendump $LOGS/$1.png -f png" <<'PY' || echo "no picture: $1"
+          import socket, sys
+          s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(sys.argv[1])
+          def answer():
+              data = b""
+              while not data.rstrip().endswith(b"(qemu)"):
+                  data += s.recv(65536)
+          answer(); s.sendall(sys.argv[2].encode() + b"\n"); answer()
+          PY
+          }
+
+          echo "== 1. A home partition and a second drive"
+          wait_agent
+          vm bugos-updates hand
+          vm 'set -e
+              mkfs.ext4 -qF -L bughome /dev/vdb; mkfs.ext4 -qF -L bugdata /dev/vdc
+              mkdir -p /var/mnt/data
+              echo "LABEL=bughome /var/home ext4 defaults 0 2" >> /etc/fstab
+              echo "LABEL=bugdata /var/mnt/data ext4 defaults 0 2" >> /etc/fstab
+              systemctl daemon-reload; mount /var/home; mount /var/mnt/data; restorecon -RF /var/home /var/mnt
+              echo "a photo" > /var/mnt/data/photo.txt' || give_up "the drives could not be set up"
+          # A second version of BugOS (the one to go back to), without downloading anything.
+          vm rpm-ostree kargs --append=bugos.test=1 >/dev/null || fail "no second version could be made"
+          restart_vm
+
+          echo "== 2. Someone uses the computer"
+          vm 'set -e
+              useradd -m -G wheel -c "Sam Tester" sam; echo "sam:only-for-this-test" | chpasswd
+              install -d -o sam -g sam /var/home/sam/Documents /var/home/sam/Data
+              echo "Dear reader" > /var/home/sam/Documents/letter.txt
+              ln -s /var/mnt/data /var/home/sam/link-to-the-drive
+              mount --bind /var/mnt/data /var/home/sam/Data && umount /var/home/sam/Data
+              printf "[connection]\nid=home\ntype=wifi\n[wifi]\nssid=home\n" > /etc/NetworkManager/system-connections/home.nmconnection
+              echo my-own-name > /etc/hostname
+              echo "sam ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/sam
+              touch /var/lib/left-behind /var/roothome/.bash_history
+              cp -a /var/home/sam /var/home/second' || give_up "the account could not be made"
+          before_count="$(vm 'ostree admin status | grep -c "^[ *] [a-z]"')"
+          check "there are two versions before the reset ($before_count)" [ "$before_count" = 2 ]
+          failed_before="$(vm 'systemctl --failed --no-legend --plain | cut -d" " -f1 | sort')"
+          echo "services that had failed before: ${failed_before:-none}"
+
+          echo "== 3. Reset, as Settings does it"
+          before="$(boot_id)"
+          vm --timeout 300 /usr/libexec/bugos-reset schedule
+          echo "schedule: exit $? (the restart can cut the answer off)"
+          new_boot "$before"
+
+          echo "== 4. What is left"
+          vm cat /var/log/bugos-reset.log | tee "$LOGS/bugos-reset.log"
+          check "the reset says it is done" grep -q "reset done" "$LOGS/bugos-reset.log"
+          check "and had no errors" bash -c '! grep -q " error: \|^error: " "$1"' _ "$LOGS/bugos-reset.log"
+          check "nothing is asked any more" vm 'test ! -e /var/lib/bugos-reset'
+          check "the accounts are gone" vm '! getent passwd sam && ! grep -q sam /etc/passwd /etc/group /etc/shadow'
+          check "their files are gone, on the home partition too" vm 'test ! -e /var/home/sam && test ! -e /var/home/second'
+          check "saved networks are gone" vm 'test ! -e /etc/NetworkManager/system-connections/home.nmconnection'
+          check "own settings are gone" vm 'test ! -e /etc/sudoers.d/sam && ! grep -q my-own-name /etc/hostname 2>/dev/null'
+          check "leftovers in /var are gone" vm 'test ! -e /var/lib/left-behind && test ! -e /var/roothome/.bash_history'
+          check "the second drive is still mounted, with its file" vm '[ "$(cat /var/mnt/data/photo.txt)" = "a photo" ] && mountpoint -q /var/mnt/data'
+          check "the home partition is still mounted" vm 'mountpoint -q /var/home'
+          check "one version of BugOS is left" vm '[ "$(ostree admin status | grep -c "^[ *] [a-z]")" = 1 ]'
+          check "updates still come from the same place" vm 'rpm-ostree status --json | grep -q "bugos:latest"'
+          check "with no account, the first-start assistant may make one" vm 'test ! -e /etc/plasma-setup-done'
+          failed_after="$(vm 'systemctl --failed --no-legend --plain | cut -d" " -f1 | sort')"
+          new_failed="$(comm -13 <(echo "$failed_before") <(echo "$failed_after") | grep . || true)"
+          echo "services that failed now: ${failed_after:-none}"
+          check "no service fails that did not before ($new_failed)" [ -z "$new_failed" ]
+          check "no ordering cycle at start-up" bash -c '! grep -qi "ordering cycle" "$1"' _ "$LOGS/serial.log"
+          echo "SELinux messages (permissive in this VM):"
+          vm 'journalctl -b --no-pager | grep -i "avc:  denied" | head -30; true'
+          assistant() {
+            for _ in $(seq 60); do
+              vm --timeout 30 'pgrep -u plasma-setup >/dev/null' && return 0
+              sleep 10
+            done
+            return 1
+          }
+          check "the first-start assistant is on the screen, to make an account" assistant
+          sleep 60
+          picture after-reset
+          # The picture in the log too, small: readable without downloading the logs.
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          echo "-----BEGIN PICTURE after-reset-----"
+          convert "$LOGS/after-reset.png" -resize 640x -quality 50 jpg:- | base64 -w 120
+          echo "-----END PICTURE-----"
+
+          echo "== 5. The next start is a normal one"
+          vm 'touch /var/lib/after-the-reset'
+          restart_vm
+          check "the reset does not run again" vm 'test -f /var/lib/after-the-reset && test "$(cat /var/mnt/data/photo.txt)" = "a photo"'
+          vm 'journalctl -b -p warning --no-pager -o short-monotonic | tail -200' > "$LOGS/warnings.log" 2>&1
+
+          kill "$(cat "$RUNNER_TEMP/qemu.pid")" 2>/dev/null || true
+          echo "Failures: $FAILS"
+          [ "$FAILS" = 0 ]
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reset-test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 7
